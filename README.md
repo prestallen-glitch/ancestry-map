@@ -2,6 +2,7 @@
 
 An interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines and a **reverse-chronological timeline slider** (present → past). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
 
+- **Live demo / hosted site:** <https://ancestry-map.onrender.com>. It opens on an **upload-first landing page**: drop a `.ged` file and get a map, no account or install needed.
 - Pure **Python 3.9+ standard library**: no pip installs, no Node, no database.
 - Runs on your own computer at `http://127.0.0.1:8000`, or as a multi-user **hosted website** (Docker, Render, Fly.io; see *Deploy as a Hosted Website*). Your FamilySearch password is typed only on FamilySearch.org; the app only ever holds a short-lived access token.
 
@@ -69,9 +70,15 @@ export FAMILYSEARCH_REDIRECT_URI=http://127.0.0.1:8000/api/auth/callback   # opt
 
 The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=true`. Visitors need nothing installed:
 
-- **Upload a GEDCOM** (`.ged`, up to 10 MB) and get a map right away, **no account needed**. The panel has a built-in "How to get a .ged file" guide (FamilySearch via RootsMagic, Ancestry, MyHeritage), a searchable starting-person picker (type a surname to find anyone in the file) and a generations selector (2–8, default 6). This works on day one, even before you have a FamilySearch App Key.
-- **Connect FamilySearch → Map My Tree**: one click maps the signed-in person's own tree, or they can type any person ID. Until `FAMILYSEARCH_CLIENT_ID` is set, the site shows a subtle "FamilySearch sign-in coming soon" note instead of the button.
-- **Show sample map** returns to the demo family. **Download this map (HTML)** saves a self-contained copy.
+- **Upload a GEDCOM, no account needed.** The landing page is a big **drag-and-drop zone** for a `.ged` file (up to 10 MB; also click to browse). It works on day one, even before you have a FamilySearch App Key.
+  - A built-in **tabbed "How to get a .ged file" guide** covers **FamilySearch (via RootsMagic Essentials)**, **Ancestry** and **MyHeritage**.
+  - A **searchable starting-person picker** lets you type a name or surname to find anyone in the file (up to 5,000 candidates).
+  - A **generations selector (2–8, default 6)** sets how far back to map.
+  - Progress messages show each stage, including `Mapping places (i / n)…`.
+  - **Download this map (HTML)** saves a self-contained standalone copy, and **Map another file** starts over.
+  - **Privacy:** the file and the map live only in your browser session's memory on the server (never shared with other visitors, deleted when you sign out or the session expires). Only public place-name → coordinate lookups are shared and cached.
+- **Connect FamilySearch → Map My Tree** (optional): one click maps the signed-in person's own tree, or type any person ID. The **sign-in UI is hidden automatically while `FAMILYSEARCH_CLIENT_ID` is not configured** (the landing page is upload-only), and **appears by itself once the variable is set** (no code change; just redeploy/restart).
+- **Show sample map** returns to the demo family.
 - Hidden in hosted mode: App Key Setup, the developer browser fallback and the box owner's grandparent quick picks.
 
 **How visitors are kept apart.** Each browser gets a random 256-bit `ancestry_session` cookie (`HttpOnly; SameSite=Lax`, plus `Secure` on https). The server keeps that visitor's OAuth state, access token, build progress, uploaded file and generated map **in memory**, keyed by the cookie. Visitors never share or overwrite each other's maps, so nobody sees someone else's living relatives. Idle sessions expire after `SESSION_TTL_HOURS` (default 4) and their temp files are deleted. **Sign out** also clears that visitor's map and upload. FamilySearch builds run in a throwaway temp directory (no person caches are kept on the server). The only shared file is `data/geocode_cache.json`, which holds public place names → coordinates and no personal records.
@@ -94,6 +101,8 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
 | `MAX_UPLOAD_MB` | `10` | GEDCOM size limit. |
 | `ANCESTRY_MAP_MAX_GEOCODE_QUERIES` | `150` | Live geocoding lookups per map (cached places don't count). |
 | `NOMINATIM_URL`, `NOMINATIM_USER_AGENT` | OSM public server | Geocoder endpoint and the User-Agent that identifies your site. |
+| `GEOCODE_FALLBACK_URL` | Open-Meteo geocoding API | Free fallback geocoder used when Nominatim keeps failing. |
+| `ANCESTRY_MAP_GEOCODE_FALLBACK` | on | Set to `0` to disable the fallback geocoder. |
 
 In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallback is disabled. `GET /api/health` → `{"ok": true, "mode": "hosted"}` is for load-balancer health checks.
 
@@ -108,6 +117,20 @@ In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallbac
 3. When asked for env values, enter `PUBLIC_BASE_URL` = the URL Render shows (e.g. `https://ancestry-map.onrender.com`). Leave `FAMILYSEARCH_CLIENT_ID` empty for now, and set `NOMINATIM_USER_AGENT` to something like `AncestryMap/1.0 (you@example.com)`.
 4. Deploy. Open the URL: the sample map loads, and **GEDCOM upload works immediately**.
 5. Later, when FamilySearch approves your App Key: register `https://<your-domain>/api/auth/callback` as the key's redirect URI (through FamilySearch Developer Support), set `FAMILYSEARCH_CLIENT_ID` (and `FAMILYSEARCH_ENV=production`) in Render → Environment, and save. Render redeploys, and **Connect FamilySearch** appears.
+
+**Live deployment:** <https://ancestry-map.onrender.com> (Render web service `ancestry-map`, Docker, free plan; health check `/api/health`).
+
+#### Auto-deploy on push (important)
+
+`render.yaml`/the service say `autoDeploy: yes` (on commit), but Render only receives push events through the **Render GitHub App webhook**. A service created from a public repo URL (as the API/MCP does) can be left without that connection, in which case **pushes to `main` silently do nothing**. Check <https://github.com/prestallen-glitch/ancestry-map/settings/hooks>: a Render webhook should be listed.
+
+- **Fix A (cleanest):** Render Dashboard → *Account Settings* → *GitHub* → connect/install the Render GitHub App with access to this repo; then open the service → *Settings* → *Build & Deploy* → *Repository* and re-select the repo. A webhook appears, and every push deploys.
+- **Fix B (no GitHub App needed):** copy the service's **Deploy Hook** URL (Render service → *Settings* → *Deploy Hook*), then store it as a repo secret, never in git:
+  ```bash
+  gh secret set RENDER_DEPLOY_HOOK_URL -R prestallen-glitch/ancestry-map   # paste the URL when prompted
+  ```
+  and add the workflow in `docs/render-deploy-workflow.yml` as `.github/workflows/render-deploy.yml` (pushing a workflow file needs a token with the `workflow` scope: `gh auth refresh -s workflow`). It does nothing until the secret exists.
+- Until one of those is done, deploy manually: Render dashboard → *Manual Deploy → Deploy latest commit*.
 
 Keep **one instance**: sessions live in memory. A restart or redeploy signs visitors out and clears their maps (by design, nothing personal is persisted). The free plan sleeps when idle, which has the same effect.
 
@@ -136,8 +159,9 @@ fly deploy
 ### Notes before going public
 
 - **FamilySearch Production access** goes through FamilySearch's compatibility review, and FamilySearch says only legal, registered businesses or non-profits are eligible. Beta keys work right away, but Beta is an old data snapshot. FamilySearch also requires secure cookies for hosted token handling, which this app does.
-- **Geocoding:** the public OSM Nominatim server allows at most 1 request/second and forbids heavy use. All processes share one throttle, cached places are reused, and each map is capped at `ANCESTRY_MAP_MAX_GEOCODE_QUERIES`. For real traffic, point `NOMINATIM_URL` at your own or a commercial Nominatim-compatible service.
-- Run `python3 scripts/test_hosted_mode.py` before deploying changes.
+- **Geocoding:** the public OSM Nominatim server allows at most 1 request/second, forbids heavy use, and **blocks some cloud hosts' IPs (Render's get HTTP 629)**, so the app automatically falls back to the free Open-Meteo geocoder (see *Geocoding notes*). All processes share one throttle, cached places are reused, and each map is capped at `ANCESTRY_MAP_MAX_GEOCODE_QUERIES`. For heavier traffic, point `NOMINATIM_URL` at your own or a commercial Nominatim-compatible service.
+- **Free-plan sleep:** Render's free web service sleeps when idle (first request after a nap takes ~30–60 s) and, like any restart or redeploy, clears in-memory sessions and maps.
+- Run both test suites before deploying changes: `python3 scripts/test_oauth_and_gedcomx.py` (56 checks) and `python3 scripts/test_hosted_mode.py` (83 checks).
 
 ## Building from the command line
 
@@ -250,7 +274,11 @@ If you omit `--input`, the parser uses the first non-sample `.ged` file in `data
 
 ### Geocoding notes
 
-`scripts/geocode_places.py` looks up unique place names with the [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) search API, at no more than one request per second, and caches results in `data/geocode_cache.json`. Already-cached places are not re-queried.
+`scripts/geocode_places.py` looks up unique place names with the [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) search API (English names via `accept-language=en`), at no more than one request per second, and caches results in `data/geocode_cache.json`. Already-cached places are not re-queried.
+
+- **Free fallback:** after two consecutive Nominatim errors (for example the HTTP 629 block on Render) it switches to the free [Open-Meteo geocoding API](https://open-meteo.com/en/docs/geocoding-api). Override with `GEOCODE_FALLBACK_URL`, or disable with `ANCESTRY_MAP_GEOCODE_FALLBACK=0`.
+- **Shared cache:** the cache file is merged atomically under file locks, so concurrent builds share and never clobber each other's results.
+- **Partial results finish cleanly:** if some places can't be located (or the per-map query cap is reached) the build still succeeds (exit code 0). The unlocated places are recorded in `meta.ungeocodedPlaces`, and the UI says, e.g., "Map ready; 3 places couldn't be located".
 
 - Use `--no-network` to build only from the cache (and `data/sample_geocode_cache.json`).
 - Place names that fail an exact lookup are retried with leading sub-localities dropped (cemetery, township, and so on).

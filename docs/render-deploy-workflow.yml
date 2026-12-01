@@ -1,0 +1,23 @@
+# Optional: deploy to Render on every push to main via a Render Deploy Hook.
+# Copy to .github/workflows/render-deploy.yml. The hook URL is a secret:
+#   gh secret set RENDER_DEPLOY_HOOK_URL -R prestallen-glitch/ancestry-map
+# Never commit the URL. With no secret set, this workflow does nothing.
+name: Deploy to Render
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL is not set; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Deploy requested."
