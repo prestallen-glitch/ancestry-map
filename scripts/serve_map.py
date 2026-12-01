@@ -84,6 +84,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import familysearch_oauth as fso  # noqa: E402
 import parse_gedcom  # noqa: E402
+import lineage_branches  # noqa: E402
 from md_render import legal_page  # noqa: E402
 import brand  # noqa: E402
 import poster_entitlement as pe  # noqa: E402
@@ -318,13 +319,23 @@ def example_map() -> dict[str, Any] | None:
     return _example_cache["data"]
 
 
+def _with_branches(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Maps built before family-line filtering get their branch tags on the fly."""
+    if data is not None and "branches" not in data:
+        try:
+            lineage_branches.apply_to_map(data)
+        except Exception:  # noqa: BLE001 - a map without filters is still a map
+            pass
+    return data
+
+
 def get_map(v: Visitor) -> dict[str, Any] | None:
     if hosted():
-        return v.map_data or example_map()
+        return _with_branches(v.map_data or example_map())
     try:
-        return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+        return _with_branches(json.loads(DATA_PATH.read_text(encoding="utf-8")))
     except (OSError, ValueError):
-        return example_map()
+        return _with_branches(example_map())
 
 
 def store_map(v: Visitor, data: dict[str, Any]) -> None:
@@ -373,7 +384,7 @@ def snapshot(v: Visitor) -> dict[str, Any]:
         gedcom = dict(v.gedcom) if v.gedcom else None
     out["dataset"] = dataset_summary(get_map(v))
     out["hostedMode"] = hosted()
-    out["gedcom"] = {k: gedcom.get(k) for k in ("filename", "rootId", "totalPeople", "generations")} if gedcom else None
+    out["gedcom"] = {k: gedcom.get(k) for k in ("filename", "rootId", "totalPeople", "generations", "rootBirthplace")} if gedcom else None
     return out
 
 
@@ -449,11 +460,13 @@ def try_start(v: Visitor, **job: Any) -> bool:
 
 
 def start_build(v: Visitor, ids: list[str], generations: int, refresh: bool, mode: str,
-                session: dict[str, Any] | None) -> None:
+                session: dict[str, Any] | None, root_birthplace: bool = True) -> None:
     cmd = [sys.executable, "-u", str(SCRIPT_DIR / "build_ancestry_map.py"),
            "--ids", ",".join(ids), "--generations", str(generations), "--source", mode]
     if refresh:
         cmd.append("--refresh")
+    if not root_birthplace:
+        cmd.append("--no-root-birthplace")
     env = child_env()
     if mode == "oauth" and session:
         # Token goes to the child through its environment only - never argv, logs or files.
@@ -504,7 +517,7 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         data["isExampleData"] = False
         meta = data.setdefault("meta", {})
         for key in ("rootIds", "rootNames", "generationsRequested", "generationScheme", "sourceName",
-                    "truncatedToMaxPeople", "totalPeopleInFile", "livingExcludedCount", "rootIsLiving"):
+                    "truncatedToMaxPeople", "totalPeopleInFile", "livingExcludedCount", "rootIsLiving", "rootAnchor"):
             if tree["meta"].get(key) is not None:
                 meta[key] = tree["meta"][key]
         meta["startIds"] = tree["meta"].get("rootIds") or []
@@ -528,7 +541,40 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
     ).start()
 
 
+def _flag(value: Any, default: bool) -> bool:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() not in ("0", "false", "no", "off")
+
+
+def unzip_gedcom(raw: bytes, limit: int) -> bytes:
+    """Ancestry delivers the GEDCOM inside a .zip: take the first .ged member (size-capped)."""
+    import io
+    import zipfile
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile as exc:
+        raise ValueError("That .zip file couldn't be opened. Unzip it and upload the .ged file inside.") from exc
+    members = [i for i in zf.infolist() if not i.is_dir() and i.filename.lower().endswith((".ged", ".gedcom"))
+               and "__macosx" not in i.filename.lower()]
+    if not members:
+        raise ValueError("No .ged file was found inside that .zip. Unzip it and upload the .ged file inside.")
+    info = members[0]
+    if info.file_size > limit:
+        raise ValueError(f"The .ged file inside that .zip is larger than {limit // (1024 * 1024)} MB.")
+    with zf.open(info) as fh:
+        data = fh.read(limit + 1)  # never trust the header size (zip bombs)
+    if len(data) > limit:
+        raise ValueError(f"The .ged file inside that .zip is larger than {limit // (1024 * 1024)} MB.")
+    return data
+
+
 def decode_upload(raw: bytes) -> str:
+    if raw[:4] == b"PK\x03\x04":
+        raw = unzip_gedcom(raw, max(SERVER.get("max_upload") or 0, 1) * 2)
     text = parse_gedcom.decode_gedcom_bytes(raw)
     if "0 HEAD" not in text[:2000] and " INDI" not in text:
         raise ValueError("That doesn't look like a GEDCOM file. Export a .ged file from FamilySearch, "
@@ -1058,6 +1104,7 @@ class Handler(SimpleHTTPRequestHandler):
             if hosted() and len(ids) > 4:
                 raise ValueError("Enter up to 4 FamilySearch IDs at a time.")
             refresh = bool(payload.get("refresh", False))
+            root_birthplace = _flag(payload.get("includeRootBirthplace"), True)
             source = str(payload.get("source") or "auto").lower()
             if source not in ("auto", "oauth", "browser"):
                 raise ValueError("source must be auto, oauth or browser.")
@@ -1087,7 +1134,7 @@ class Handler(SimpleHTTPRequestHandler):
                          refresh=refresh, source=mode):
             self._send_json({"ok": False, "error": "A build is already running.", **snapshot(v)}, 409)
             return
-        start_build(v, ids, generations, refresh, mode, session)
+        start_build(v, ids, generations, refresh, mode, session, root_birthplace)
         self._send_json({"ok": True, **snapshot(v)}, 202)
 
     # ---- GEDCOM
@@ -1108,6 +1155,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         generations_q = (query.get("generations") or [None])[0]
         root_id = (query.get("rootId") or [None])[0]
+        root_birthplace = _flag((query.get("rootBirthplace") or [None])[0], True)
         if ctype == "application/json":
             try:
                 payload = json.loads(self.rfile.read(length) or b"{}")
@@ -1123,7 +1171,10 @@ class Handler(SimpleHTTPRequestHandler):
             filename = clean_filename(str(payload.get("filename") or ""))
             generations_q = payload.get("maxGenerations") or payload.get("generations") or generations_q
             root_id = payload.get("rootId") or root_id
-        elif ctype in ("application/octet-stream", "text/plain", "application/x-gedcom", "text/x-gedcom"):
+            if "includeRootBirthplace" in payload:
+                root_birthplace = _flag(payload.get("includeRootBirthplace"), True)
+        elif ctype in ("application/octet-stream", "text/plain", "application/x-gedcom", "text/x-gedcom",
+                       "application/zip", "application/x-zip-compressed"):
             if not self.headers.get("X-Filename"):
                 # A custom header can't be sent cross-site without a CORS preflight (CSRF guard).
                 self._send_json({"ok": False, "error": "Raw uploads need an X-Filename header."}, 400)
@@ -1139,7 +1190,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             text = decode_upload(raw)
-            tree = parse_gedcom.parse_gedcom_text(text, filename, root_id or None, generations - 1, SERVER["max_people"])
+            if filename.lower().endswith(".zip"):
+                filename = filename[:-4] + ".ged"
+            tree = parse_gedcom.parse_gedcom_text(text, filename, root_id or None, generations - 1, SERVER["max_people"],
+                                                  include_root_birthplace=root_birthplace)
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
@@ -1157,7 +1211,7 @@ class Handler(SimpleHTTPRequestHandler):
             v.gedcom = {
                 "path": str(ged_path), "filename": filename, "rootId": meta["rootId"],
                 "rootName": (meta.get("rootNames") or [None])[0], "totalPeople": meta["totalPeopleInFile"],
-                "generations": generations, "candidates": tree["candidates"],
+                "generations": generations, "candidates": tree["candidates"], "rootBirthplace": root_birthplace,
             }
         v.add_progress(f"Found {meta['totalPeopleInFile']} people. Mapping {meta['personCount']} starting from "
                        f"{(meta.get('rootNames') or ['?'])[0]}…")
@@ -1166,7 +1220,8 @@ class Handler(SimpleHTTPRequestHandler):
             "ok": True, "filename": filename, "rootId": meta["rootId"],
             "rootName": (meta.get("rootNames") or [None])[0], "personCount": meta["personCount"],
             "totalPeople": meta["totalPeopleInFile"], "truncatedToMaxPeople": meta.get("truncatedToMaxPeople"),
-            "generations": generations, "candidates": tree["candidates"], **snapshot(v),
+            "generations": generations, "candidates": tree["candidates"], "rootBirthplace": root_birthplace,
+            **snapshot(v),
         }, 202)
 
     def _gedcom_root(self, v: Visitor, payload: dict[str, Any]) -> None:
@@ -1179,9 +1234,11 @@ class Handler(SimpleHTTPRequestHandler):
             generations = int(payload.get("generations") or g.get("generations") or 6)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
+            root_birthplace = _flag(payload.get("includeRootBirthplace"), g.get("rootBirthplace", True))
             text = Path(g["path"]).read_text(encoding="utf-8")
             tree = parse_gedcom.parse_gedcom_text(text, g["filename"], str(payload.get("rootId") or "") or None,
-                                                  generations - 1, SERVER["max_people"])
+                                                  generations - 1, SERVER["max_people"],
+                                                  include_root_birthplace=root_birthplace)
         except (ValueError, OSError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
@@ -1192,9 +1249,10 @@ class Handler(SimpleHTTPRequestHandler):
         with v.lock:
             if v.gedcom:
                 v.gedcom.update(rootId=meta["rootId"], rootName=(meta.get("rootNames") or [None])[0],
-                                generations=generations)
+                                generations=generations, rootBirthplace=root_birthplace)
         start_gedcom_map(v, tree)
         self._send_json({"ok": True, "rootId": meta["rootId"], "personCount": meta["personCount"],
+                         "rootBirthplace": root_birthplace,
                          "truncatedToMaxPeople": meta.get("truncatedToMaxPeople"), **snapshot(v)}, 202)
 
 
@@ -1206,7 +1264,7 @@ def ensure_example_map() -> None:
     if EXAMPLE_MAP_PATH.exists():
         try:  # rebuild maps made before Place Health / the living-person filter existed
             current = json.loads(EXAMPLE_MAP_PATH.read_text(encoding="utf-8"))
-            if "placeHealth" in current and "livingExcludedCount" in current.get("meta", {}):
+            if "placeHealth" in current and "livingExcludedCount" in current.get("meta", {}) and "branches" in current:
                 return
         except (OSError, ValueError):
             pass
@@ -1216,7 +1274,7 @@ def ensure_example_map() -> None:
     parsed = EXAMPLE_MAP_PATH.with_name("parsed_example.json")
     subprocess.run(
         [sys.executable, str(SCRIPT_DIR / "parse_gedcom.py"),
-         "--input", str(PROJECT_ROOT / "data" / "sample_ancestry.ged"), "--output", str(parsed)],
+         "--input", str(PROJECT_ROOT / "data" / "sample_ancestry.ged"), "--output", str(parsed), "--no-root-birthplace"],
         cwd=str(PROJECT_ROOT), check=False, stdout=subprocess.DEVNULL,
     )
     subprocess.run(

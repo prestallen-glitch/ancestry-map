@@ -2,7 +2,7 @@
 
 *Find out where you came from.*  ·  <https://lineagecompass.com>  ·  support@lineagecompass.com
 
-**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines and a **reverse-chronological timeline slider** (present → past). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
+**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines, a **"You (birthplace)" star** for the starting person, **Filter lines** (paternal / maternal / each grandparent's line) and a **double-ended timeline slider** for any time frame (e.g. 1800 – 1850). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
 
 - **Live demo / hosted site:** <https://ancestry-map.onrender.com>. It opens on an **upload-first landing page**: drop a `.ged` file and get a map, no account or install needed.
 - **Printable poster ($19):** a free watermarked preview of a frame-worthy 18×24 or 24×36 in poster, with full-resolution SVG / 300 DPI PNG / vector PDF downloads once unlocked (see *Printable posters*).
@@ -74,7 +74,9 @@ export FAMILYSEARCH_REDIRECT_URI=http://127.0.0.1:8000/api/auth/callback   # opt
 The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=true`. Visitors need nothing installed:
 
 - **Upload a GEDCOM, no account needed.** The landing page is a big **drag-and-drop zone** for a `.ged` file (up to 10 MB; also click to browse). It works on day one, even before you have a FamilySearch App Key.
-  - A built-in **tabbed "How to get a .ged file" guide** covers **FamilySearch (via RootsMagic Essentials)**, **Ancestry** and **MyHeritage**.
+  - A built-in **tabbed "How to get a .ged file" guide** covers **FamilySearch (via RootsMagic 12 Essentials)**, **Ancestry** and **MyHeritage** (steps checked against each company's help page, Dec 2026; see [Getting a GEDCOM file](#getting-a-gedcom-file)).
+  - Ancestry's export arrives as a **`.zip`**: upload the `.zip` directly (the first `.ged` inside is used; the unzipped size must stay under 2× the upload limit) or the unzipped `.ged`.
+  - **Show my birthplace** (on by default) keeps a living starting person on the map as an anonymous **★ You (birthplace)** pin. See [Privacy: living people](#privacy-living-people).
   - A **searchable starting-person picker** lets you type a name or surname to find anyone in the file (up to 5,000 candidates).
   - A **generations selector (2–8, default 6)** sets how far back to map.
   - Progress messages show each stage, including `Mapping places (i / n)…`.
@@ -200,6 +202,7 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `--output PATH` | Map JSON (default `web/data/ancestry_map_data.json`). |
 | `--standalone` | Also rewrite `ancestry_map_standalone.html` (works from `file://`). |
 | `--scheme auto\|starting\|grandparents` | Generation labels (`auto` uses Grandparents… labels only for the exact four-grandparent ID set). |
+| `--no-root-birthplace` | Don't plot a living starting person's birthplace (the "You (birthplace)" star is on by default). Also on `parse_gedcom.py`. |
 
 **Generation labels.** `starting`: Starting person, Parents, Grandparents, Great-grandparents, 2x Great-grandparents… `grandparents`: Grandparents, Great-Grandparents, 2x…, 3x Great-Grandparents.
 
@@ -208,7 +211,7 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/status` | Build state `idle/running/done/error`, progress lines, loaded dataset. |
-| `POST /api/build` | `{"ids": ["KWZX-DPL"], "generations": 4, "refresh": false, "source": "auto"}` → 202. Returns 401 `authRequired` if signed out with no browser fallback, 409 if busy. |
+| `POST /api/build` | `{"ids": ["KWZX-DPL"], "generations": 4, "refresh": false, "source": "auto", "includeRootBirthplace": true}` → 202. Returns 401 `authRequired` if signed out with no browser fallback, 409 if busy. |
 | `GET /api/auth/status` | `{configured, env, authenticated, user: {displayName, personId}, browserFallbackAvailable, redirectUri}` |
 | `POST /api/auth/config` | `{"client_id": "...", "env": "beta"\|"production"}` → `config.json` (0600). |
 | `GET /api/auth/login` | Starts OAuth (PKCE S256 + state) and redirects to FamilySearch. |
@@ -217,8 +220,8 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `GET /api/health` | `{"ok": true, "mode": "local"\|"hosted"}` |
 | `GET /api/map-data` | The current visitor's map JSON (local: `web/data/ancestry_map_data.json`). |
 | `GET /api/map-standalone` | The current map as one self-contained HTML download. |
-| `POST /api/upload-gedcom` | Raw `.ged` body (`Content-Type: application/octet-stream` + `X-Filename`, optional `?generations=6`) or JSON `{filename, content, maxGenerations}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
-| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates; re-map from `{"rootId": "@I12@", "generations": 6}`. |
+| `POST /api/upload-gedcom` | Raw `.ged` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`, optional `?generations=6&rootBirthplace=1`) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
+| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates (+ `rootBirthplace`); re-map from `{"rootId": "@I12@", "generations": 6, "includeRootBirthplace": true}`. |
 | `POST /api/sample` | Hosted mode: show the sample map again. |
 | `GET /api/config` | Public client config: `{brand, hostedMode, tileConfig, poster}`. `GET /api/auth/status` also includes `tileConfig`. |
 | `GET /api/poster/status` | `$19` price, sizes (with PNG DPI/pixels), themes, `checkout {provider: unconfigured\|stripe\|paddle, live}`, `entitled`, `unlock {code, local}`, `defaultTitle`. |
@@ -235,10 +238,10 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 ## Tests
 
 ```bash
-python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (60 checks)
-python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (107 checks)
-python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (64 checks)
-python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (185 checks)
+python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (63 checks)
+python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (131 checks)
+python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (80 checks)
+python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 
@@ -284,9 +287,7 @@ This writes `data/parsed_tree.json` with `isExampleSource: false` and a `grandpa
 
 ## Use your FamilySearch tree
 
-1. Export a GEDCOM (about 8 generations is a good first try):
-   - FamilySearch’s innovate export: [https://www.familysearch.org/innovate/export](https://www.familysearch.org/innovate/export)
-   - Or export from RootsMagic (the free version can download from FamilySearch) or another desktop genealogy app.
+1. Export a GEDCOM (about 6–8 generations is a good first try). See [Getting a GEDCOM file](#getting-a-gedcom-file) for FamilySearch (via RootsMagic 12 Essentials), Ancestry and MyHeritage.
 2. Copy the `.ged` file into `data/`, for example `data/my_family.ged`.
 3. Parse and geocode:
 
@@ -316,6 +317,29 @@ If you omit `--input`, the parser uses the first non-sample `.ged` file in `data
 - Place names that fail an exact lookup are retried with leading sub-localities dropped (cemetery, township, and so on).
 - Please keep the default User-Agent if you query Nominatim, and do not bulk-geocode huge files in a tight loop.
 
+### Getting a GEDCOM file
+
+These are the steps the app's guide shows. They were checked against each official help page in December 2026.
+
+**FamilySearch, via RootsMagic 12 Essentials (free)**. Source: [rootsmagic.com/familysearch/download-tree](https://www.rootsmagic.com/familysearch/download-tree).
+1. Download RootsMagic Essentials (Windows or Mac) and open it.
+2. Click **File** (or **Home**) → **Create a New RootsMagic file** → **Download from an Online Tree** → **FamilySearch**.
+3. Name the file, click **Create File**, and sign in to FamilySearch in the browser window that opens.
+4. Choose **Me** or **The FamilySearch person with this ID**, set the ancestor generations (descendants `0` keeps it fast), then click **Import**.
+5. Click **File** → **Export Data** → **GEDCOM File** and save the `.ged`.
+
+**Ancestry**. Source: [Ancestry Support: Uploading and Downloading Trees](https://help.ancestry.com/hc/en-us/articles/53933352542867-Uploading-and-Downloading-Trees). Only the tree's owner can export.
+1. Click the **Trees** tab and select your tree.
+2. In the left toolbar, click **More** (three dots) → **Tree Settings**.
+3. Under **Manage your tree**, click **Export tree**, then **Export** ("Generating a GEDCOM file").
+4. Click **Download Your GEDCOM File**. It downloads as a **`.zip`**, which Lineage Compass accepts as is.
+
+**MyHeritage**. Source: [MyHeritage Help article 12851866](https://www.myheritage.com/help/en/articles/12851866-how-do-i-download-export-a-gedcom-file-of-my-family-tree-from-my-family-site).
+1. Log in to your family site on MyHeritage.com in a web browser.
+2. Hover over **Family tree** → **Manage Trees**.
+3. Click **Export to GEDCOM** next to the tree, choose whether to include photos, then click **Begin the export**.
+4. Download the `.ged` from the link in the email MyHeritage sends.
+
 ### Privacy: living people
 
 Living people are left out of every map, marker, line, Place Health list and standalone HTML download by default (in hosted mode, local mode and command-line builds; `--include-living` turns this off for private local use). The rules are conservative, so anyone with death evidence stays on the map:
@@ -326,6 +350,8 @@ Living people are left out of every map, marker, line, Place Health list and sta
 4. A known birth year within the last 110 years means living (FamilySearch's convention); older means deceased.
 5. With no birth year, it's estimated from parents, children and spouses (±25 years per generation). An estimate within 110 years means living.
 6. With nothing at all to go on, the starting person counts as living and everyone else is kept.
+
+**Your own birthplace ("You (birthplace)")**. When there is exactly one starting person, they're living, and they have a birth place, the map keeps them only as an anonymous anchor. It's drawn as a gold **★** labelled **You (birthplace)**. The anchor is named "You" and keeps only the birth place and year: no name, full date, FamilySearch ID, death, spouse or children. It's on by default in private session maps (hosted uploads), local builds and the CLI. To turn it off, use the **Show my birthplace** checkbox, `includeRootBirthplace: false` / `?rootBirthplace=0`, or `--no-root-birthplace`. The sample map never has an anchor. Every *other* living person is still removed. If a parent is living, the anchor's line skips them and goes straight to that parent's nearest deceased ancestors (`bridged: true` edges), so the living parent's place is never revealed. The anchor isn't counted as an ancestor (map stats, Place Health, poster count), and the poster draws it as a star with a legend entry. Anchored maps report `meta.rootAnchor: true`, and `livingExcludedCount` then counts only the other living people.
 
 The map JSON reports `meta.livingExcludedCount` and `meta.rootIsLiving`. The picker still lists living people (marked "living, not plotted") so you can start from yourself and see your deceased ancestors. GEDCOM `_FSFTID` (FamilySearch ID) tags are preserved.
 
@@ -368,18 +394,22 @@ The **Place Health · N** pill opens a drawer with All / Unstandardized / Missin
 - **Life paths** — solid copper lines from burial (or death) back to birth. As the year slides into a person’s lifetime, the line grows from the burial place toward the birthplace.
 - **Parent lines** — dashed blue-gray lines from a person’s birthplace to each parent’s birthplace (or death/burial place if a birth place is missing).
 - Layer toggles, a generation legend, and a **Fit visible ancestors** button.
+- **★ You (birthplace)**: the starting person's birthplace, when it's enabled (see Privacy).
+
+### Filter lines
+
+Every person, marker and line is tagged with `side` (`paternal` / `maternal` / `both` for pedigree collapse / `root`), a primary `branchId` and all their `branchIds`. With one starting person, the lines are the four grandparent lines: **FF** Father's Father, **FM** Father's Mother, **MF** Mother's Father, **MM** Mother's Mother. A side-level `paternal` / `maternal` line stands in when a grandparent is unknown. With several starting people (e.g. four grandparents), each one gets their own line (`line1`…). The map JSON has a summary, `branches: [{id, label, side, surname, color, count}]`. Labels use deceased ancestors' surnames only.
+
+The **Filter lines** panel has **All lines / Paternal / Maternal** pills plus one chip per line with its count. It filters the markers, lines, ancestor/connection counts, Place Health list and timeline playback, including in the standalone HTML. The ★ anchor always stays visible. On phones, the **Lines** button in the timeline opens the panel as a bottom sheet.
 
 ### Timeline
 
-The slider is reverse-chronological:
+The timeline is a **double-ended range slider**: drag the left (start) and right (end) handles to pick a time frame, e.g. **1800 – 1850**.
 
-- **Left** = most recent year (present day, or the latest death in the file).
-- **Right** = the earliest year in the tree.
-- **Play** moves the slider to the right (backward in time). Pause, Reset, and a speed control (0.5×–4×) are next to the slider.
-- The current year, visible ancestor count, and connection count stay on screen.
-- Keyboard: Space plays or pauses; Left/Right arrows step one year toward the present or the past (Shift+arrow steps 10 years).
-
-An ancestor’s burial icon appears when the timeline reaches their burial/death year and stays visible as you go further back. Their life path and birth icon appear as the year moves through their life. Earlier generations are hidden until you travel back far enough, so the map starts simple and becomes denser.
+- The readout shows `start – end`, plus "Full span" or "N-year window". A filled track marks the window, and the handle you grab stays on top when the two meet.
+- A marker shows when its year falls inside the window. A life path or parent line shows when its years overlap the window, and grows toward the newer end while the end handle is before it. Undated places show only at full span.
+- **Full span** resets both handles. **Play** sweeps the end year forward from the earliest year at full span; with a narrower window, it slides the whole window forward. Pause and a speed control (0.5×–4×) are next to it.
+- Keyboard: Space plays or pauses; Left/Right arrows shift the window one year (Shift+arrow: 10 years). Each handle is a native range input, so it works with touch and screen readers.
 
 ## Project layout
 

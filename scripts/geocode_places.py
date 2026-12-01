@@ -26,6 +26,7 @@ import os  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from place_health import audit as audit_place_health  # noqa: E402
+import lineage_branches  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1047,6 +1048,7 @@ def build_map_data(
                     "generation": person.get("generation"),
                     "generationLabel": enriched.get("generationLabel"),
                     "usedDeathFallback": ev.get("kind_fallback") == "death",
+                    **({"anchor": True, "anchorLabel": "You (birthplace)"} if person.get("isRootAnchor") else {}),
                 }
             )
 
@@ -1087,6 +1089,7 @@ def build_map_data(
                 "childId": lin["childId"],
                 "parentId": lin["parentId"],
                 "relationship": lin.get("relationship"),
+                **({"bridged": True} if lin.get("bridged") else {}),
                 "childName": child.get("name"),
                 "parentName": parent.get("name"),
                 "generation": parent.get("generation"),
@@ -1110,7 +1113,7 @@ def build_map_data(
     meta = dict(tree.get("meta") or {})
     meta["livingExcludedCount"] = int(meta.get("livingExcludedCount") or 0) + len(living_ids)
     mapped_ids = {m["personId"] for m in markers}
-    place_health = audit_place_health(people_out, lookup, normalize_place, mapped_ids)
+    place_health = audit_place_health([p for p in people_out if not p.get("isRootAnchor")], lookup, normalize_place, mapped_ids)
     meta.update(
         {
             "geocodedPlaceCount": sum(1 for place in lookup.values() if place),
@@ -1122,7 +1125,7 @@ def build_map_data(
         }
     )
 
-    return {
+    return lineage_branches.apply_to_map({
         "isExampleData": is_example,
         "meta": meta,
         "yearBounds": {"min": year_min, "max": year_max},
@@ -1134,7 +1137,7 @@ def build_map_data(
         "markers": markers,
         "edges": edges,
         "placeHealth": place_health,
-    }
+    })
 
 
 def resolve_path(path: Path) -> Path:

@@ -223,10 +223,13 @@ def load_basemap() -> list[tuple[str, str, list[Any], tuple[float, float, float,
 
 def prepare(data: dict[str, Any]) -> dict[str, Any]:
     """Defensive privacy filter + the facts the poster needs."""
-    people = [p for p in (data.get("people") or []) if not p.get("living")]
-    ids = {p.get("id") for p in people}
+    everyone = [p for p in (data.get("people") or []) if not p.get("living")]
+    ids = {p.get("id") for p in everyone}
+    anchor_ids = {p.get("id") for p in everyone if p.get("isRootAnchor")}
+    people = [p for p in everyone if not p.get("isRootAnchor")]  # "ancestors" never counts the user
     markers = [m for m in (data.get("markers") or [])
-               if m.get("personId") in ids and isinstance(m.get("lat"), (int, float)) and isinstance(m.get("lon"), (int, float))]
+               if m.get("personId") in ids and isinstance(m.get("lat"), (int, float)) and isinstance(m.get("lon"), (int, float))
+               and (m.get("personId") not in anchor_ids or m.get("kind") == "birth")]
     edges = []
     for e in data.get("edges") or []:
         if e.get("kind") == "life" and e.get("personId") not in ids:
@@ -242,7 +245,9 @@ def prepare(data: dict[str, Any]) -> dict[str, Any]:
             y = (p.get(k) or {}).get("year")
             if isinstance(y, int):
                 years.append(y)
-    gens = sorted({m.get("generation") for m in markers if isinstance(m.get("generation"), int)})
+    gens = sorted({m.get("generation") for m in markers
+                   if isinstance(m.get("generation"), int) and m.get("personId") not in anchor_ids})
+    anchor = next((m for m in markers if m.get("personId") in anchor_ids), None)
     places: dict[Any, dict[str, Any]] = {}
     for m in markers:
         name = short_place(m.get("displayName"), m.get("place"))
@@ -251,6 +256,7 @@ def prepare(data: dict[str, Any]) -> dict[str, Any]:
                                       "country": country_of(m.get("displayName"), m.get("place")),
                                       "count": 0, "years": [], "gens": set(), "people": set()})
         rec["count"] += 1
+        rec["hasAnchor"] = rec.get("hasAnchor") or m is anchor
         rec["people"].add(m.get("personId"))
         if isinstance(m.get("year"), int):
             rec["years"].append(m["year"])
@@ -258,7 +264,7 @@ def prepare(data: dict[str, Any]) -> dict[str, Any]:
             rec["gens"].add(m["generation"])
     meta = data.get("meta") or {}
     return {
-        "people": people, "markers": markers, "edges": edges, "years": years, "gens": gens,
+        "people": people, "markers": markers, "edges": edges, "years": years, "gens": gens, "anchor": anchor,
         "places": list(places.values()), "scheme": str(meta.get("generationScheme") or "starting_person").lower(),
         "countries": sorted({p["country"] for p in places.values() if p["country"]}),
     }
@@ -554,7 +560,10 @@ def draw_routes(view: View, prep: dict[str, Any], th: dict[str, Any], s: float) 
 
 def draw_pins(view: View, prep: dict[str, Any], th: dict[str, Any], s: float) -> tuple[list[str], list[tuple[float, float, float]]]:
     groups: dict[tuple[float, float, str], dict[str, Any]] = {}
+    anchor = prep.get("anchor")
     for m in prep["markers"]:
+        if m is anchor:
+            continue
         key = (round(m["lat"], 3), round(m["lon"], 3), m.get("kind") or "birth")
         g = groups.setdefault(key, {"lat": m["lat"], "lon": m["lon"], "kind": key[2], "n": 0, "gen": m.get("generation")})
         g["n"] += 1
@@ -573,7 +582,24 @@ def draw_pins(view: View, prep: dict[str, Any], th: dict[str, Any], s: float) ->
         else:
             out.append(f'<circle cx="{_f(px)}" cy="{_f(py)}" r="{_f(r)}" fill="{col}" stroke="{th["paper"]}" stroke-width="{_f(1.1 * s)}"/>')
         boxes.append((px, py, r * 1.3))
+    if anchor:
+        px, py = view.p(anchor["lon"], anchor["lat"])
+        out.append(star_pin(px, py, 7.2 * s, th, s))
+        boxes.append((px, py, 9.5 * s))
     return out, boxes
+
+
+def star_pin(cx: float, cy: float, r: float, th: dict[str, Any], s: float) -> str:
+    """'You (birthplace)' anchor: a five-point star in a fine ring."""
+    pts = []
+    for i in range(10):
+        ang = -math.pi / 2 + i * math.pi / 5
+        rr = r if i % 2 == 0 else r * 0.45
+        pts.append(f"{_f(cx + rr * math.cos(ang))} {_f(cy + rr * math.sin(ang))}")
+    return (f'<g class="lc-anchor"><circle cx="{_f(cx)}" cy="{_f(cy)}" r="{_f(r * 1.32)}" fill="{th["paper"]}" '
+            f'stroke="{th["accent"]}" stroke-width="{_f(1.1 * s)}"/>'
+            f'<path d="M{"L".join(pts)}Z" fill="{th["accent"]}" stroke="{th["ink"]}" stroke-width="{_f(0.6 * s)}" '
+            f'stroke-linejoin="round"/></g>')
 
 
 def _overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 0) -> bool:
@@ -587,7 +613,8 @@ def draw_labels(view: View, prep: dict[str, Any], th: dict[str, Any], s: float, 
         return [], 0
     oldest = min(places, key=lambda p: min(p["years"]) if p["years"] else 9999)
     for p in places:
-        p["score"] = p["count"] + len(p["people"]) * 1.5 + (3 if p is oldest else 0) + len(p["gens"]) * 0.3
+        p["score"] = (p["count"] + len(p["people"]) * 1.5 + (3 if p is oldest else 0) + len(p["gens"]) * 0.3
+                      + (50 if p.get("hasAnchor") else 0))
     places.sort(key=lambda p: -p["score"])
     fs, fs2 = 8.6 * s, 6.8 * s
     occupied = [(x - r, y - r, x + r, y + r) for x, y, r in pins]
@@ -895,6 +922,8 @@ def draw_legend(prep: dict[str, Any], th: dict[str, Any], s: float, cx: float, y
                 out.append(f'<path d="M{_f(mx)} {_f(my - r)}L{_f(mx + r)} {_f(my)}L{_f(mx)} {_f(my + r)}L{_f(mx - r)} {_f(my)}Z" '
                            f'fill="{th["paper"]}" stroke="{col}" stroke-width="{_f(1.2 * s)}"/>'
                            f'<circle cx="{_f(mx)}" cy="{_f(my)}" r="{_f(r * 0.32)}" fill="{col}"/>')
+            elif kind == "anchor":
+                out.append(star_pin(x + sw / 2, yy - 3.5 * s, 4.6 * s, th, s))
             elif kind == "life":
                 out.append(f'<path d="M{_f(x)} {_f(yy - 3.5 * s)}H{_f(x + sw)}" stroke="{col}" stroke-width="{_f(1.2 * s)}" '
                            f'stroke-dasharray="{_f(3 * s)} {_f(2.4 * s)}"/>')
@@ -908,8 +937,11 @@ def draw_legend(prep: dict[str, Any], th: dict[str, Any], s: float, cx: float, y
         for i in range(0, len(gens), per):
             row(gens[i:i + per], y + (i // per) * 20 * s)
         y += (math.ceil(len(gens) / per)) * 20 * s
-    row([("birth", th["muted"], "Birthplace"), ("burial", th["muted"], "Burial place"),
-         ("gen", th["muted"], "Child → parent migration"), ("life", th["muted"], "Birth → burial")], y + 6 * s)
+    keys = [("birth", th["muted"], "Birthplace"), ("burial", th["muted"], "Burial place"),
+            ("gen", th["muted"], "Child → parent migration"), ("life", th["muted"], "Birth → burial")]
+    if prep.get("anchor"):
+        keys.insert(0, ("anchor", th["accent"], "You (birthplace)"))
+    row(keys, y + 6 * s)
     return out
 
 

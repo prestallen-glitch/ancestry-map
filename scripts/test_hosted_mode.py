@@ -177,6 +177,15 @@ def ids_in(data: dict) -> set[str]:
     return {p.get("id") for p in data.get("people", [])}
 
 
+def ancestor_ids(data: dict) -> set[str]:
+    """Mapped people minus the 'You (birthplace)' anchor of a living starting person."""
+    return {p.get("id") for p in data.get("people", []) if not p.get("isRootAnchor")}
+
+
+def anchors_in(data: dict) -> list[dict]:
+    return [p for p in data.get("people", []) if p.get("isRootAnchor")]
+
+
 def cookie_flags(sc: str | None) -> set[str]:
     return {part.strip().split("=")[0].lower() for part in (sc or "").split(";")[1:]}
 
@@ -283,15 +292,18 @@ def main() -> int:
         _, _, ma = alice.get("/api/map-data")
         _, _, mb = bob.get("/api/map-data")
         _, _, mc = carol.get("/api/map-data")
-        ia, ib = ids_in(ma), ids_in(mb)
+        ia, ib = ancestor_ids(ma), ancestor_ids(mb)
+        check(len(anchors_in(ma)) == 1 and anchors_in(ma)[0]["name"] == "You"
+              and USERS["alice"]["displayName"] not in json.dumps(ma),
+              "Alice's living starting person appears only as an anonymous 'You (birthplace)' anchor")
         check(len(ia) == 14 and all(i.startswith("A") for i in ia), f"Alice's map: 14 of her own deceased ancestors ({len(ia)})")
         check(len(ib) == 14 and all(i.startswith("B") for i in ib), f"Bob's map: 14 of his own deceased ancestors ({len(ib)})")
         check(not (ia & ib), "no person appears in both maps")
         check(USERS["alice"]["personId"] not in ib, "Bob never sees Alice's living starting person")
         check(mc.get("isExampleData") is True, "Carol still sees the sample map")
         _, _, sta = alice.get("/api/status")
-        check(sta["dataset"]["startIds"] != mb["meta"].get("startIds") and sta["dataset"]["livingExcludedCount"] == 1,
-              "status dataset is per-visitor (and reports the living-person exclusion)")
+        check(sta["dataset"]["startIds"] != mb["meta"].get("startIds") and sta["dataset"]["livingExcludedCount"] == 0,
+              "status dataset is per-visitor (living root shown as birthplace anchor, nobody else excluded)")
         s, h, html = bob.get("/api/map-standalone")
         check(s == 200 and "attachment" in (h.get("Content-Disposition") or "") and "Bob" in html and "Alice" not in html,
               "standalone download contains only Bob's map")
@@ -317,7 +329,7 @@ def main() -> int:
         check(len(mc.get("markers", [])) > 0, f"places geocoded from the shared cache ({len(mc.get('markers', []))} markers)")
         _, _, ma2 = alice.get("/api/map-data")
         _, _, md = dave.get("/api/map-data")
-        check(ids_in(ma2) == ia, "Alice's map unchanged by Carol's upload")
+        check(ancestor_ids(ma2) == ia, "Alice's map unchanged by Carol's upload")
         check(md.get("isExampleData") is True, "Dave (new visitor) still sees the sample")
         s, _, _ = bob.get("/api/gedcom")
         check(s == 404, "Bob can't read Carol's uploaded file summary")
@@ -331,8 +343,21 @@ def main() -> int:
         s, _, r = dave.post("/api/upload-gedcom", {"filename": "dave.ged", "content": raw.decode("utf-8"), "maxGenerations": 2})
         fd = dave.wait()
         _, _, md = dave.get("/api/map-data")
-        check(s == 202 and fd["state"] == "done" and md["meta"]["personCount"] == 1 and md["meta"].get("livingExcludedCount") == 2,
-              f"JSON upload, 2 generations -> 1 deceased parent; living root + living mother excluded ({md['meta'].get('personCount')}, {md['meta'].get('livingExcludedCount')})")
+        check(s == 202 and fd["state"] == "done" and md["meta"]["personCount"] == 1 and md["meta"].get("livingExcludedCount") == 1
+              and md["meta"].get("rootAnchor") is True and len(anchors_in(md)) == 1,
+              f"JSON upload, 2 generations -> 1 deceased parent + 'You' anchor; living mother excluded ({md['meta'].get('personCount')}, {md['meta'].get('livingExcludedCount')})")
+        anchor_markers = [m for m in md.get("markers", []) if m.get("anchor")]
+        check(len(anchor_markers) == 1 and anchor_markers[0].get("anchorLabel") == "You (birthplace)"
+              and anchor_markers[0].get("kind") == "birth",
+              "anchor gets exactly one 'You (birthplace)' birth marker (default includeRootBirthplace=true)")
+        s, _, r = dave.post("/api/gedcom/root", {"rootId": "@I1@", "generations": 2, "includeRootBirthplace": False})
+        dave.wait()
+        _, _, md_off = dave.get("/api/map-data")
+        check(s == 202 and not anchors_in(md_off) and not any(m.get("anchor") for m in md_off.get("markers", []))
+              and md_off["meta"].get("livingExcludedCount") == 2 and md_off["meta"].get("rootAnchor") is False,
+              "includeRootBirthplace=false hides the starting person's birthplace (2 living excluded)")
+        s, _, g_off = dave.get("/api/gedcom")
+        check(s == 200 and g_off.get("rootBirthplace") is False, "the birthplace choice is remembered for the upload")
         s, _, r = dave.req("POST", "/api/upload-gedcom", raw=raw, headers={"Content-Type": "application/octet-stream"})
         check(s == 400, "raw upload without X-Filename rejected (CSRF guard)")
         s, _, r = dave.req("POST", "/api/upload-gedcom", raw=raw, headers={"Content-Type": "text/html", "X-Filename": "x.ged"})
@@ -382,7 +407,7 @@ def main() -> int:
         _, _, mb2 = bob.get("/api/map-data")
         check(s == 200 and not r["authenticated"] and ma3.get("isExampleData") is True,
               "Alice signs out -> her map is cleared")
-        check(sb2["authenticated"] and ids_in(mb2) == ib, "Bob stays signed in with his map")
+        check(sb2["authenticated"] and ancestor_ids(mb2) == ib, "Bob stays signed in with his map")
 
         print("\n[6] https: Secure cookie + https redirect_uri (X-Forwarded-Proto)", flush=True)
         eve = Client(base_a, "eve")
@@ -453,6 +478,62 @@ def main() -> int:
               "upload privacy copy is accurate (4 h inactivity / clear / restart), no 'deleted when you leave'")
         check('id="ph-pill"' in home and 'id="ph-drawer"' in home and 'data-filter="ambiguous"' in home,
               "Place Health pill + drawer with filter tabs are in the page")
+        # Export guides, verified against the official help pages (Dec 2026).
+        check(all(s in home for s in ("RootsMagic 12 Essentials", "Create a New RootsMagic file", "Download from an Online Tree",
+                                      "The FamilySearch person with this ID", "Export Data", "GEDCOM File",
+                                      "rootsmagic.com/familysearch/download-tree")),
+              "FamilySearch guide: verified RootsMagic 12 Essentials download + GEDCOM export steps")
+        check(all(s in home for s in ("Tree Settings", "Manage your tree", "Export tree", "Download Your GEDCOM File",
+                                      ".zip", "help.ancestry.com")),
+              "Ancestry guide: More → Tree Settings → Manage your tree → Export tree → Download Your GEDCOM File (zip)")
+        check(all(s in home for s in ("Manage Trees", "Export to GEDCOM", "Begin the export", "email", "myheritage.com/help")),
+              "MyHeritage guide: Family tree → Manage Trees → Export to GEDCOM → Begin the export → emailed link")
+        check('accept=".ged,.gedcom,.zip' in home or ('.zip' in home and 'id="gedcom-file"' in home),
+              "file picker accepts Ancestry's .zip download")
+        check('id="opt-birthplace"' in home and "Show my birthplace" in home, "'Show my birthplace' toggle is in the page")
+        check('id="lines-section"' in home and 'data-lines="all"' in home and 'data-lines="paternal"' in home
+              and 'data-lines="maternal"' in home and 'id="line-chips"' in home and "Filter lines" in home,
+              "Filter lines panel: All lines / Paternal / Maternal pills + line chips")
+        check('id="range-dual"' in home and 'id="year-start"' in home and 'id="year-end"' in home
+              and home.count('type="range"') == 2 and 'class="range-fill"' in home and "Full span" in home
+              and 'id="year-slider"' not in home,
+              "timeline is a double-ended range slider (start + end handles, fill, Full span reset)")
+        node = shutil.which("node")
+        if node:
+            r_js = subprocess.run([node, "--check", str(PROJECT_ROOT / "web" / "app.js"), str(PROJECT_ROOT / "web" / "tiles.js")],
+                                  capture_output=True, text=True)
+            check(r_js.returncode == 0, f"node --check web/app.js web/tiles.js {r_js.stderr.strip()[:200]}")
+        app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        check(all(s in app_js for s in ("rangeStart", "rangeEnd", "function markerVisible", "function lineSegment",
+                                        "function personVisible", "branchIds")),
+              "app.js filters markers/lines by the [start, end] window and the selected family lines")
+
+        import io, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("__MACOSX/._junk", b"x")
+            zf.writestr("Ancestry Tree/My Family.ged", SAMPLE_GED.read_bytes())
+        ivy = Client(base_a, "ivy")
+        s, _, r = ivy.req("POST", "/api/upload-gedcom?generations=4", raw=buf.getvalue(),
+                          headers={"Content-Type": "application/zip", "X-Filename": "Ancestry%20Export.zip"})
+        fi = ivy.wait()
+        _, _, mi = ivy.get("/api/map-data")
+        check(s == 202 and r.get("ok") and fi["state"] == "done" and mi["meta"].get("dataSource") == "gedcom"
+              and len(mi.get("markers", [])) > 0,
+              f"Ancestry .zip export accepted and unpacked ({s}, {fi.get('message')})")
+        br = mi.get("branches") or []
+        check({b["id"] for b in br} <= {"FF", "FM", "MF", "MM", "paternal", "maternal"} and len(br) >= 2
+              and all(set(b) >= {"id", "label", "side", "surname", "color", "count"} for b in br),
+              f"uploaded map carries a branches summary ({[(b['id'], b['count']) for b in br]})")
+        people_i = [p for p in mi.get("people", []) if not p.get("isRootAnchor")]
+        check(people_i and all(p.get("side") in ("paternal", "maternal", "both") and p.get("branchIds") for p in people_i),
+              "every ancestor is tagged with side + branchIds")
+        check(all(m.get("side") and m.get("branchIds") for m in mi.get("markers", [])),
+              "markers carry side/branchIds for the Filter lines UI")
+        s, _, r = ivy.req("POST", "/api/upload-gedcom", raw=b"PK\x03\x04 not really a zip",
+                          headers={"Content-Type": "application/zip", "X-Filename": "broken.zip"})
+        check(s == 400, f"corrupt .zip -> friendly 400 ({s})")
+        ivy.post("/api/session/clear", {})
 
         fam = "\n".join([
             "0 HEAD", "1 CHAR UTF-8",
@@ -478,16 +559,32 @@ def main() -> int:
         _, _, mg = gina.get("/api/map-data")
         meta = mg.get("meta", {})
         mapped = ids_in(mg)
-        living = {"@I1@", "@I2@", "@I6@", "@I7@"}
-        check(fg["state"] == "done" and "4 living people excluded for privacy" in fg.get("message", ""),
+        living = {"@I2@", "@I6@", "@I7@"}  # living relatives (the root is shown only as the anonymous anchor)
+        check(fg["state"] == "done" and "3 living people excluded for privacy" in fg.get("message", ""),
               f"build message mentions the exclusion: {fg.get('message')}")
-        check(mapped == {"@I3@", "@I4@", "@I5@"} and meta.get("livingExcludedCount") == 4 and meta.get("rootIsLiving") is True,
-              f"living (born <110y, estimated from relatives, privatized 'Living') excluded; deceased kept: {sorted(mapped)}")
+        check(mapped == {"@I1@", "@I3@", "@I4@", "@I5@"} and ancestor_ids(mg) == {"@I3@", "@I4@", "@I5@"}
+              and meta.get("livingExcludedCount") == 3 and meta.get("rootIsLiving") is True and meta.get("rootAnchor") is True,
+              f"living relatives (born <110y, estimated, privatized 'Living') excluded; root kept as anchor: {sorted(mapped)}")
+        anc = anchors_in(mg)
+        check(len(anc) == 1 and anc[0]["name"] == "You" and anc[0]["birth"]["place"].startswith("Provo")
+              and anc[0]["birth"].get("date") is None and anc[0].get("death") is None and anc[0].get("fsftid") is None,
+              "anchor = 'You' + birthplace and year only (no name, full date, ID or death)")
         check(not any(m["personId"] in living for m in mg.get("markers", []))
               and not any(living & {e.get("personId"), e.get("childId"), e.get("parentId")} for e in mg.get("edges", [])),
-              "no marker or line for any living person")
+              "no marker or line for any living relative")
+        check([m["kind"] for m in mg.get("markers", []) if m["personId"] == "@I1@"] == ["birth"]
+              and all(m.get("anchor") for m in mg.get("markers", []) if m["personId"] == "@I1@"),
+              "the starting person has only their birthplace star")
+        from_anchor = [e for e in mg.get("edges", []) if e.get("childId") == "@I1@"]
+        check(all(e["parentId"] == "@I3@" and not e.get("bridged") or e["parentId"] in {"@I4@", "@I5@"} and e.get("bridged")
+                  for e in from_anchor),
+              f"anchor lines go to the deceased mom, or bridge past the living dad to his parents ({[(e['parentId'], bool(e.get('bridged'))) for e in from_anchor]})")
+        mg_txt = json.dumps(mg)
+        check("Livingroot" not in mg_txt and "Rosa" not in mg_txt and "Livingdad" not in mg_txt and "Orem" not in mg_txt
+              and "KWZX-AAA" not in mg_txt and "Estimatedliving" not in mg_txt,
+              "no living names, IDs or living relatives' places in the map data")
         check(any(m["personId"] == "@I4@" for m in mg.get("markers", [])), "deceased grandparent of the living root is on the map")
-        check(meta.get("rootNames") == ["a living person (private)"], "living root's name is not in the map data")
+        check(meta.get("rootNames") == ["you (living: birthplace only)"], "living root's name is not in the map data")
         ph = mg.get("placeHealth") or {}
         issues = ph.get("issues") or []
         g_issues = [i for i in issues if i["personId"] == "@I4@"]
@@ -507,8 +604,19 @@ def main() -> int:
         check(not any(i["personId"] in living for i in issues), "Place Health never lists living people")
         s, _, html_dl = gina.get("/api/map-standalone")
         check(s == 200 and "Livingroot" not in html_dl and "Livingdad" not in html_dl and "Estimatedliving" not in html_dl
-              and "Provo, Utah" not in html_dl and "Grandpa" in html_dl and "placeHealth" in html_dl,
-              "standalone HTML download leaves out living people and their places")
+              and "Orem" not in html_dl and "Provo, Utah" in html_dl and "isRootAnchor" in html_dl
+              and "Grandpa" in html_dl and "placeHealth" in html_dl,
+              "standalone HTML (anchor on) shows only 'You (birthplace)', no living names or relatives' places")
+        s, _, r = gina.req("POST", "/api/upload-gedcom?generations=3&rootId=@I1@&rootBirthplace=0", raw=fam.encode(),
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "living.ged"})
+        fg = gina.wait()
+        _, _, mg_off = gina.get("/api/map-data")
+        check(s == 202 and r.get("rootBirthplace") is False and "4 living people excluded for privacy" in fg.get("message", "")
+              and ids_in(mg_off) == {"@I3@", "@I4@", "@I5@"} and mg_off["meta"].get("rootNames") == ["a living person (private)"],
+              f"rootBirthplace=0 upload: starting person fully hidden ({fg.get('message')})")
+        s, _, html_off = gina.get("/api/map-standalone")
+        check(s == 200 and "Provo, Utah" not in html_off and "Livingroot" not in html_off and not anchors_in(mg_off)
+              and "Grandpa" in html_off, "standalone HTML (anchor off) leaves out the living starting person's birthplace")
         s, _, r = gina.post("/api/session/clear", {})
         _, _, mg2 = gina.get("/api/map-data")
         s2, _, _ = gina.get("/api/gedcom")

@@ -22,7 +22,10 @@
 
   const state = {
     data: null,
-    year: null,
+    rangeStart: null, // timeline window [rangeStart, rangeEnd] (years, inclusive)
+    rangeEnd: null,
+    playMode: null, // "sweep" (full span: build up from the earliest year) or "slide" (move the window forward)
+    lineSel: null, // null = all family lines, otherwise a Set of branch ids
     playing: false,
     speed: 1,
     lastTs: 0,
@@ -80,21 +83,65 @@
     return { min: min, max: max };
   }
 
-  function sliderYear() {
-    const slider = document.getElementById("year-slider");
-    const { min, max } = yearBounds();
-    const span = Math.max(max - min, 1);
-    const offset = Number(slider.value) || 0;
-    return max - offset;
+  function rangeInputs() {
+    return { start: document.getElementById("year-start"), end: document.getElementById("year-end") };
   }
 
-  function setSliderFromYear(year) {
-    const slider = document.getElementById("year-slider");
+  function isFullSpan() {
     const { min, max } = yearBounds();
+    return state.rangeStart <= min && state.rangeEnd >= max;
+  }
+
+  // Set the window (clamped, start <= end) and redraw the dual slider.
+  function setRange(start, end) {
+    const { min, max } = yearBounds();
+    let s = Math.min(max, Math.max(min, Number(start)));
+    let e = Math.min(max, Math.max(min, Number(end)));
+    if (s > e) {
+      const tmp = s;
+      s = e;
+      e = tmp;
+    }
+    state.rangeStart = s;
+    state.rangeEnd = e;
+    const inputs = rangeInputs();
+    if (!inputs.start) return;
+    inputs.start.value = String(Math.round(s));
+    inputs.end.value = String(Math.round(e));
+    inputs.start.setAttribute("aria-valuenow", inputs.start.value);
+    inputs.end.setAttribute("aria-valuenow", inputs.end.value);
+    inputs.start.setAttribute("aria-valuetext", "From " + Math.round(s));
+    inputs.end.setAttribute("aria-valuetext", "To " + Math.round(e));
     const span = Math.max(max - min, 1);
-    const clamped = Math.min(max, Math.max(min, year));
-    slider.value = String(max - clamped);
-    slider.setAttribute("aria-valuenow", slider.value);
+    const wrap = document.getElementById("range-dual");
+    if (wrap) {
+      wrap.style.setProperty("--lo", (((s - min) / span) * 100).toFixed(3) + "%");
+      wrap.style.setProperty("--hi", (((e - min) / span) * 100).toFixed(3) + "%");
+    }
+    // Keep both handles grabbable when they meet: near the right end the start handle
+    // goes on top (it can only move left), near the left end the end handle does.
+    const startOnTop = Math.round(s) >= Math.round(e) && s > min + span / 2;
+    inputs.start.classList.toggle("is-top", startOnTop);
+    inputs.end.classList.toggle("is-top", !startOnTop);
+    renderRangeReadout();
+  }
+
+  function renderRangeReadout() {
+    const s = Math.round(state.rangeStart);
+    const e = Math.round(state.rangeEnd);
+    const el = document.getElementById("current-year");
+    if (el) {
+      el.innerHTML = s === e
+        ? '<span class="yr">' + s + "</span>"
+        : '<span class="yr">' + s + '</span><span class="yr-dash">–</span><span class="yr">' + e + "</span>";
+      el.setAttribute("aria-label", s === e ? "Showing " + s : "Showing " + s + " to " + e);
+    }
+    const hint = document.getElementById("year-hint");
+    if (hint) {
+      hint.textContent = isFullSpan() ? "Full span" : (e - s) + "-year window";
+    }
+    const reset = document.getElementById("btn-reset");
+    if (reset) reset.disabled = isFullSpan() && !state.playing;
   }
 
   function formatPlace(eventOrMarker) {
@@ -122,6 +169,13 @@
 
   function popupHtml(marker) {
     const person = personById(marker.personId) || {};
+    if (marker.anchor || person.isRootAnchor) {
+      return (
+        '<div class="popup-card popup-anchor"><h3>★ You</h3><p class="gen">Starting person · Birthplace</p><dl>' +
+        "<dt>Born</dt><dd>" + escapeHtml(formatYearDate({ year: marker.year })) + " · " + escapeHtml(formatPlace(marker)) + "</dd></dl>" +
+        '<p class="popup-note">Only your own birthplace is shown. Other living relatives always stay private.</p></div>'
+      );
+    }
     const gen = generationLabel(marker.generation, marker.generationLabel);
     const rows = [
       ["Born", formatYearDate(person.birth), formatPlace(person.birth)],
@@ -203,31 +257,61 @@
     });
   }
 
+  function anchorIcon() {
+    const svg =
+      '<svg width="30" height="30" viewBox="0 0 30 30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<circle cx="15" cy="15" r="13" fill="#1a1714" stroke="#d4b26a" stroke-width="1.6"/>' +
+      '<path d="M15 4.8l2.6 6.6 7 .4-5.4 4.5 1.8 6.9L15 19.3l-6 3.9 1.8-6.9-5.4-4.5 7-.4z" fill="#d4b26a" stroke="#f3ead8" stroke-width="0.8" stroke-linejoin="round"/>' +
+      "</svg>";
+    return L.divIcon({
+      className: "marker-icon marker-anchor",
+      html: svg,
+      iconSize: [30, 30],
+      iconAnchor: [15, 15],
+      popupAnchor: [0, -14],
+    });
+  }
+
   function eventYear(event, fallback) {
     if (event && event.year != null && Number.isFinite(event.year)) return event.year;
     return fallback;
   }
 
-  function markerVisible(marker, year) {
-    const reveal = eventYear(marker, yearBounds().max);
-    return year <= reveal;
+  function markerYear(marker) {
+    return marker && marker.year != null && Number.isFinite(marker.year) ? marker.year : null;
+  }
+
+  // A pin shows when its year falls inside the window. Undated pins show at full span only.
+  function markerVisible(marker) {
+    const y = markerYear(marker);
+    if (y == null) return isFullSpan();
+    return y >= state.rangeStart && y <= state.rangeEnd;
   }
 
   function interpolatePoint(from, to, t) {
     return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
   }
 
-  function lineSegment(edge, year) {
-    const { max } = yearBounds();
-    const fromYear = eventYear(edge.from, max);
-    const toYear = eventYear(edge.to, fromYear);
-    if (year > fromYear) return null;
-    const start = [edge.from.lat, edge.from.lon];
-    const end = [edge.to.lat, edge.to.lon];
-    if (start[0] === end[0] && start[1] === end[1]) return null;
-    if (year <= toYear || fromYear === toYear) return [start, end];
-    const t = (fromYear - year) / (fromYear - toYear);
-    return [start, interpolatePoint(start, end, Math.min(1, Math.max(0, t)))];
+  // A line shows when its time span [older end, newer end] overlaps the window. While the
+  // window's end is still before the newer end, the line grows from the older end toward
+  // it (so Play draws each journey forward in time).
+  function lineSegment(edge) {
+    const a = [edge.from.lat, edge.from.lon];
+    const b = [edge.to.lat, edge.to.lon];
+    if (a[0] === b[0] && a[1] === b[1]) return null;
+    let ya = eventYear(edge.from, null);
+    let yb = eventYear(edge.to, null);
+    if (ya == null && yb == null) return isFullSpan() ? [a, b] : null;
+    if (ya == null) ya = yb;
+    if (yb == null) yb = ya;
+    const older = ya <= yb ? a : b;
+    const newer = ya <= yb ? b : a;
+    const yo = Math.min(ya, yb);
+    const yn = Math.max(ya, yb);
+    if (yn < state.rangeStart || yo > state.rangeEnd) return null;
+    if (state.rangeEnd >= yn || yn === yo) return [older, newer];
+    const t = (state.rangeEnd - yo) / (yn - yo);
+    return [older, interpolatePoint(older, newer, Math.min(1, Math.max(0, t)))];
   }
 
   function setOnMap(layer, visible) {
@@ -237,49 +321,158 @@
     if (!visible && onMap) map.removeLayer(layer);
   }
 
-  function updateVisibility(year) {
-    state.year = year;
-    let ancestors = 0;
+  /* ---------- Family-line filter ---------- */
+
+  function branchList() {
+    return (state.data && Array.isArray(state.data.branches) && state.data.branches) || [];
+  }
+
+  function personVisible(personId) {
+    if (!state.lineSel) return true;
+    const p = personById(personId);
+    if (!p) return true;
+    const ids = p.branchIds || [];
+    if (p.isRootAnchor || ids.indexOf("root") !== -1) return true;
+    for (let i = 0; i < ids.length; i += 1) {
+      if (state.lineSel.has(ids[i])) return true;
+    }
+    return false;
+  }
+
+  function edgeVisibleForLines(edge) {
+    if (!state.lineSel) return true;
+    if (edge.kind === "life") return personVisible(edge.personId);
+    return personVisible(edge.parentId) && personVisible(edge.childId);
+  }
+
+  function setLineSelection(ids) {
+    const all = branchList().map(function (b) { return b.id; });
+    const sel = ids == null ? null : new Set(ids.filter(function (id) { return all.indexOf(id) !== -1; }));
+    state.lineSel = sel && sel.size < all.length ? sel : null;
+    renderLineFilter();
+    updateVisibility();
+    renderPlaceHealth();
+  }
+
+  function renderLineFilter() {
+    const section = document.getElementById("lines-section");
+    const toggle = document.getElementById("lines-toggle");
+    if (!section) return;
+    const branches = branchList();
+    section.hidden = branches.length < 2;
+    if (toggle) toggle.hidden = branches.length < 2;
+    if (branches.length < 2) {
+      state.lineSel = null;
+      return;
+    }
+    const sides = { paternal: [], maternal: [] };
+    branches.forEach(function (b) {
+      if (sides[b.side]) sides[b.side].push(b.id);
+    });
+    const selected = function (id) { return !state.lineSel || state.lineSel.has(id); };
+    const onlySide = function (side) {
+      return !!state.lineSel && sides[side].length > 0 && state.lineSel.size === sides[side].length &&
+        sides[side].every(function (id) { return state.lineSel.has(id); });
+    };
+    Array.prototype.forEach.call(document.querySelectorAll(".line-pill"), function (pill) {
+      const kind = pill.getAttribute("data-lines");
+      const active = kind === "all" ? !state.lineSel : onlySide(kind);
+      pill.classList.toggle("is-active", active);
+      pill.setAttribute("aria-pressed", active ? "true" : "false");
+      if (kind !== "all") pill.hidden = !sides[kind] || !sides[kind].length;
+    });
+    const chips = document.getElementById("line-chips");
+    chips.innerHTML = branches
+      .map(function (b) {
+        const name = b.surname || b.label;
+        return (
+          '<label class="line-chip" title="' + escapeHtml(b.label) + '">' +
+          '<input type="checkbox" data-branch="' + escapeHtml(b.id) + '"' + (selected(b.id) ? " checked" : "") + ">" +
+          '<i style="background:' + escapeHtml(b.color || "#d4b26a") + '"></i>' +
+          '<span class="line-name">' + escapeHtml(name) + "</span>" +
+          '<span class="line-count">' + Number(b.count || 0) + "</span></label>"
+        );
+      })
+      .join("");
+    const sum = document.getElementById("lines-summary");
+    if (sum) {
+      sum.textContent = !state.lineSel
+        ? "All " + branches.length + " lines"
+        : state.lineSel.size + " of " + branches.length + " lines";
+    }
+  }
+
+  function bindLineFilter() {
+    const section = document.getElementById("lines-section");
+    if (!section) return;
+    section.addEventListener("click", function (event) {
+      const pill = event.target.closest && event.target.closest(".line-pill");
+      if (!pill) return;
+      const kind = pill.getAttribute("data-lines");
+      if (kind === "all") {
+        setLineSelection(null);
+        return;
+      }
+      setLineSelection(branchList().filter(function (b) { return b.side === kind; }).map(function (b) { return b.id; }));
+    });
+    section.addEventListener("change", function (event) {
+      const box = event.target;
+      if (!box || !box.getAttribute || !box.getAttribute("data-branch")) return;
+      const ids = Array.prototype.map.call(
+        section.querySelectorAll("input[data-branch]:checked"),
+        function (el) { return el.getAttribute("data-branch"); }
+      );
+      if (!ids.length) {
+        // never leave the map empty: unticking the last line shows that line alone again
+        box.checked = true;
+        return;
+      }
+      setLineSelection(ids);
+    });
+    const toggle = document.getElementById("lines-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", function () {
+        const panelNode = document.querySelector(".side-panel");
+        const open = !panelNode.classList.contains("is-open");
+        panelNode.classList.toggle("is-open", open);
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+    }
+  }
+
+  function updateVisibility() {
     let connections = 0;
     const seenPeople = new Set();
 
-    state.items.burial.forEach(function (item) {
-      const show = state.layersEnabled.burial && markerVisible(item.meta, year);
-      setOnMap(item.layer, show);
-      if (show) seenPeople.add(item.meta.personId);
+    ["burial", "birth"].forEach(function (kind) {
+      state.items[kind].forEach(function (item) {
+        const show = state.layersEnabled[kind] && personVisible(item.meta.personId) && markerVisible(item.meta);
+        setOnMap(item.layer, show);
+        if (show) seenPeople.add(item.meta.personId);
+      });
     });
 
-    state.items.birth.forEach(function (item) {
-      const show = state.layersEnabled.birth && markerVisible(item.meta, year);
-      setOnMap(item.layer, show);
-      if (show) seenPeople.add(item.meta.personId);
+    ["life", "lineage"].forEach(function (kind) {
+      state.items[kind].forEach(function (item) {
+        const segment = state.layersEnabled[kind] && edgeVisibleForLines(item.meta) ? lineSegment(item.meta) : null;
+        const show = !!segment;
+        if (show) {
+          item.layer.setLatLngs(segment);
+          connections += 1;
+          if (item.meta.personId) seenPeople.add(item.meta.personId);
+          if (item.meta.childId) seenPeople.add(item.meta.childId);
+          if (item.meta.parentId) seenPeople.add(item.meta.parentId);
+        }
+        setOnMap(item.layer, show);
+      });
     });
 
-    state.items.life.forEach(function (item) {
-      const segment = lineSegment(item.meta, year);
-      const show = state.layersEnabled.life && !!segment;
-      if (show) {
-        item.layer.setLatLngs(segment);
-        connections += 1;
-        if (item.meta.personId) seenPeople.add(item.meta.personId);
-      }
-      setOnMap(item.layer, show);
+    let ancestors = 0;
+    seenPeople.forEach(function (id) {
+      const p = personById(id);
+      if (!p || !p.isRootAnchor) ancestors += 1;
     });
-
-    state.items.lineage.forEach(function (item) {
-      const segment = lineSegment(item.meta, year);
-      const show = state.layersEnabled.lineage && !!segment;
-      if (show) {
-        item.layer.setLatLngs(segment);
-        connections += 1;
-        if (item.meta.childId) seenPeople.add(item.meta.childId);
-        if (item.meta.parentId) seenPeople.add(item.meta.parentId);
-      }
-      setOnMap(item.layer, show);
-    });
-
-    ancestors = seenPeople.size;
-    document.getElementById("current-year").textContent = String(Math.round(year));
+    renderRangeReadout();
     document.getElementById("counts").textContent =
       ancestors + " ancestor" + (ancestors === 1 ? "" : "s") +
       " · " +
@@ -343,10 +536,10 @@
     markers.forEach(function (marker) {
       const color = generationColor(marker.generation);
       const layer = L.marker([marker.lat, marker.lon], {
-        icon: marker.kind === "burial" ? burialIcon(color) : birthIcon(color),
-        zIndexOffset: marker.kind === "burial" ? 400 : 200,
+        icon: marker.anchor ? anchorIcon() : marker.kind === "burial" ? burialIcon(color) : birthIcon(color),
+        zIndexOffset: marker.anchor ? 900 : marker.kind === "burial" ? 400 : 200,
         keyboard: true,
-        title: (marker.name || "Ancestor") + " — " + (marker.kind === "burial" ? "burial" : "birth"),
+        title: marker.anchor ? "You — birthplace" : (marker.name || "Ancestor") + " — " + (marker.kind === "burial" ? "burial" : "birth"),
       });
       layer.bindPopup(popupHtml(marker), { maxWidth: 320 });
       state.items[marker.kind].push({ layer: layer, meta: marker });
@@ -372,7 +565,8 @@
       );
       const title = isLife
         ? (edge.name || "Ancestor") + " — life path"
-        : (edge.childName || "Child") + " → " + (edge.parentName || "Parent");
+        : (edge.childName || "Child") + " → " + (edge.parentName || "Parent") +
+          (edge.bridged ? " (through a living parent, kept private)" : "");
       layer.bindPopup(escapeHtml(title));
       state.items[isLife ? "life" : "lineage"].push({ layer: layer, meta: edge });
       allPoints.push([edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon]);
@@ -401,7 +595,9 @@
     const keys = Array.from(seen.keys()).sort(function (a, b) {
       return a - b;
     });
-    list.innerHTML = keys
+    const hasAnchor = ((state.data && state.data.people) || []).some(function (p) { return p.isRootAnchor; });
+    list.innerHTML = (hasAnchor ? '<li class="legend-anchor"><b aria-hidden="true">★</b>You (birthplace)</li>' : "") + keys
+      .filter(function (gen) { return !(hasAnchor && gen === 0); })
       .map(function (gen) {
         return (
           "<li><i style=\"background:" +
@@ -415,25 +611,44 @@
   }
 
   function configureTimeline() {
-    const slider = document.getElementById("year-slider");
     const { min, max } = yearBounds();
-    slider.min = "0";
-    slider.max = String(Math.max(max - min, 1));
-    slider.step = "1";
-    slider.setAttribute("aria-valuemin", "0");
-    slider.setAttribute("aria-valuemax", slider.max);
-    document.getElementById("label-recent").textContent = String(max);
-    document.getElementById("label-past").textContent = String(min);
-    setSliderFromYear(max);
+    const inputs = rangeInputs();
+    [inputs.start, inputs.end].forEach(function (input) {
+      input.min = String(min);
+      input.max = String(max);
+      input.step = "1";
+      input.setAttribute("aria-valuemin", String(min));
+      input.setAttribute("aria-valuemax", String(max));
+    });
+    document.getElementById("label-start").textContent = String(min);
+    document.getElementById("label-end").textContent = String(max);
+    setRange(min, max);
+  }
+
+  function shiftWindow(delta) {
+    const { min, max } = yearBounds();
+    const width = state.rangeEnd - state.rangeStart;
+    let s = state.rangeStart + delta;
+    s = Math.max(min, Math.min(max - width, s));
+    setRange(s, s + width);
+    updateVisibility();
   }
 
   function bindControls() {
-    const slider = document.getElementById("year-slider");
-
-    slider.addEventListener("input", function () {
+    const inputs = rangeInputs();
+    inputs.start.addEventListener("input", function () {
       stopPlayback();
-      updateVisibility(sliderYear());
+      const s = Math.min(Number(inputs.start.value), state.rangeEnd);
+      setRange(s, state.rangeEnd);
+      updateVisibility();
     });
+    inputs.end.addEventListener("input", function () {
+      stopPlayback();
+      const e = Math.max(Number(inputs.end.value), state.rangeStart);
+      setRange(state.rangeStart, e);
+      updateVisibility();
+    });
+    bindLineFilter();
 
     const playBtn = document.getElementById("btn-play");
     playBtn.addEventListener("click", function () {
@@ -443,8 +658,9 @@
 
     document.getElementById("btn-reset").addEventListener("click", function () {
       stopPlayback();
-      setSliderFromYear(yearBounds().max);
-      updateVisibility(sliderYear());
+      const { min, max } = yearBounds();
+      setRange(min, max);
+      updateVisibility();
     });
 
     document.getElementById("speed-select").addEventListener("change", function (event) {
@@ -459,7 +675,7 @@
     ].forEach(function (pair) {
       document.getElementById(pair[0]).addEventListener("change", function (event) {
         state.layersEnabled[pair[1]] = !!event.target.checked;
-        updateVisibility(state.year);
+        updateVisibility();
       });
     });
 
@@ -471,16 +687,12 @@
         event.preventDefault();
         if (state.playing) stopPlayback();
         else startPlayback();
-      } else if (event.code === "ArrowRight") {
+      } else if (event.code === "ArrowRight" || event.code === "ArrowLeft") {
+        // Move the whole window later (right) or earlier (left); Shift = 10 years.
         event.preventDefault();
         stopPlayback();
-        setSliderFromYear(state.year - (event.shiftKey ? 10 : 1));
-        updateVisibility(sliderYear());
-      } else if (event.code === "ArrowLeft") {
-        event.preventDefault();
-        stopPlayback();
-        setSliderFromYear(state.year + (event.shiftKey ? 10 : 1));
-        updateVisibility(sliderYear());
+        const step = event.shiftKey ? 10 : 1;
+        shiftWindow(event.code === "ArrowRight" ? step : -step);
       }
     });
   }
@@ -506,12 +718,21 @@
     }
   }
 
+  // Play: at full span, sweep the end year forward from the earliest year (the story builds
+  // up generation by generation). With a narrower window, slide that window forward in time.
   function startPlayback() {
-    const { min } = yearBounds();
-    if (state.year <= min) {
-      setSliderFromYear(yearBounds().max);
-      updateVisibility(sliderYear());
+    const { min, max } = yearBounds();
+    if (isFullSpan()) {
+      state.playMode = "sweep";
+      setRange(min, min);
+    } else {
+      state.playMode = "slide";
+      if (state.rangeEnd >= max) {
+        const width = state.rangeEnd - state.rangeStart;
+        setRange(min, min + width);
+      }
     }
+    updateVisibility();
     state.playing = true;
     state.lastTs = 0;
     const btn = document.getElementById("btn-play");
@@ -520,19 +741,15 @@
     requestAnimationFrame(tick);
   }
 
-  function playFromStart() {
-    stopPlayback();
-    setSliderFromYear(yearBounds().max);
-    updateVisibility(sliderYear());
-    startPlayback();
-  }
-
   function stopPlayback() {
     state.playing = false;
     state.lastTs = 0;
+    state.playMode = null;
     const btn = document.getElementById("btn-play");
+    if (!btn) return;
     btn.textContent = "Play";
     btn.setAttribute("aria-pressed", "false");
+    if (state.rangeStart != null) renderRangeReadout();
   }
 
   function tick(ts) {
@@ -541,16 +758,23 @@
     const elapsed = (ts - state.lastTs) / 1000;
     state.lastTs = ts;
     const rate = SPEED_YEARS_PER_SEC[state.speed] || SPEED_YEARS_PER_SEC[1];
-    const next = state.year - rate * elapsed;
-    const { min } = yearBounds();
-    if (next <= min) {
-      setSliderFromYear(min);
-      updateVisibility(min);
+    const { max } = yearBounds();
+    const step = rate * elapsed;
+    let s = state.rangeStart;
+    let e = state.rangeEnd + step;
+    if (state.playMode === "slide") s += step;
+    let done = false;
+    if (e >= max) {
+      if (state.playMode === "slide") s -= e - max;
+      e = max;
+      done = true;
+    }
+    setRange(s, e);
+    updateVisibility();
+    if (done) {
       stopPlayback();
       return;
     }
-    setSliderFromYear(next);
-    updateVisibility(sliderYear());
     requestAnimationFrame(tick);
   }
 
@@ -767,7 +991,10 @@
       const response = await fetch("/api/build", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: ids, generations: generations, refresh: panelEl("start-refresh").checked }),
+        body: JSON.stringify({
+          ids: ids, generations: generations, refresh: panelEl("start-refresh").checked,
+          includeRootBirthplace: showBirthplace(),
+        }),
       });
       const result = await response.json().catch(function () {
         return {};
@@ -803,6 +1030,7 @@
       });
     });
     bindGedcom();
+    bindBirthplaceOption();
     panelEl("start-generations").addEventListener("change", function () {
       panel.genTouched = true;
     });
@@ -833,8 +1061,10 @@
       }
       clearGedcom();
       await reloadMapData();
-      setPanelStatus("Playing the sample family back through time. Drag the slider or press Pause to explore.", "ok");
-      playFromStart();
+      setPanelStatus("Playing the sample family forward through time. Drag either end of the timeline or press Pause to explore.", "ok");
+      stopPlayback();
+      setRange(yearBounds().min, yearBounds().max);
+      startPlayback();
       if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) {
         panelEl("start-panel").classList.add("is-collapsed");
         panelEl("start-toggle").setAttribute("aria-expanded", "false");
@@ -921,6 +1151,8 @@
     const clear = panelEl("clear-data");
     clear.hidden = !panel.api || !panel.hosted || (!gedcom.loaded && !!(state.data && state.data.isExampleData));
     panelEl("start-extra").hidden = !panel.api || (another.hidden && dl.hidden && clear.hidden);
+    const opt = document.getElementById("opt-birthplace-wrap");
+    if (opt) opt.hidden = !panel.api;
   }
 
   function showGedcomLoaded(info) {
@@ -930,6 +1162,9 @@
     gedcom.filename = info.filename || gedcom.filename;
     gedcom.totalPeople = info.totalPeople || gedcom.people.length;
     gedcom.loaded = gedcom.people.length > 0;
+    if (typeof info.rootBirthplace === "boolean" && document.getElementById("opt-birthplace")) {
+      document.getElementById("opt-birthplace").checked = info.rootBirthplace;
+    }
     panelEl("gedcom-hero").hidden = gedcom.loaded;
     panelEl("gedcom-loaded").hidden = !gedcom.loaded;
     panelEl("gedcom-another").hidden = !gedcom.loaded;
@@ -957,8 +1192,8 @@
   async function uploadGedcom(file) {
     if (!file) return;
     const maxMb = (auth.status && auth.status.maxUploadMb) || 10;
-    if (!/\.(ged|gedcom)$/i.test(file.name)) {
-      setPanelStatus("That doesn’t look like a GEDCOM file. Choose a file ending in .ged. Need help? Open “How to get a .ged file” below.", "error");
+    if (!/\.(ged|gedcom|zip)$/i.test(file.name)) {
+      setPanelStatus("That doesn’t look like a GEDCOM file. Choose a file ending in .ged (or Ancestry’s .zip). Need help? Open “How to get a .ged file” below.", "error");
       panelEl("gedcom-guide").open = true;
       return;
     }
@@ -978,7 +1213,8 @@
     setPanelStatus("Uploading " + file.name + "…", "running");
     try {
       const generations = Number(panelEl("gedcom-generations").value) || 6;
-      const response = await fetch("/api/upload-gedcom?generations=" + encodeURIComponent(generations), {
+      const response = await fetch("/api/upload-gedcom?generations=" + encodeURIComponent(generations) +
+        "&rootBirthplace=" + (showBirthplace() ? "1" : "0"), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) },
@@ -1013,7 +1249,9 @@
     if (!rootId) return;
     setBuilding(true);
     setPanelStatus("Reading family tree…", "running");
-    const result = await postJson("/api/gedcom/root", { rootId: rootId, generations: generations });
+    const result = await postJson("/api/gedcom/root", {
+      rootId: rootId, generations: generations, includeRootBirthplace: showBirthplace(),
+    });
     if (!result.ok) {
       setPanelStatus(result.data.error || "Could not update the map.", "error");
       setBuilding(false);
@@ -1023,6 +1261,25 @@
     gedcom.generations = generations;
     updateGedcomDirty();
     pollBuild();
+  }
+
+  function showBirthplace() {
+    const box = document.getElementById("opt-birthplace");
+    return !box || box.checked;
+  }
+
+  function bindBirthplaceOption() {
+    const box = document.getElementById("opt-birthplace");
+    if (!box) return;
+    box.addEventListener("change", function () {
+      if (gedcom.loaded && selectedRoot() && !panel.building) {
+        remapGedcom();
+      } else if (!gedcom.loaded) {
+        setPanelStatus(box.checked
+          ? "Your birthplace will be shown on your next map (only yours; other living relatives stay private)."
+          : "Your birthplace will be left off your next map.", "note");
+      }
+    });
   }
 
   async function restoreGedcom() {
@@ -1308,7 +1565,9 @@
     el.textContent = n ? "\uD83D\uDD12 " + n + " living " + (n === 1 ? "person" : "people") + " excluded for privacy" : "";
     el.title = n
       ? "Living people are never plotted, listed or included in downloads." +
-        (meta.rootIsLiving ? " The starting person is living, so only their deceased ancestors are shown." : "")
+        (meta.rootAnchor
+          ? " Only the starting person's own birthplace is shown for them (★)."
+          : meta.rootIsLiving ? " The starting person is living, so only their deceased ancestors are shown." : "")
       : "";
   }
 
@@ -1333,7 +1592,19 @@
       closePlaceHealth();
       return;
     }
-    const counts = ph.counts || {};
+    let counts = ph.counts || {};
+    let people = ph.peopleAudited || 0;
+    let withIssues = ph.peopleWithIssues || 0;
+    if (state.lineSel) {
+      // Family-line filter: count only the issues of people in the selected lines.
+      const issues = (ph.issues || []).filter(function (i) { return !i.personId || personVisible(i.personId); });
+      counts = { total: issues.length };
+      issues.forEach(function (i) { counts[i.category] = (counts[i.category] || 0) + 1; });
+      withIssues = new Set(issues.map(function (i) { return i.personId; })).size;
+      people = ((state.data && state.data.people) || []).filter(function (p) {
+        return !p.isRootAnchor && personVisible(p.id);
+      }).length;
+    }
     pill.hidden = false;
     pill.classList.toggle("is-clean", !counts.total);
     document.getElementById("ph-count").textContent = String(counts.total || 0);
@@ -1341,9 +1612,8 @@
     Array.prototype.forEach.call(document.querySelectorAll("#ph-drawer [data-count]"), function (el) {
       el.textContent = String(counts[el.getAttribute("data-count")] || 0);
     });
-    const people = ph.peopleAudited || 0;
     document.getElementById("ph-summary").textContent = counts.total
-      ? counts.total + " place issue" + (counts.total === 1 ? "" : "s") + " across " + (ph.peopleWithIssues || 0) +
+      ? counts.total + " place issue" + (counts.total === 1 ? "" : "s") + " across " + withIssues +
         " of " + people + " mapped ancestors."
       : "All " + people + " mapped ancestors have complete, locatable places. Nice work!";
     renderPlaceHealthList();
@@ -1354,7 +1624,7 @@
     const list = document.getElementById("ph-list");
     if (!ph || !list) return;
     const issues = (ph.issues || []).filter(function (i) {
-      return placeHealth.filter === "all" || i.category === placeHealth.filter;
+      return (placeHealth.filter === "all" || i.category === placeHealth.filter) && (!i.personId || personVisible(i.personId));
     });
     Array.prototype.forEach.call(document.querySelectorAll(".ph-tab"), function (tab) {
       const active = tab.getAttribute("data-filter") === placeHealth.filter;
@@ -1420,10 +1690,11 @@
       return item.meta.personId === personId;
     });
     if (!items.length || !map) return false;
-    // Show everything (oldest end of the timeline) so the pin is on the map.
+    // Show the full time span and every family line so the pin is on the map.
     stopPlayback();
-    setSliderFromYear(yearBounds().min);
-    updateVisibility(sliderYear());
+    setRange(yearBounds().min, yearBounds().max);
+    if (state.lineSel && !personVisible(personId)) setLineSelection(null);
+    updateVisibility();
     const target = items.find(function (item) { return map.hasLayer(item.layer); }) || items[0];
     if (!map.hasLayer(target.layer)) target.layer.addTo(map);
     map.flyTo(target.layer.getLatLng(), Math.max(map.getZoom(), 7), { duration: 0.8 });
@@ -1755,28 +2026,16 @@
     if (!map) initMap();
     clearMapItems();
     renderMapItems();
+    state.lineSel = null;
     configureTimeline();
     buildLegend();
-    updateVisibility(sliderYear());
-    startAtLatestEvent();
+    renderLineFilter();
+    updateVisibility();
     syncPanelFromData(data);
     renderLivingNote(data);
     renderPlaceHealth();
     posterDataChanged();
     map.invalidateSize();
-  }
-
-  // If nothing has happened yet at the "present" end of the timeline (e.g. the newest
-  // event is years ago), start at the most recent event so first-time visitors see pins.
-  function startAtLatestEvent() {
-    const markers = (state.data && state.data.markers) || [];
-    const { max } = yearBounds();
-    const years = markers
-      .map(function (m) { return m.year; })
-      .filter(function (y) { return y != null && Number.isFinite(y); });
-    if (!years.length || markers.some(function (m) { return markerVisible(m, max); })) return;
-    setSliderFromYear(Math.min(max, Math.max.apply(null, years)));
-    updateVisibility(sliderYear());
   }
 
   async function loadInitialData() {
@@ -1806,6 +2065,7 @@
     applyData(data);
 
     const status = await detectApi();
+    syncExtra();
     await refreshAuth();
     handleAuthRedirect();
     syncPosterButton();

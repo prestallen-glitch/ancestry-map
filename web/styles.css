@@ -123,6 +123,12 @@ body {
   border-radius: 16px 4px 16px 16px;
   box-shadow: var(--shadow);
   backdrop-filter: blur(10px);
+  max-height: calc(100vh - 230px);
+  overflow-y: auto;
+}
+
+.lines-toggle {
+  display: none;
 }
 
 .side-panel h2 {
@@ -357,32 +363,261 @@ body {
   white-space: nowrap;
 }
 
-#year-slider {
-  width: 100%;
-  appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--gold), var(--stone));
-  outline: none;
-  cursor: pointer;
+/* Double-ended timeline: two range inputs share one track; only the thumbs take pointer events. */
+.range-dual {
+  --lo: 0%;
+  --hi: 100%;
+  position: relative;
+  height: 28px;
+  touch-action: none;
 }
 
-#year-slider::-webkit-slider-thumb {
+.range-track,
+.range-fill {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.range-track {
+  left: 0;
+  right: 0;
+  background: rgba(139, 122, 104, 0.45);
+}
+
+.range-fill {
+  left: var(--lo);
+  right: calc(100% - var(--hi));
+  background: linear-gradient(90deg, var(--copper), var(--gold));
+  box-shadow: 0 0 10px rgba(212, 178, 106, 0.35);
+}
+
+.range-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 28px;
+  margin: 0;
   appearance: none;
-  width: 18px;
-  height: 18px;
+  -webkit-appearance: none;
+  background: transparent;
+  pointer-events: none;
+  outline: none;
+}
+
+.range-input.is-top {
+  z-index: 3;
+}
+
+.range-input::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.range-input::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  width: 22px;
+  height: 22px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--cream);
+  border: 3px solid var(--gold);
+  box-shadow: 0 0 0 4px rgba(212, 178, 106, 0.15), 0 2px 6px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+}
+
+.range-input::-moz-range-thumb {
+  pointer-events: auto;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--cream);
   border: 3px solid var(--gold);
   box-shadow: 0 0 0 4px rgba(212, 178, 106, 0.15);
+  cursor: grab;
 }
 
-#year-slider::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+.range-input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.08);
+}
+
+.range-input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
+}
+
+.range-input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
+}
+
+.year-value .yr-dash {
+  margin: 0 0.12em;
+  color: var(--gold);
+}
+
+.year-value {
+  white-space: nowrap;
+  font-size: 2.3rem;
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---------- Family-line filter ---------- */
+.lines-summary {
+  margin-left: 4px;
+  color: var(--stone);
+  font-family: var(--sans);
+  font-size: 0.68rem;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.line-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.line-pill {
+  padding: 4px 10px;
+  border: 1px solid rgba(212, 178, 106, 0.45);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cream-dim);
+  font-family: var(--sans);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+
+.line-pill.is-active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.line-pill:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.line-chips {
+  display: grid;
+  gap: 4px;
+}
+
+.line-chip {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.line-chip:hover {
+  background: rgba(243, 234, 216, 0.05);
+}
+
+.line-chip input {
+  margin: 0;
+  accent-color: var(--gold);
+}
+
+.line-chip i {
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: var(--cream);
-  border: 3px solid var(--gold);
+}
+
+.line-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(243, 234, 216, 0.08);
+  color: var(--cream-dim);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.line-chip:has(input:not(:checked)) .line-name,
+.line-chip:has(input:not(:checked)) i {
+  opacity: 0.45;
+}
+
+/* ---------- "You" birthplace anchor ---------- */
+.marker-anchor svg {
+  filter: drop-shadow(0 0 6px rgba(212, 178, 106, 0.65));
+}
+
+.legend .legend-anchor b {
+  display: inline-block;
+  width: 12px;
+  margin-right: 8px;
+  color: var(--gold);
+  text-align: center;
+}
+
+.popup-note {
+  margin: 8px 0 0;
+  color: #6d6252;
+  font-size: 0.74rem;
+}
+
+.opt-birthplace {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: start;
+  margin: 10px 0 4px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.opt-birthplace[hidden] {
+  display: none;
+}
+
+.opt-birthplace input {
+  margin-top: 3px;
+  accent-color: var(--gold);
+}
+
+.opt-birthplace small {
+  display: block;
+  color: var(--stone);
+  font-size: 0.72rem;
+}
+
+.guide-src {
+  margin: 6px 0 0;
+  color: var(--stone);
+  font-size: 0.72rem;
 }
 
 .slider-caption {
@@ -1159,6 +1394,22 @@ body {
     display: none;
   }
 
+  .lines-toggle:not([hidden]) {
+    display: inline-block;
+  }
+
+  .side-panel.is-open {
+    display: block;
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 200px;
+    width: auto;
+    max-height: 46vh;
+    overflow-y: auto;
+    z-index: 650;
+  }
+
   .timeline {
     left: 10px;
     right: 10px;
@@ -1177,7 +1428,7 @@ body {
   }
 
   .year-value {
-    font-size: 2.1rem;
+    font-size: 1.7rem;
   }
 
   .counts {

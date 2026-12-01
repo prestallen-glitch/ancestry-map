@@ -100,9 +100,10 @@
           <div id="gedcom-hero" class="gedcom-hero">
             <h2 id="gedcom-title" class="gedcom-title">Upload your family tree (.ged)</h2>
             <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-privacy">
-              <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED" hidden>
+              <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED,.zip" hidden>
               <svg class="gedcom-drop-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span class="gedcom-drop-title">Drop your <code>.ged</code> (GEDCOM) file here, or click to choose a file</span>
+              <span class="gedcom-drop-sub">Ancestry’s <code>.zip</code> download works too.</span>
               <span class="gedcom-drop-sub">Up to <span id="gedcom-max">10</span> MB. No account needed.</span>
             </label>
             <p id="gedcom-privacy" class="gedcom-privacy"><span aria-hidden="true">&#128274;</span> <span id="gedcom-privacy-text">Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map.</span> <a class="inline-link" href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
@@ -135,30 +136,42 @@
               <button type="button" role="tab" id="tab-mh" class="guide-tab" aria-selected="false" aria-controls="panel-mh" data-tab="mh" tabindex="-1">MyHeritage</button>
             </div>
             <div id="panel-fs" class="guide-panel" role="tabpanel" aria-labelledby="tab-fs">
-              <p class="guide-time">Free, about 5 minutes the first time</p>
+              <p class="guide-time">Free, about 5 minutes the first time (with RootsMagic 12 Essentials)</p>
               <ol>
-                <li>Download the free <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic Essentials</a> (Windows or Mac).</li>
-                <li>Open it, then choose <strong>File → Import Data → FamilySearch</strong>. Sign in, pick yourself (or any ancestor) and how many generations to download (4–6 is a great start).</li>
-                <li>Choose <strong>File → Export Data → GEDCOM File</strong> and save the <code>.ged</code> file.</li>
-                <li>Drop that <code>.ged</code> file here. Your map builds automatically.</li>
+                <li>Download the free <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic Essentials</a> (Windows or Mac) and open it.</li>
+                <li>Click <strong>File</strong> (or <strong>Home</strong>) → <strong>Create a New RootsMagic file</strong> → <strong>Download from an Online Tree</strong> → <strong>FamilySearch</strong>.</li>
+                <li>Name the file, choose a folder, click <strong>Create File</strong>, and sign in to FamilySearch when your browser opens.</li>
+                <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>, pick how many ancestor generations (4–6 is a great start; set descendants to <code>0</code> to keep it fast), and click <strong>Import</strong>.</li>
+                <li>Once finished, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and save the <code>.ged</code> file, then drop it here.</li>
               </ol>
+              <p class="guide-src">Steps from <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic’s FamilySearch guide</a>.</p>
             </div>
             <div id="panel-anc" class="guide-panel" role="tabpanel" aria-labelledby="tab-anc" hidden>
-              <p class="guide-time">About 1 minute</p>
+              <p class="guide-time">About 2 minutes (only the tree’s owner can export)</p>
               <ol>
-                <li>Open your tree, then go to <strong>Tree Settings → Export tree → Download your GEDCOM file</strong>.</li>
-                <li>Drop the downloaded <code>.ged</code> file here.</li>
+                <li>On Ancestry, click the <strong>Trees</strong> tab and select your tree.</li>
+                <li>In the toolbar on the left, click <strong>More</strong> (three dots) and select <strong>Tree Settings</strong>.</li>
+                <li>Under <strong>Manage your tree</strong>, click <strong>Export tree</strong>, then <strong>Export</strong>. Wait while it says “Generating a GEDCOM file.”</li>
+                <li>Click <strong>Download Your GEDCOM File</strong>. Ancestry saves it inside a <code>.zip</code>: drop the <code>.zip</code> (or the unzipped <code>.ged</code>) here.</li>
               </ol>
+              <p class="guide-src">Steps from <a href="https://help.ancestry.com/hc/en-us/articles/53933352542867-Uploading-and-Downloading-Trees" target="_blank" rel="noopener noreferrer">Ancestry Support</a>.</p>
             </div>
             <div id="panel-mh" class="guide-panel" role="tabpanel" aria-labelledby="tab-mh" hidden>
-              <p class="guide-time">About 2 minutes</p>
+              <p class="guide-time">About 2 minutes, plus a short wait for MyHeritage’s email</p>
               <ol>
-                <li>Go to <strong>Family tree → Manage trees → Export to GEDCOM</strong> and download the file from the link they email you.</li>
-                <li>Drop the <code>.ged</code> file here.</li>
+                <li>Log in to your family site on MyHeritage.com (in a web browser).</li>
+                <li>Move your mouse over <strong>Family tree</strong> and click <strong>Manage Trees</strong>.</li>
+                <li>Click <strong>Export to GEDCOM</strong> next to the tree you want, choose whether to include photos, then click <strong>Begin the export</strong>.</li>
+                <li>Open the email MyHeritage sends you, click the link to download the <code>.ged</code> file, and drop it here.</li>
               </ol>
+              <p class="guide-src">Steps from <a href="https://www.myheritage.com/help/en/articles/12851866-how-do-i-download-export-a-gedcom-file-of-my-family-tree-from-my-family-site" target="_blank" rel="noopener noreferrer">MyHeritage Help</a>.</p>
             </div>
           </details>
         </section>
+        <label id="opt-birthplace-wrap" class="opt-birthplace" title="Adds a ★ at your own birthplace so your parents' and grandparents' lines start from you. Other living relatives always stay hidden.">
+          <input type="checkbox" id="opt-birthplace" checked>
+          <span><strong>Show my birthplace</strong> <small>Only yours, as a ★. Other living relatives always stay hidden.</small></span>
+        </label>
         <div id="start-extra" class="start-extra" hidden>
           <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another .ged</button>
           <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download hidden>Download standalone map</a>
@@ -303,6 +316,15 @@
           <small>birth → parent’s birth</small>
         </label>
       </section>
+      <section id="lines-section" class="lines-section" aria-label="Filter family lines" hidden>
+        <h2>Filter lines <small id="lines-summary" class="lines-summary"></small></h2>
+        <div class="line-pills" role="group" aria-label="Quick line filters">
+          <button type="button" class="line-pill is-active" data-lines="all" aria-pressed="true">All lines</button>
+          <button type="button" class="line-pill" data-lines="paternal" aria-pressed="false">Paternal</button>
+          <button type="button" class="line-pill" data-lines="maternal" aria-pressed="false">Maternal</button>
+        </div>
+        <div id="line-chips" class="line-chips"></div>
+      </section>
       <section>
         <h2>Generations</h2>
         <ul id="generation-legend" class="legend"></ul>
@@ -310,17 +332,18 @@
       <button type="button" id="fit-visible" class="text-btn">Fit visible ancestors</button>
     </aside>
 
-    <footer class="timeline" aria-label="Reverse chronological timeline">
+    <footer class="timeline" aria-label="Timeline">
       <div class="year-readout">
-        <p class="year-label">Viewing</p>
-        <p id="current-year" class="year-value">—</p>
-        <p id="year-hint" class="year-hint">Present → past</p>
+        <p class="year-label">Showing</p>
+        <p id="current-year" class="year-value" aria-live="polite">—</p>
+        <p id="year-hint" class="year-hint">Full span</p>
       </div>
 
       <div class="timeline-main">
         <div class="timeline-controls">
-          <button type="button" id="btn-play" class="ctrl-btn" aria-pressed="false">Play</button>
-          <button type="button" id="btn-reset" class="ctrl-btn ghost">Reset</button>
+          <button type="button" id="btn-play" class="ctrl-btn" aria-pressed="false" title="Full span: watch the family build up from the earliest year. A narrower window: slide it forward through time.">Play</button>
+          <button type="button" id="btn-reset" class="ctrl-btn ghost" title="Show every year again">Full span</button>
+          <button type="button" id="lines-toggle" class="ctrl-btn ghost lines-toggle" aria-expanded="false" hidden>Lines</button>
           <label class="speed">
             Speed
             <select id="speed-select" aria-label="Playback speed">
@@ -335,11 +358,16 @@
         </div>
 
         <div class="slider-wrap">
-          <span id="label-recent" class="slider-end">Present</span>
-          <input type="range" id="year-slider" min="0" max="100" value="0" step="1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Timeline, left is the most recent year, sliding right travels backward in time">
-          <span id="label-past" class="slider-end">Past</span>
+          <span id="label-start" class="slider-end">Past</span>
+          <div id="range-dual" class="range-dual">
+            <div class="range-track" aria-hidden="true"></div>
+            <div class="range-fill" aria-hidden="true"></div>
+            <input type="range" id="year-start" class="range-input range-start" min="1800" max="2026" value="1800" step="1" aria-label="Start year">
+            <input type="range" id="year-end" class="range-input range-end is-top" min="1800" max="2026" value="2026" step="1" aria-label="End year">
+          </div>
+          <span id="label-end" class="slider-end">Present</span>
         </div>
-        <p class="slider-caption">Slide right or press Play to move backward in time.
+        <p class="slider-caption">Drag either end to pick a time frame, e.g. 1800–1850. Undated places show at full span.
           <span class="legal-links footer-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a> · <span class="footer-copy">© 2026 Lineage Compass</span></span></p>
       </div>
     </footer>

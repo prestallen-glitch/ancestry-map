@@ -306,43 +306,112 @@ def annotate_living(
     return living_count
 
 
-def exclude_living(tree: dict[str, Any]) -> dict[str, Any]:
+ROOT_ANCHOR_NAME = "You"
+
+
+def _anchor_birth(person: dict[str, Any]) -> dict[str, Any] | None:
+    ev = person.get("birth") or {}
+    if not (ev.get("place") or "").strip():
+        return None
+    return {"place": ev["place"], "year": ev.get("year"), "date": None, "kind": "birth"}
+
+
+def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> dict[str, Any]:
     """Drop living people (and every marker/line that would reveal their places) from a tree.
 
     Their deceased ancestors stay: the walk already went through them. Sets
     meta.livingExcludedCount and meta.rootIsLiving.
+
+    keep_root_birthplace: when the (single) starting person is living and has a birth place,
+    keep a stripped "You" anchor for them: birth place + year only (no name, date, death,
+    spouse or child links). Every OTHER living person is still removed. If the starting
+    person's parents are living, the anchor is linked straight to the nearest deceased
+    ancestors ("bridged" lines) so nothing about the living parents is revealed.
+    Family-line (branch) tags are computed first, while links through living parents
+    are still known.
     """
     people = tree.get("people") or []
-    living_ids = {p["id"] for p in people if p.get("living")}
     meta = tree.setdefault("meta", {})
-    meta["livingExcludedCount"] = len(living_ids)
     roots = meta.get("rootIds") or ([meta["rootId"]] if meta.get("rootId") else [])
+    from lineage_branches import tag_branches  # local import: keeps this module importable alone
+
+    meta["branchDefs"] = tag_branches(people, roots)
+    by_id = {p["id"]: p for p in people}
+    living_ids = {p["id"] for p in people if p.get("living")}
     meta["rootIsLiving"] = any(r in living_ids for r in roots)
+    anchor_id = None
+    if keep_root_birthplace and len(roots) == 1 and roots[0] in living_ids and _anchor_birth(by_id.get(roots[0], {})):
+        anchor_id = roots[0]
+    meta["rootAnchor"] = bool(anchor_id)
+    meta["livingExcludedCount"] = len(living_ids) - (1 if anchor_id else 0)
     if not living_ids:
         return tree
     kept = []
     for p in people:
+        if p["id"] == anchor_id:
+            kept.append({
+                "id": p["id"], "fsftid": None, "name": ROOT_ANCHOR_NAME, "given": None, "surname": None, "sex": None,
+                "birth": _anchor_birth(p), "death": None, "burial": None,
+                "fatherId": p.get("fatherId") if p.get("fatherId") not in living_ids else None,
+                "motherId": p.get("motherId") if p.get("motherId") not in living_ids else None,
+                "spouseIds": [], "childIds": [], "generation": 0,
+                "living": False, "isRootAnchor": True, "livingReason": "starting person: birthplace only",
+                "side": "root", "branchId": "root", "branchIds": ["root"], "branchLabel": "You",
+            })
+            continue
         if p["id"] in living_ids:
             continue
         p = dict(p)
         for key in ("childIds", "spouseIds"):
-            p[key] = [i for i in (p.get(key) or []) if i not in living_ids]
+            p[key] = [i for i in (p.get(key) or []) if i not in living_ids or i == anchor_id]
         for key in ("fatherId", "motherId"):
             if p.get(key) in living_ids:
                 p[key] = None
         kept.append(p)
     tree["people"] = kept
     tree["life_edges"] = [e for e in tree.get("life_edges") or [] if e.get("personId") not in living_ids]
-    tree["lineage_edges"] = [
-        e for e in tree.get("lineage_edges") or []
-        if e.get("childId") not in living_ids and e.get("parentId") not in living_ids
-    ]
+    lineage = []
+    for e in tree.get("lineage_edges") or []:
+        if e.get("parentId") in living_ids:
+            continue
+        if e.get("childId") == anchor_id:
+            birth = _anchor_birth(by_id[anchor_id])
+            e = dict(e, **{"from": dict(birth, personId=anchor_id)})
+        elif e.get("childId") in living_ids:
+            continue
+        lineage.append(e)
+    if anchor_id:
+        # Bridge over living parents (and living grandparents...) to the nearest deceased ancestors.
+        birth = _anchor_birth(by_id[anchor_id])
+        have = {(e["childId"], e["parentId"]) for e in lineage}
+        frontier = [(by_id[anchor_id].get(k), 1) for k in ("fatherId", "motherId")]
+        seen: set[str] = set()
+        while frontier:
+            pid, depth = frontier.pop(0)
+            if not pid or pid not in by_id or pid in seen or depth > 12:
+                continue
+            seen.add(pid)
+            if pid not in living_ids:
+                if depth > 1 and (anchor_id, pid) not in have:
+                    end = place_event_fallback(by_id[pid], prefer="birth")
+                    if end:
+                        lineage.append({
+                            "childId": anchor_id, "parentId": pid, "relationship": "ancestor", "bridged": True,
+                            "from": dict(birth, personId=anchor_id),
+                            "to": {"kind": end["kind"], "place": end["place"], "year": end.get("year"),
+                                   "date": end.get("date"), "personId": pid},
+                        })
+                        have.add((anchor_id, pid))
+                continue
+            for k in ("fatherId", "motherId"):
+                frontier.append((by_id[pid].get(k), depth + 1))
+    tree["lineage_edges"] = lineage
     if meta.get("rootNames"):
         meta["rootNames"] = [
-            "a living person (private)" if r in living_ids else n
+            ("you (living: birthplace only)" if r == anchor_id else "a living person (private)") if r in living_ids else n
             for r, n in zip(roots, meta["rootNames"])
         ] if len(roots) == len(meta["rootNames"]) else meta["rootNames"]
-    meta["personCount"] = len(kept)
+    meta["personCount"] = len([p for p in kept if not p.get("isRootAnchor")])
     years = [
         int(ev["year"]) for p in kept for ev in (p.get("birth"), p.get("death"), p.get("burial"))
         if ev and ev.get("year") is not None
@@ -578,9 +647,11 @@ def parse_gedcom(
     root_id: str | None = None,
     max_generations: int | None = None,
     exclude_living_people: bool = True,
+    include_root_birthplace: bool = True,
 ) -> dict[str, Any]:
     tree = parse_gedcom_text(read_text(input_path), input_path.name, root_id, max_generations,
-                             exclude_living_people=exclude_living_people)
+                             exclude_living_people=exclude_living_people,
+                             include_root_birthplace=include_root_birthplace)
     tree["meta"]["source"] = str(input_path)
     tree.pop("candidates", None)
     return tree
@@ -616,8 +687,12 @@ def parse_gedcom_text(
     max_generations: int | None = None,
     max_people: int | None = None,
     exclude_living_people: bool = True,
+    include_root_birthplace: bool = True,
 ) -> dict[str, Any]:
     """Parse GEDCOM text in memory (no files touched).
+
+    include_root_birthplace (default True): a living starting person keeps a stripped
+    "You" birthplace anchor (see exclude_living); every other living person is removed.
 
     exclude_living_people (default True): living people are left out of the mapped
     people, markers and lines (their deceased ancestors are still traced).
@@ -684,7 +759,7 @@ def parse_gedcom_text(
         "candidates": candidate_roots(people),
     }
     if exclude_living_people:
-        exclude_living(result)
+        exclude_living(result, keep_root_birthplace=include_root_birthplace)
     else:
         result["meta"]["livingExcludedCount"] = 0
     return result
@@ -726,6 +801,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also map living people (off by default for privacy; never use for shared/hosted maps).",
     )
+    parser.add_argument(
+        "--no-root-birthplace",
+        action="store_true",
+        help="Leave a living starting person's birthplace off the map too (by default it is kept as a 'You' anchor).",
+    )
     args = parser.parse_args(argv)
 
     input_path = (args.input or default_input_path()).expanduser()
@@ -745,7 +825,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         tree = parse_gedcom(input_path, root_id=args.root_id, max_generations=args.max_generations,
-                            exclude_living_people=not args.include_living)
+                            exclude_living_people=not args.include_living,
+                            include_root_birthplace=not args.no_root_birthplace)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     output_path.parent.mkdir(parents=True, exist_ok=True)

@@ -467,6 +467,19 @@ def main() -> int:
         s, _, r = http("POST", base + "/api/build", {"ids": [pid_for("A", 1)], "generations": 4})
         check(s == 202 and r["source"] == "oauth", "POST /api/build (signed in) starts an OAuth build")
         st = wait_build(base)
+        out_on = json.loads((tmp / "out" / "ancestry_map_data.json").read_text())
+        anc = [p for p in out_on["people"] if p.get("isRootAnchor")]
+        anc_m = [m for m in out_on["markers"] if m.get("anchor")]
+        check(st["state"] == "done" and len(anc) == 1 and anc[0]["name"] == "You" and anc[0].get("fsftid") is None
+              and len(anc_m) == 1 and anc_m[0]["kind"] == "birth" and out_on["meta"].get("rootAnchor") is True
+              and out_on["meta"]["livingExcludedCount"] == 0 and out_on["meta"]["personCount"] == 14
+              and "Alice Root" not in json.dumps(out_on),
+              "default FamilySearch build: living root shown only as the 'You (birthplace)' star (no name, ID or death)")
+        check(out_on.get("branches") and all(p.get("branchIds") for p in out_on["people"]),
+              f"FamilySearch map is tagged with family lines ({[(b['id'], b['count']) for b in out_on.get('branches') or []]})")
+        s, _, r = http("POST", base + "/api/build", {"ids": [pid_for("A", 1)], "generations": 4, "includeRootBirthplace": False})
+        check(s == 202, "includeRootBirthplace=false build starts")
+        st = wait_build(base)
         check(st["state"] == "done", f"build finished: {st['message']}")
         out = json.loads((tmp / "out" / "ancestry_map_data.json").read_text())
         meta = out["meta"]

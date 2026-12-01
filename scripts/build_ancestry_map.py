@@ -372,6 +372,7 @@ def build(
     no_network_geocode: bool = False,
     source: str = "auto",
     exclude_living_people: bool = True,
+    include_root_birthplace: bool = True,
 ) -> dict[str, Any]:
     started = time.time()
     scheme_resolved = resolve_scheme(scheme, ids)
@@ -420,7 +421,7 @@ def build(
         }
     )
     if exclude_living_people:
-        exclude_living(tree)
+        exclude_living(tree, keep_root_birthplace=include_root_birthplace)
         if meta.get("livingExcludedCount"):
             progress(f"Leaving out {meta['livingExcludedCount']} living people for privacy…")
     else:
@@ -501,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cdp-port", type=int, default=None, help="Chromium remote-debugging port (default: auto-detect, or $CHROME_CDP_PORT).")
     parser.add_argument("--include-living", action="store_true",
                         help="Also map living people (off by default for privacy).")
+    parser.add_argument("--no-root-birthplace", action="store_true",
+                        help="Leave a living starting person's birthplace off too (kept as a 'You' anchor by default).")
     parser.add_argument("--no-network-geocode", action="store_true", help="Geocode from caches only; never call Nominatim.")
     parser.add_argument(
         "--source", choices=["auto", "oauth", "browser"], default="auto",
@@ -522,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
             standalone=args.standalone, scheme=args.scheme, port=args.cdp_port,
             no_network_geocode=args.no_network_geocode, source=args.source,
             exclude_living_people=not args.include_living,
+            include_root_birthplace=not args.no_root_birthplace,
         )
     except AuthRequired as exc:
         print(f"ERROR: AUTH_REQUIRED: {exc}", file=sys.stderr, flush=True)

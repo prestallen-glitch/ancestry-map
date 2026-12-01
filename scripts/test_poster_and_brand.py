@@ -115,6 +115,16 @@ def living_map() -> dict:
     return data
 
 
+def anchor_poster_map(include_root_birthplace: bool) -> dict:
+    """LIVING_GED (living root Rosa, b. Provo) -> map data, with or without the 'You (birthplace)' anchor."""
+    import parse_gedcom as pg
+    tree = pg.parse_gedcom_text(LIVING_GED, "living.ged", "@I1@", 4, include_root_birthplace=include_root_birthplace)
+    lookup = {gp.normalize_place("Provo, Utah, Utah, United States"): {"lat": 40.2338, "lon": -111.6585},
+              gp.normalize_place("Salt Lake City, Salt Lake, Utah, United States"): {"lat": 40.7608, "lon": -111.891},
+              gp.normalize_place("Logan, Cache, Utah, United States"): {"lat": 41.737, "lon": -111.8338}}
+    return gp.build_map_data({k: tree[k] for k in ("meta", "people", "life_edges", "lineage_edges")}, lookup, [], False)
+
+
 # --------------------------------------------------------------------- [1] brand
 
 
@@ -195,6 +205,16 @@ def test_renderer() -> None:
     root_living = json.loads(json.dumps(EXAMPLE))
     check(root_living["meta"].get("rootIsLiving") and "living person" not in pr.render_svg(root_living, {}, False).lower(),
           "living starting person isn't named on the poster")
+    on, off = anchor_poster_map(True), anchor_poster_map(False)
+    svg_on = pr.render_svg(on, {"theme": "botanical-sage"}, watermarked=False)
+    svg_off = pr.render_svg(off, {"theme": "botanical-sage"}, watermarked=False)
+    check(parse_svg(svg_on) is not None and svg_on.count('class="lc-anchor"') == 2 and "You (birthplace)" in svg_on,
+          "anchor on: poster draws the 'You (birthplace)' star on the map + its legend swatch")
+    check("lc-anchor" not in svg_off and "You (birthplace)" not in svg_off and "PROVO" not in svg_off.upper(),
+          "anchor off: no star, no legend entry, no starting-person birthplace")
+    check("2 ANCESTORS" in svg_on and "2 ANCESTORS" in svg_off,
+          "poster ancestor count never includes the 'You' anchor (2 ancestors either way)")
+    check("Rosa" not in svg_on and "Livingstone" not in svg_on, "living starting person's name never on the poster")
     empty = dict(EXAMPLE, markers=[], edges=[], people=[])
     check(parse_svg(pr.render_svg(empty, {}, True)) is not None and pr.default_title(empty) == pr.DEFAULT_TITLE,
           "empty map still renders (default title 'Our Family Lineage')")

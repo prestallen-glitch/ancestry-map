@@ -24,6 +24,7 @@ os.environ["ANCESTRY_MAP_GEOCODE_THROTTLE"] = str(Path(os.environ.get("TMPDIR") 
 import geocode_places as gp  # noqa: E402
 import md_render  # noqa: E402
 import parse_gedcom as pg  # noqa: E402
+import lineage_branches as lb  # noqa: E402
 import place_health as ph  # noqa: E402
 
 RESULTS: list[bool] = []
@@ -97,7 +98,7 @@ def test_exclusion() -> None:
         "1 DEAT", "2 DATE 1980", "2 PLAC Ogden, Weber, Utah, United States",
         "0 @I3@ INDI", "1 NAME Mom /Old/", "1 _LIVING Y", "1 BIRT", "2 DATE 1905",
         "0 @F1@ FAM", "1 HUSB @I2@", "1 WIFE @I3@", "1 CHIL @I1@", "0 TRLR", ""])
-    tree = pg.parse_gedcom_text(ged, "t.ged", "@I1@", 3)
+    tree = pg.parse_gedcom_text(ged, "t.ged", "@I1@", 3, include_root_birthplace=False)
     ids = {p["id"] for p in tree["people"]}
     check(ids == {"@I2@"} and tree["meta"]["livingExcludedCount"] == 2 and tree["meta"]["rootIsLiving"],
           f"living root (b. 2001) and _LIVING Y mother excluded; deceased father kept ({sorted(ids)})")
@@ -111,6 +112,91 @@ def test_exclusion() -> None:
                               "lineage_edges": full["lineage_edges"]}, {}, [], False)
     check(all(p["id"] == "@I2@" for p in data["people"]) and data["meta"]["livingExcludedCount"] == 2,
           "build_map_data drops living people even if an unfiltered tree slips through (defense in depth)")
+
+
+ANCHOR_GED = "\n".join([
+    "0 HEAD",
+    "0 @I1@ INDI", "1 NAME Rosa /Livingroot/", "1 SEX F", "1 _FSFTID KWZX-AAA", "1 BIRT", "2 DATE 12 MAR 1990",
+    "2 PLAC Provo, Utah, United States",
+    "0 @I2@ INDI", "1 NAME Paul /Livingdad/", "1 SEX M", "1 BIRT", "2 DATE 1958", "2 PLAC Orem, Utah, United States",
+    "0 @I3@ INDI", "1 NAME Martha /Deceasedmom/", "1 SEX F", "1 BIRT", "2 DATE 1930", "2 PLAC Ogden, Utah", "1 DEAT Y",
+    "0 @I4@ INDI", "1 NAME George /Grandpa/", "1 SEX M", "1 BIRT", "2 DATE 1880", "2 PLAC Salt Lake City, Utah",
+    "1 DEAT", "2 DATE 1950",
+    "0 @I5@ INDI", "1 NAME Hilda /Grandma/", "1 SEX F", "1 BIRT", "2 DATE 1885", "2 PLAC Bergen, Norway", "1 DEAT", "2 DATE 1970",
+    "0 @I6@ INDI", "1 NAME Lars /Moms/", "1 SEX M", "1 BIRT", "2 DATE 1900", "2 PLAC Oslo, Norway", "1 DEAT", "2 DATE 1975",
+    "0 @I7@ INDI", "1 NAME Anna /Momsmom/", "1 SEX F", "1 BIRT", "2 DATE 1902", "2 PLAC Cardiff, Wales", "1 DEAT", "2 DATE 1980",
+    "0 @F1@ FAM", "1 HUSB @I2@", "1 WIFE @I3@", "1 CHIL @I1@",
+    "0 @F2@ FAM", "1 HUSB @I4@", "1 WIFE @I5@", "1 CHIL @I2@",
+    "0 @F3@ FAM", "1 HUSB @I6@", "1 WIFE @I7@", "1 CHIL @I3@",
+    "0 TRLR", ""])
+
+
+def test_root_anchor_and_branches() -> None:
+    print("\n[2b] 'You (birthplace)' anchor + family-line tagging", flush=True)
+    on = pg.parse_gedcom_text(ANCHOR_GED, "a.ged", "@I1@", 4)  # default: include_root_birthplace=True
+    off = pg.parse_gedcom_text(ANCHOR_GED, "a.ged", "@I1@", 4, include_root_birthplace=False)
+    anc = [p for p in on["people"] if p.get("isRootAnchor")]
+    check(len(anc) == 1 and anc[0]["id"] == "@I1@" and anc[0]["name"] == "You" and anc[0]["living"] is False
+          and anc[0]["birth"]["place"] == "Provo, Utah, United States" and anc[0]["birth"]["year"] == 1990
+          and anc[0]["birth"].get("date") is None and anc[0].get("fsftid") is None and anc[0].get("death") is None,
+          "include_root_birthplace=True (default): root kept only as 'You' + birthplace + year (no name/date/ID)")
+    check(on["meta"]["rootAnchor"] is True and on["meta"]["livingExcludedCount"] == 1 and on["meta"]["personCount"] == 5,
+          f"anchor counted apart: 1 living relative excluded, 5 ancestors ({on['meta']['livingExcludedCount']}, {on['meta']['personCount']})")
+    check(not [p for p in off["people"] if p.get("isRootAnchor") or p["id"] == "@I1@"] and off["meta"]["rootAnchor"] is False
+          and off["meta"]["livingExcludedCount"] == 2, "include_root_birthplace=False: starting person fully hidden")
+    txt = json.dumps({k: v for k, v in on.items() if k != "candidates"})  # candidates = uploader's own root picker
+    check(all(s not in txt for s in ("Rosa", "Livingroot", "Livingdad", "Paul", "Orem", "KWZX-AAA", "12 MAR")),
+          "no other living person (living dad), living names, IDs or full birth date leak into the tree")
+    check(anc[0].get("fatherId") is None and anc[0].get("motherId") == "@I3@",
+          "anchor's link to a living parent is dropped; deceased parent kept")
+    lin = {(e["childId"], e["parentId"]): e for e in on["lineage_edges"]}
+    check(set(lin) == {("@I1@", "@I3@"), ("@I1@", "@I4@"), ("@I1@", "@I5@"), ("@I3@", "@I6@"), ("@I3@", "@I7@")}
+          and lin[("@I1@", "@I4@")].get("bridged") and lin[("@I1@", "@I5@")].get("bridged")
+          and not lin[("@I1@", "@I3@")].get("bridged") and all("@I2@" not in k for k in lin),
+          "living parent handled: anchor bridges straight to his deceased parents, no line through him")
+    check(all(e["from"]["place"] == "Provo, Utah, United States" for k, e in lin.items() if k[0] == "@I1@"),
+          "anchor lines start at the starting person's birthplace")
+    check(not any(e["personId"] == "@I1@" for e in on["life_edges"]), "anchor gets no life path (no death/burial)")
+    import copy
+    two = copy.deepcopy(off)
+    tree2 = pg.parse_gedcom_text(ANCHOR_GED, "a.ged", "@I1@", 4, exclude_living_people=False)
+    tree2["meta"]["rootIds"] = ["@I1@", "@I2@"]
+    pg.exclude_living(tree2, keep_root_birthplace=True)
+    check(not any(p.get("isRootAnchor") for p in tree2["people"]) and two["meta"]["rootAnchor"] is False,
+          "several living starting people -> no anchor (only a single 'you' is ever plotted)")
+
+    by_id = {p["id"]: p for p in on["people"]}
+    check(by_id["@I1@"]["side"] == "root" and by_id["@I1@"]["branchIds"] == ["root"],
+          "root/anchor tagged side=root")
+    check(by_id["@I4@"]["side"] == "paternal" and by_id["@I4@"]["branchId"] == "FF"
+          and by_id["@I5@"]["branchId"] == "FM" and by_id["@I6@"]["branchId"] == "MF" and by_id["@I7@"]["branchId"] == "MM"
+          and by_id["@I3@"]["side"] == "maternal" and set(by_id["@I3@"]["branchIds"]) == {"MF", "MM"},
+          "grandparent lines FF/FM/MF/MM tagged; parents carry every line above them")
+    data = gp.build_map_data({"meta": dict(on["meta"]), "people": on["people"], "life_edges": on["life_edges"],
+                              "lineage_edges": on["lineage_edges"]}, {}, [], False)
+    br = {b["id"]: b for b in data["branches"]}
+    check(set(br) == {"FF", "FM", "MF", "MM"} and all(set(b) >= {"id", "label", "side", "surname", "color", "count"}
+                                                      for b in br.values())
+          and br["MF"]["count"] == 2 and br["FF"]["count"] == 1 and br["MF"]["side"] == "maternal",
+          f"branches summary [{{id,label,side,surname,color,count}}] (anchor not counted): {[(k, b['count']) for k, b in br.items()]}")
+    check(all("Livingdad" not in (b["label"] + (b["surname"] or "")) for b in br.values())
+          and br["MF"]["surname"] == "Moms" and br["FF"]["surname"] == "Grandpa",
+          f"line labels use deceased ancestors' surnames only ({[b['label'] for b in br.values()]})")
+    check("branchDefs" not in data["meta"], "internal branchDefs not shipped to the browser")
+    check(all(e.get("branchIds") for e in data["edges"]), "edges carry branchIds for line filtering")
+    # Multiple starting people -> one line per starting person.
+    people = {
+        "a": person("a", 1900, 1970, name="Ann Smith", father="af", generation=1), "af": person("af", 1870, 1940, name="Al Smith", children=["a"], generation=2),
+        "b": person("b", 1902, 1972, name="Bo Jones", mother="bm", generation=1), "bm": person("bm", 1875, 1950, name="Bea Jones", children=["b"], generation=2),
+    }
+    for pid, p in people.items():
+        p["surname"] = p["name"].split()[-1]
+        p["given"] = p["name"].split()[0]
+        p["living"] = False
+    defs = lb.tag_branches(list(people.values()), ["a", "b"])
+    check({d["id"] for d in defs} == {"line1", "line2"} and people["af"]["branchId"] == "line1"
+          and people["bm"]["branchId"] == "line2" and any("Ann Smith" in d["label"] for d in defs),
+          f"several starting people -> one line each ({[d['label'] for d in defs]})")
 
 
 def test_place_health() -> None:
@@ -309,6 +395,7 @@ def test_markdown() -> None:
 def main() -> int:
     test_living()
     test_exclusion()
+    test_root_anchor_and_branches()
     test_place_health()
     test_geocoders()
     test_markdown()
