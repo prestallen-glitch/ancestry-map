@@ -605,6 +605,7 @@ class NominatimClient:
                 "format": "jsonv2",
                 "limit": "1",
                 "addressdetails": "0",
+                "accept-language": "en",  # English names so "Copenhagen" matches the result for København
             }
         )
         url = f"{NOMINATIM_URL}?{params}"
@@ -616,7 +617,7 @@ class NominatimClient:
             with urllib.request.urlopen(request, timeout=30) as response:
                 payload = json.loads(response.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            print(f"  Nominatim error for {query!r}: {exc}", file=sys.stderr)
+            print(f"  Nominatim error for {query!r}: {exc}", file=sys.stderr, flush=True)
             return None
         if not payload:
             return None
