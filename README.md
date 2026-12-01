@@ -222,7 +222,7 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `POST /api/sample` | Hosted mode: show the sample map again. |
 | `GET /api/config` | Public client config: `{brand, hostedMode, tileConfig, poster}`. `GET /api/auth/status` also includes `tileConfig`. |
 | `GET /api/poster/status` | `$19` price, sizes (with PNG DPI/pixels), themes, `checkout {provider: unconfigured\|stripe\|paddle, live}`, `entitled`, `unlock {code, local}`, `defaultTitle`. |
-| `POST /api/poster/preview` | `{size: "18x24"\|"24x36", theme: "heirloom"\|"midnight"\|"ivory", title, subtitle}` → free watermarked SVG of the current session's map. |
+| `POST /api/poster/preview` | `{size: "18x24"\|"24x36", theme: "heirloom"\|"midnight"\|"ivory"\|"botanical-sage", title, subtitle}` → free watermarked SVG of the current session's map. |
 | `POST /api/poster/checkout` | Starts Stripe Checkout (`{url}`) or returns `{status: "coming_soon"}` when checkout isn't configured. |
 | `POST /api/poster/unlock` | `{code}`: test unlock with `POSTER_PREVIEW_UNLOCK_CODE` (any/no code in local mode); rate-limited. Returns a 15-minute signed download token. |
 | `POST /api/poster/export` | `{format: svg\|png\|pdf, size, theme, title, subtitle}` → the unwatermarked file as an attachment, or **402 Payment Required** without an entitlement for this session + map. |
@@ -238,7 +238,7 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (60 checks)
 python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (107 checks)
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (64 checks)
-python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (120 checks)
+python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (185 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 
@@ -331,11 +331,11 @@ The map JSON reports `meta.livingExcludedCount` and `meta.rootIsLiving`. The pic
 
 ### Printable posters ($19)
 
-**Create Printable Poster ($19)** (shown whenever a map is loaded, including the sample) opens Poster Studio: a live, watermarked preview on the left and controls on the right (family title, subtitle, 18×24 / 24×36 in portrait, and three themes: **Heirloom Parchment**, **Midnight Navy**, **Gallery Ivory**).
+**Create Printable Poster ($19)** (shown whenever a map is loaded, including the sample) opens Poster Studio: a live, watermarked preview on the left and controls on the right (family title, subtitle, 18×24 / 24×36 in portrait, and four themes: **Heirloom Parchment**, **Midnight Navy**, **Gallery Ivory**, **Botanical Sage**).
 
 - **Renderer** (`scripts/poster_renderer.py`) draws the poster as SVG straight from the session's map JSON, which already has living people removed. It filters them again defensively and never writes tree data to disk: export conversions run in a private temporary folder that is deleted at once.
   - Auto-framed Mercator view with smart padding, a graticule, and land, lakes, borders and state lines from **Natural Earth (public domain)** in `data/natural_earth_land.geojson` (see `data/NATURAL_EARTH_LICENSE.txt`). Coastlines get engraved water lines. **No third-party raster tiles**, so there's no print-rights question.
-  - Migration arcs colored by generation (great-circle arcs for long hops, gentle curves for short ones), birth (●) and burial (◆) pins, and up to 16 or 22 collision-free place callouts.
+  - Migration arcs colored by generation (delicate quadratic curves: lift ≈ 7.5% of the chord, capped at 15 pt, so transatlantic hops stay low; fine lines with a soft halo and tiny direction chevrons, always beneath the pins), birth (●) and burial (◆) pins, and up to 20 or 28 collision-free place callouts (busiest hubs first, steered clear of arc lines). Framing adapts to the tree: a minimum ~6° window for single-state trees, ~10–14% padding for regional/continental trees, ~8–12% for transatlantic/worldwide ones.
   - Header: compass-rose emblem, family title (default "The *Surname* Family" or "Our Family Lineage"), subtitle and date span. Below the map: a register of places when there's room, a summary line, a generation legend and a small Lineage Compass maker mark.
 - **Exports** via `rsvg-convert`:
   - **SVG** with text converted to outlines, so it's font-independent at any size.

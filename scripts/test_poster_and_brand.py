@@ -11,6 +11,7 @@ on 127.0.0.1 with temporary data dirs. PNG/PDF/SVG export checks need rsvg-conve
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -206,8 +207,8 @@ def test_renderer() -> None:
     check(pr.png_dpi("18x24") == 300 and pr.png_dpi("24x36") == 210,
           f"PNG DPI under the 40 MP memory cap: 18x24 @ {pr.png_dpi('18x24')} (5400x7200), 24x36 @ {pr.png_dpi('24x36')}")
     cat = pr.catalog()
-    check(cat["priceCents"] == 1900 and len(cat["themes"]) == 3 and [s["id"] for s in cat["sizes"]] == ["18x24", "24x36"],
-          "catalog: $19, 3 themes, 2 sizes")
+    check(cat["priceCents"] == 1900 and len(cat["themes"]) == 4 and [s["id"] for s in cat["sizes"]] == ["18x24", "24x36"],
+          "catalog: $19, 4 themes, 2 sizes")
     if not HAVE_RSVG:
         check(False, "rsvg-convert is installed (needed for PNG/PDF export)")
         return
@@ -230,6 +231,205 @@ def test_renderer() -> None:
     check(ctype == "image/svg+xml" and b'width="18in"' in body[:400] and b"<text" not in body,
           "SVG export: text outlined (font-independent), 18x24 in")
     check(time.time() - t < 30, f"exports finished quickly ({time.time() - t:.1f}s)")
+
+
+# --------------------------------------------------------------------- [2b] sprint 4: arcs, framing, themes
+
+
+def _hex(c: str) -> tuple[float, float, float]:
+    return tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
+
+
+def _lum(c: str) -> float:
+    r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in _hex(c))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    hi, lo = sorted((_lum(a), _lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def synthetic(points: list[tuple[str, float, float, int]], edges: list[tuple[int, int]] | None = None) -> dict:
+    """Tiny map: (place, lat, lon, people-here) tuples -> markers/people/edges."""
+    people, markers, ed = [], [], []
+    for i, (name, lat, lon, n) in enumerate(points):
+        for k in range(n):
+            pid = f"@S{i}_{k}@"
+            people.append({"id": pid, "name": f"P {i}{k}", "surname": "Test", "sex": "M", "living": False})
+            markers.append({"personId": pid, "lat": lat, "lon": lon, "displayName": f"{name}, Testland", "place": name,
+                            "kind": "birth", "year": 1850 + i, "generation": 1 + (i % 3)})
+    for a, b in edges or []:
+        fa, fb = points[a], points[b]
+        ed.append({"id": f"e{a}{b}", "kind": "lineage", "childId": f"@S{a}_0@", "parentId": f"@S{b}_0@", "generation": 2,
+                   "from": {"lat": fa[1], "lon": fa[2]}, "to": {"lat": fb[1], "lon": fb[2]}})
+    return {"people": people, "markers": markers, "edges": ed, "meta": {"generationScheme": "starting_person"}}
+
+
+def test_sprint4() -> None:
+    print("\n[2b] sprint 4: subtle arcs, adaptive framing, Botanical Sage", flush=True)
+    # ---- themes
+    check(list(pr.THEMES) == ["heirloom", "midnight", "ivory", "botanical-sage"], f"4 themes in order ({list(pr.THEMES)})")
+    check(pr.THEMES["botanical-sage"]["label"] == "Botanical Sage", "Botanical Sage label")
+    labels = [t["label"] for t in pr.catalog()["themes"]]
+    check(labels == ["Heirloom Parchment", "Midnight Navy", "Gallery Ivory", "Botanical Sage"], f"catalog labels {labels}")
+    aliases = {"heirloom-parchment": "heirloom", "midnight-navy": "midnight", "gallery-ivory": "ivory", "sage": "botanical-sage",
+               "Botanical-Sage": "botanical-sage"}
+    check(all(pr.normalize_options(EXAMPLE or {}, {"theme": k})["theme"] == v for k, v in aliases.items()), "long theme ids/aliases resolve")
+    for tid, th in pr.THEMES.items():
+        check(all(re.fullmatch(r"#[0-9a-f]{6}", th[k]) for k in ("paper", "paper2", "ink", "muted", "accent", "ocean", "land", "coast",
+                                                                     "waterline", "border", "state", "grat", "lake")) and len(th["gens"]) >= 8,
+              f"{tid}: complete colour palette")
+        check(contrast(th["ink"], th["paper"]) >= 7 and contrast(th["ink"], th["ocean"]) >= 6 and contrast(th["ink"], th["land"]) >= 6,
+              f"{tid}: title/label ink contrast >= 7:1 on paper, >= 6:1 on map ({contrast(th['ink'], th['paper']):.1f})")
+        check(contrast(th["muted"], th["paper"]) >= 3.5, f"{tid}: muted text legible ({contrast(th['muted'], th['paper']):.1f}:1)")
+        check(contrast(th["land"], th["ocean"]) >= 1.08 and contrast(th["coast"], th["land"]) >= 2.4 and contrast(th["coast"], th["ocean"]) >= 2.0,
+              f"{tid}: crisp coastlines (coast/land {contrast(th['coast'], th['land']):.1f}, land/ocean {contrast(th['land'], th['ocean']):.2f})")
+        check(contrast(th["state"], th["land"]) >= 1.3 and contrast(th["border"], th["land"]) >= 2.4, f"{tid}: state + border lines visible on land")
+        weak = [g for g in th["gens"][:6] if contrast(g, th["land"]) < 2.0 and contrast(g, th["ocean"]) < 2.0]
+        check(not weak, f"{tid}: first six generation colours readable over land or sea")
+    sage = pr.THEMES["botanical-sage"]
+    check(_lum(sage["land"]) > _lum(sage["ocean"]) > 0.35 and sage["land"] != pr.THEMES["heirloom"]["land"]
+          and int(sage["ocean"][3:5], 16) > int(sage["ocean"][1:3], 16) < int(sage["ocean"][3:5], 16),
+          "Botanical Sage: cream land on a sage-green ocean")
+    check(len({th["paper"] for th in pr.THEMES.values()}) == 4 and len({th["land"] for th in pr.THEMES.values()}) == 4,
+          "all four themes are visually distinct")
+    sg = pr.render_svg(EXAMPLE, {"theme": "botanical-sage"}, watermarked=False) if EXAMPLE else ""
+    check(parse_svg(sg) is not None and 'data-theme="botanical-sage"' in sg and sage["land"] in sg and sage["ink"] in sg,
+          "Botanical Sage poster renders with its own palette")
+    check("Cormorant" in sg and "Outfit" in sg, "typography: same serif/sans pairing across themes")
+    # ---- arcs
+    lifts = [(L, pr.arc_lift(L, 1.0)) for L in (20, 60, 120, 200, 400, 900, 2000)]
+    check(all(abs(v / L - 0.075) < 1e-9 for L, v in lifts if 60 <= L <= 200), "mid-length arcs lift ~0.075 of the chord (apex height)")
+    check(all(v <= pr.ARC_LIFT_MAX for _L, v in lifts) and lifts[-1][1] == pr.ARC_LIFT_MAX and lifts[-2][1] == pr.ARC_LIFT_MAX,
+          f"long hops are capped at {pr.ARC_LIFT_MAX} pt apex (sleek and low)")
+    check(lifts[0][1] >= pr.ARC_LIFT_MIN and 0.06 <= pr.ARC_LIFT_RATIO <= 0.09, "short hops keep a delicate minimum curve")
+    check(abs(pr.arc_lift(500, 2.0) - 2 * pr.arc_lift(500, 1.0)) < 1e-9, "arc lift scales with the poster size")
+    view = pr.View(0, 0, 1152, 1000, -40.0, pr.merc_y(48), 1152 / 120)
+    trans = pr.arc_geom(view, {"lat": 40.7, "lon": -111.9}, {"lat": 55.7, "lon": 12.6}, 1.0)
+    x1, y1, cx, cy, x2, y2 = trans
+    apex_y = 0.25 * y1 + 0.5 * cy + 0.25 * y2
+    chord_mid_y = (y1 + y2) / 2
+    check(0 < chord_mid_y - apex_y <= 15.01 and (x2 - x1) > 600, f"transatlantic arc apex only {chord_mid_y - apex_y:.1f} pt above its chord")
+    short = pr.arc_geom(view, {"lat": 40.2, "lon": -111.7}, {"lat": 41.7, "lon": -111.8}, 1.0)
+    sh_mid = 0.25 * short[1] + 0.5 * short[3] + 0.25 * short[5]
+    apex = (0.25 * short[0] + 0.5 * short[2] + 0.25 * short[4], sh_mid)
+    dist = math.hypot(apex[0] - (short[0] + short[4]) / 2, apex[1] - (short[1] + short[5]) / 2)
+    check(0.5 < dist <= 15, f"short regional hop still bows gently ({dist:.1f} pt)")
+    check(pr.arc_geom(view, {"lat": 40, "lon": -111}, {"lat": 40, "lon": -111}, 1.0) is None, "zero-length hop draws nothing")
+    pts = [("Salt Lake City", 40.76, -111.89, 3), ("Copenhagen", 55.68, 12.57, 3), ("Manchester", 53.48, -2.24, 2)]
+    world = synthetic(pts, [(0, 1), (0, 2)])
+    svg = pr.render_svg(world, {"theme": "midnight"}, watermarked=False)
+    root = parse_svg(svg)
+    check(root is not None and svg.count("Q") >= 2, "routes are quadratic curves")
+    i_route = svg.index('stroke-opacity="0.92"')
+    i_pin = svg.index("<circle", svg.index('clip-path="url(#lc-map-clip)"'))
+    check(i_route < i_pin, "arcs are drawn beneath the pins")
+    sw = [float(v) for v in re.findall(r'stroke-width="([0-9.]+)" stroke-opacity="0.92"', svg)]
+    check(sw and all(1.2 <= v <= 1.9 for v in sw) and "stroke-linecap=\"round\"" in svg, f"refined line weight ({sw[:1]} pt)")
+    check(re.search(r'<g fill="none" stroke="#[0-9a-f]{6}" stroke-opacity="0.55" stroke-width="[0-9.]+" stroke-linecap="round" stroke-linejoin="round"><path d="M', svg) is not None,
+          "tiny direction chevrons on long lineage arcs")
+    # ---- adaptive framing
+    def span_of(b: tuple[float, float, float, float]) -> tuple[float, float]:
+        return b[1] - b[0], b[3] - b[2]
+
+    def bounds_for(*ll: tuple[float, float]) -> tuple[tuple[float, float, float, float], dict]:
+        d = synthetic([(f"P{i}", la, lo, 1) for i, (la, lo) in enumerate(ll)])
+        prep = pr.prepare(d)
+        return pr.frame_bounds(prep), prep
+
+    def contains(b, ll) -> bool:
+        return all(b[0] <= lo <= b[1] and b[2] <= pr.merc_y(la) <= b[3] for la, lo in ll)
+
+    utah = [(40.23, -111.66), (40.77, -111.86), (41.22, -111.97), (41.74, -111.83)]
+    b, _ = bounds_for(*utah)
+    w, h = span_of(b)
+    check(contains(b, utah) and w >= pr.MIN_FRAME_SPAN - 1e-9 and h >= pr.MIN_FRAME_SPAN - 1e-9 and w <= 8,
+          f"single-state tree keeps a sensible minimum window ({w:.1f} x {h:.1f} deg) and stays centred")
+    cx_ = (b[0] + b[1]) / 2
+    check(abs(cx_ - (-111.66 + -111.97) / 2) < 0.6, "minimum window is centred on the ancestors")
+    one, _ = bounds_for((40.7, -111.9))
+    check(span_of(one)[0] >= pr.MIN_FRAME_SPAN - 1e-9, "a single place still gets a context window, not a blank zoom")
+    midwest = [(41.6, -93.6), (44.98, -93.27), (41.88, -87.63), (39.1, -94.58), (38.63, -90.2)]
+    b, _ = bounds_for(*midwest)
+    lons = [p[1] for p in midwest]
+    ys = [pr.merc_y(p[0]) for p in midwest]
+    spn = max(max(lons) - min(lons), max(ys) - min(ys))
+    padf = (b[1] - b[0] - (max(lons) - min(lons))) / 2 / spn
+    check(contains(b, midwest) and 0.10 <= padf <= 0.15, f"multi-state tree: {padf * 100:.0f}% padding (10-14%)")
+    cont = [(34.0, -118.2), (47.6, -122.3), (25.8, -80.2), (44.9, -68.8), (30.0, -90.0)]
+    b, _ = bounds_for(*cont)
+    lons = [p[1] for p in cont]
+    ys = [pr.merc_y(p[0]) for p in cont]
+    spn = max(max(lons) - min(lons), max(ys) - min(ys))
+    padf = (b[1] - b[0] - (max(lons) - min(lons))) / 2 / spn
+    check(contains(b, cont) and 0.10 <= padf <= 0.14, f"continental tree (~{spn:.0f} deg): {padf * 100:.0f}% padding")
+    trans_pts = [(40.7, -111.9), (55.7, 12.6), (53.5, -2.2), (59.3, 18.1), (51.5, -0.1)]
+    b, _ = bounds_for(*trans_pts)
+    lons = [p[1] for p in trans_pts]
+    spn = max(lons) - min(lons)
+    padf = (b[1] - b[0] - spn) / 2 / spn
+    check(contains(b, trans_pts) and spn > 100 and 0.08 <= padf <= 0.12, f"transatlantic tree ({spn:.0f} deg): {padf * 100:.0f}% padding (8-12%)")
+    check(all(pr.frame_pad(a) >= pr.frame_pad(c) for a, c in ((1, 5), (5, 30), (30, 50), (50, 100), (100, 200))) and pr.frame_pad(500) == 0.08,
+          "padding tightens monotonically as the tree widens")
+    world_pts = [(40.7, -111.9), (-33.9, 151.2), (51.5, -0.1)]
+    b, _ = bounds_for(*world_pts)
+    check(b[0] == -180.0 and b[1] == 180.0, "worldwide tree falls back to the whole world")
+    empty_b = pr.frame_bounds(pr.prepare(synthetic([])))
+    check(empty_b[0] < -100 and empty_b[1] > 150, "no places -> world view")
+    # transatlantic fills the frame: the points use most of the width
+    vv = pr.fit_view(pr.frame_bounds(pr.prepare(synthetic([(f"P{i}", la, lo, 1) for i, (la, lo) in enumerate(trans_pts)]))), 72, 330, 1152, 1000)
+    xs = [vv.p(lo, la)[0] for la, lo in trans_pts]
+    check((max(xs) - min(xs)) / 1152 >= 0.8, f"both continents fill {100 * (max(xs) - min(xs)) / 1152:.0f}% of the frame width")
+    # ---- labels: hubs first, no collisions
+    hubs = [("Big Hub", 40.76, -111.89, 8), ("Provo", 40.23, -111.66, 4), ("Ogden", 41.22, -111.97, 3), ("Logan", 41.74, -111.83, 2)]
+    crowded = hubs + [(f"Hamlet {i}", 40.0 + 0.045 * i, -111.8 + 0.03 * i, 1) for i in range(30)]
+    svg = pr.render_svg(synthetic(crowded), {"size": "18x24"}, watermarked=False)
+    txt = [(el.get("x"), el.get("y"), el.get("font-size"), el.get("text-anchor"), "".join(el.itertext()))
+           for el in parse_svg(svg).iter(SVG_NS + "text") if el.get("font-weight") == "500" and el.get("letter-spacing") is not None]
+    names = [x[4] for x in txt]
+    check(any("BIG HUB" in n for n in names), "the top ancestral hub (most people/events) is always labelled")
+    check(any("PROVO" in n for n in names), "second hub labelled too")
+    boxes = []
+    for x, y, fs, anchor, text in txt:
+        if not text.isupper() or "," not in text:
+            continue
+        f = float(fs)
+        w = pr.text_width(text, f, "sans", 0.5)
+        x = float(x)
+        x0 = x if anchor == "start" else x - w if anchor == "end" else x - w / 2
+        boxes.append((x0, float(y) - f * 0.85, x0 + w, float(y) + f * 0.2, text))
+    clash = [(a[4], b2[4]) for i, a in enumerate(boxes) for b2 in boxes[i + 1:]
+             if not (a[2] <= b2[0] or b2[2] <= a[0] or a[3] <= b2[1] or b2[3] <= a[1])]
+    check(len(boxes) >= 4 and not clash, f"{len(boxes)} callouts in a dense cluster, none overlapping {clash[:2]}")
+    if EXAMPLE:
+        svg = pr.render_svg(EXAMPLE, {"size": "24x36"}, watermarked=False)
+        txt = [(el.get("x"), el.get("y"), el.get("font-size"), el.get("text-anchor"), "".join(el.itertext()))
+               for el in parse_svg(svg).iter(SVG_NS + "text") if el.get("font-weight") == "500" and el.get("letter-spacing") is not None]
+        bx = []
+        for x, y, fs, anchor, text in txt:
+            if not text.isupper() or "," not in text:
+                continue
+            f = float(fs)
+            w = pr.text_width(text, f, "sans", 0.5)
+            x0 = float(x) if anchor == "start" else float(x) - w if anchor == "end" else float(x) - w / 2
+            bx.append((x0, float(y) - f * 0.85, x0 + w, float(y) + f * 0.2, text))
+        clash = [(a[4], c[4]) for i, a in enumerate(bx) for c in bx[i + 1:]
+                 if not (a[2] <= c[0] or c[2] <= a[0] or a[3] <= c[1] or c[3] <= a[1])]
+        check(len(bx) >= 10 and not clash, f"sample tree 24x36: {len(bx)} callouts, no overlaps")
+    # label steering: arcs avoided when a clear spot exists
+    samples = pr.route_samples(view, pr.prepare(world), 1.0)
+    check(len(samples) > 20 and all(isinstance(p, tuple) for p in samples), "route sampling feeds label placement")
+    # ---- UI wiring
+    html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    check('value="botanical-sage"' in html and "Botanical Sage" in html and html.count('name="poster-theme"') == 4,
+          "Poster Studio offers all four themes")
+    css = (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+    check(".poster-themes" in css and "repeat(2" in css.split(".poster-themes {")[1].split("}")[0], "theme picker lays out four swatches (2 x 2)")
+    ign = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    dign = (PROJECT_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines() if (PROJECT_ROOT / ".dockerignore").exists() else []
+    check("build-notes/" in ign, ".gitignore ignores build-notes/")
+    check(any(l.strip().rstrip("/") == "build-notes" for l in dign), ".dockerignore ignores build-notes/")
 
 
 # --------------------------------------------------------------------- [3] entitlement
@@ -380,7 +580,7 @@ def test_server(tmp: Path) -> None:
         s, h, _ = c.get("/api/map-standalone")
         check(s == 200 and 'filename="lineage-compass-map.html"' in (h.get("Content-Disposition") or ""), "standalone download is lineage-compass-map.html")
         s, _, st = c.get("/api/poster/status")
-        check(s == 200 and st["priceCents"] == 1900 and st["priceLabel"] == "$19" and len(st["themes"]) == 3
+        check(s == 200 and st["priceCents"] == 1900 and st["priceLabel"] == "$19" and len(st["themes"]) == 4 and "botanical-sage" in [x["id"] for x in st["themes"]]
               and [x["id"] for x in st["sizes"]] == ["18x24", "24x36"], "status: $19, sizes, themes")
         check(st["checkout"]["provider"] == "unconfigured" and not st["checkout"]["live"] and st["entitled"] is False
               and st["unlock"] == {"code": False, "local": False, "available": False}, "status: unconfigured checkout, locked, no unlock")
@@ -388,6 +588,8 @@ def test_server(tmp: Path) -> None:
         s, h, body = post_raw(c, "/api/poster/preview", {"size": "24x36", "theme": "midnight", "title": "Our Atlas"})
         check(s == 200 and (h.get("Content-Type") or "").startswith("image/svg+xml") and b"lc-watermark" in body
               and b'data-size="24x36"' in body and b"Our Atlas" in body, "preview: watermarked SVG for the sample map")
+        s, h, body = post_raw(c, "/api/poster/preview", {"theme": "botanical-sage"})
+        check(s == 200 and b'data-theme="botanical-sage"' in body and b"lc-watermark" in body, "preview: Botanical Sage theme works over the API")
         s, _, err = c.post("/api/poster/preview", {"size": "A4"})
         check(s == 400 and "size" in err.get("error", ""), "preview rejects unknown sizes")
         s, _, body = post_raw(c, "/api/poster/export", {"format": "pdf"})
@@ -520,6 +722,7 @@ def main() -> int:
     try:
         test_brand_static()
         test_renderer()
+        test_sprint4()
         test_entitlements()
         test_server(tmp)
     finally:
