@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Hosted deployments should point NOMINATIM_URL at their own / a commercial
 # Nominatim-compatible endpoint, and set NOMINATIM_USER_AGENT with a contact.
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL") or "https://nominatim.openstreetmap.org/search"
+FALLBACK_URL = os.environ.get("GEOCODE_FALLBACK_URL") or "https://geocoding-api.open-meteo.com/v1/search"
 USER_AGENT = os.environ.get("NOMINATIM_USER_AGENT") or (
     "AncestryMap/1.0 (personal genealogy visualization; "
     "local offline-capable geocoder; https://www.openstreetmap.org)"
@@ -571,6 +572,56 @@ class NominatimClient:
         self.enabled = enabled
         self._last_request = 0.0
         self.queries = 0
+        self._errors = 0  # consecutive Nominatim failures
+        self.fallback_enabled = os.environ.get("ANCESTRY_MAP_GEOCODE_FALLBACK", "1") != "0"
+
+    @property
+    def nominatim_down(self) -> bool:
+        return self._errors >= 2
+
+    def _fallback(self, query: str) -> dict[str, Any] | None:
+        """Open-Meteo's free geocoder, used when the public Nominatim server refuses us.
+
+        Some cloud hosts' IP ranges are blocked by OpenStreetMap's public Nominatim; this keeps
+        maps working (city/region level) instead of silently dropping every place.
+        """
+        if not self.fallback_enabled:
+            return None
+        parts = split_place_parts(query)
+        if not parts:
+            return None
+        params = urllib.parse.urlencode({"name": parts[0], "count": "10", "language": "en", "format": "json"})
+        request = urllib.request.Request(
+            f"{FALLBACK_URL}?{params}", headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+        )
+        time.sleep(0.2)
+        self.queries += 1
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                results = (json.loads(response.read().decode("utf-8")) or {}).get("results") or []
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"  Fallback geocoder error for {query!r}: {exc}", file=sys.stderr, flush=True)
+            return None
+        rest = {t for part in parts[1:] for t in normalize_match_text(part).split() if t not in {"the", "of", "and"}}
+        best, best_score = None, -1
+        for hit in results:
+            where = " ".join(str(hit.get(k) or "") for k in ("admin1", "admin2", "admin3", "country", "country_code"))
+            score = len(rest & set(normalize_match_text(where).split()))
+            if score > best_score:  # results arrive most-populated first, so ties keep the larger place
+                best, best_score = hit, score
+        if best is None or (rest and best_score == 0 and len(results) > 1):
+            return None
+        try:
+            names = [str(best.get(k)) for k in ("name", "admin2", "admin1", "country") if best.get(k)]
+            return {
+                "lat": float(best["latitude"]),
+                "lon": float(best["longitude"]),
+                "display_name": ", ".join(dict.fromkeys(names)),
+                "resolved_query": query,
+                "source": "open-meteo",
+            }
+        except (KeyError, TypeError, ValueError):
+            return None
 
     def _throttle(self) -> None:
         elapsed = time.monotonic() - self._last_request
@@ -608,6 +659,8 @@ class NominatimClient:
                 "accept-language": "en",  # English names so "Copenhagen" matches the result for København
             }
         )
+        if self.nominatim_down:
+            return self._fallback(query)
         url = f"{NOMINATIM_URL}?{params}"
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         self._throttle()
@@ -616,9 +669,11 @@ class NominatimClient:
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+            self._errors = 0
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            self._errors += 1
             print(f"  Nominatim error for {query!r}: {exc}", file=sys.stderr, flush=True)
-            return None
+            return self._fallback(query)
         if not payload:
             return None
         hit = payload[0]

@@ -355,7 +355,7 @@ def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callabl
                     continue
                 if line.startswith("PROGRESS: "):
                     v.add_progress(line[len("PROGRESS: "):])
-                elif line.startswith("  Nominatim error") or line.startswith("  Geocoding cap"):
+                elif line.startswith(("  Nominatim error", "  Fallback geocoder error", "  Geocoding cap")):
                     # Operator diagnostics (visible in the host's logs); never contains personal data beyond a place name.
                     print(f"[geocode] {line.strip()}", file=sys.stderr, flush=True)
                 elif line.startswith("ERROR") or "Traceback" in line or "Error" in line:
