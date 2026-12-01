@@ -60,6 +60,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import geocode_places  # noqa: E402
 from import_familysearch_json import clean_place, import_familysearch  # noqa: E402
+from parse_gedcom import annotate_living, exclude_living  # noqa: E402
 
 GRANDPARENT_IDS = ["KWZX-DPL", "KWZX-DP5", "KWZW-543", "KWZW-547"]
 ID_RE = re.compile(r"^[A-Z0-9]{4}-[A-Z0-9]{3,4}$")
@@ -370,6 +371,7 @@ def build(
     port: int | None = None,
     no_network_geocode: bool = False,
     source: str = "auto",
+    exclude_living_people: bool = True,
 ) -> dict[str, Any]:
     started = time.time()
     scheme_resolved = resolve_scheme(scheme, ids)
@@ -393,6 +395,9 @@ def build(
 
     tree = import_familysearch(list(included.values()), cache_path)
     root_names = [included[pid]["name"] for pid in ids]
+    # Privacy: decide who is living (FamilySearch flag first, then the shared heuristic).
+    people_by_id = {p["id"]: p for p in tree["people"]}
+    annotate_living(people_by_id, root_id=ids[0] if len(ids) == 1 else None)
     meta = tree["meta"]
     meta.update(
         {
@@ -414,6 +419,12 @@ def build(
             "cachedCount": stats["cached"],
         }
     )
+    if exclude_living_people:
+        exclude_living(tree)
+        if meta.get("livingExcludedCount"):
+            progress(f"Leaving out {meta['livingExcludedCount']} living people for privacy…")
+    else:
+        meta["livingExcludedCount"] = 0
     PARSED_PATH.parent.mkdir(parents=True, exist_ok=True)
     PARSED_PATH.write_text(json.dumps(tree, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -483,6 +494,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--standalone", action="store_true", help="Also regenerate ancestry_map_standalone.html.")
     parser.add_argument("--scheme", choices=["auto", "starting", "grandparents"], default="auto", help="Generation labels (default auto).")
     parser.add_argument("--cdp-port", type=int, default=None, help="Chromium remote-debugging port (default: auto-detect, or $CHROME_CDP_PORT).")
+    parser.add_argument("--include-living", action="store_true",
+                        help="Also map living people (off by default for privacy).")
     parser.add_argument("--no-network-geocode", action="store_true", help="Geocode from caches only; never call Nominatim.")
     parser.add_argument(
         "--source", choices=["auto", "oauth", "browser"], default="auto",
@@ -503,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
             ids, args.generations, refresh=args.refresh, output=args.output,
             standalone=args.standalone, scheme=args.scheme, port=args.cdp_port,
             no_network_geocode=args.no_network_geocode, source=args.source,
+            exclude_living_people=not args.include_living,
         )
     except AuthRequired as exc:
         print(f"ERROR: AUTH_REQUIRED: {exc}", file=sys.stderr, flush=True)

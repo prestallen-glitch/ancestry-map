@@ -14,6 +14,8 @@ WORKDIR /app
 # Pure standard library: nothing to pip install.
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin app
 COPY --chown=app:app . /app
+# /privacy and /terms are rendered from these Markdown drafts at request time: fail the build if they're missing.
+RUN test -f /app/docs/ops/privacy-policy-draft.md && test -f /app/docs/ops/terms-of-service-draft.md
 # data/ must be writable: shared public place-name geocode cache + the sample map.
 RUN mkdir -p /app/data /app/web/data && chown -R app:app /app/data /app/web/data
 

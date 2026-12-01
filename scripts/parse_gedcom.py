@@ -206,6 +206,152 @@ def normalize_xref(value: str | None) -> str | None:
     return text
 
 
+DEATH_TAGS = {"DEAT", "BURI", "CREM", "_DEAT", "_BURI"}
+PRIVATE_NAMES = {"living", "private", "living person", "private person", "[living]", "[private]"}
+LIVING_YEARS = 110  # FamilySearch's convention: no death info and born within 110 years = living
+PARENT_GAP = 25  # rough years between a parent's and a child's birth, for estimates
+
+
+def living_flag_from_record(rec: dict[str, Any]) -> bool | None:
+    """Explicit living markers some exporters write (_LIVING Y / _PRIV ...)."""
+    for c in rec.get("children", []):
+        if c["tag"] in {"_LIVING", "LIVING"}:
+            value = (c.get("value") or "").strip().upper()
+            return value in {"", "Y", "YES", "TRUE", "1"}
+    return None
+
+
+def annotate_living(
+    people: dict[str, dict[str, Any]],
+    current_year: int | None = None,
+    root_id: str | None = None,
+) -> int:
+    """Set person["living"] (bool) and person["livingReason"] for every person.
+
+    Conservative rules, privacy first but never dropping someone with any death evidence:
+      1. explicit flag (FamilySearch `living`, GEDCOM _LIVING) wins;
+      2. any death/burial/cremation tag or year -> deceased;
+      3. known birth year within LIVING_YEARS -> living, older -> deceased;
+      4. no birth year: estimate it from parents/children/spouses (propagated a few steps);
+      5. nothing at all to go on: the starting person (generation 0) or a privatized
+         "Living"/"Private" name counts as living; anyone else is treated as deceased.
+    Returns how many people are living.
+    """
+    year_now = current_year or datetime.now().year
+
+    def birth_year(p: dict[str, Any]) -> int | None:
+        ev = p.get("birth")
+        return ev.get("year") if ev and ev.get("year") is not None else None
+
+    def died(p: dict[str, Any]) -> bool:
+        if p.get("deathRecorded"):
+            return True
+        for key in ("death", "burial"):
+            ev = p.get(key)
+            if ev and (ev.get("date") or ev.get("place") or ev.get("year") is not None):
+                return True
+        return False
+
+    estimates: dict[str, float] = {}
+    for pid, p in people.items():
+        y = birth_year(p)
+        if y is not None:
+            estimates[pid] = float(y)
+    for _ in range(4):  # propagate estimates a few generations up/down the tree
+        changed = False
+        for pid, p in people.items():
+            if pid in estimates:
+                continue
+            guesses: list[float] = []
+            for parent_id in (p.get("fatherId"), p.get("motherId")):
+                if parent_id in estimates:
+                    guesses.append(estimates[parent_id] + PARENT_GAP)
+            for child_id in p.get("childIds") or []:
+                if child_id in estimates:
+                    guesses.append(estimates[child_id] - PARENT_GAP)
+            for spouse_id in p.get("spouseIds") or []:
+                if spouse_id in estimates and birth_year(people[spouse_id]) is not None:
+                    guesses.append(estimates[spouse_id])
+            if guesses:
+                # The latest (youngest) guess is the privacy-safe one.
+                estimates[pid] = max(guesses)
+                changed = True
+        if not changed:
+            break
+
+    living_count = 0
+    for pid, p in people.items():
+        explicit = p.get("livingFlag")
+        if explicit is None and isinstance(p.get("living"), bool) and p.get("livingSource") == "familysearch":
+            explicit = p["living"]
+        if explicit is not None:
+            living, reason = bool(explicit), "flag"
+        elif died(p):
+            living, reason = False, "death recorded"
+        elif (p.get("name") or "").strip().lower() in PRIVATE_NAMES:
+            living, reason = True, "privatized name"
+        elif birth_year(p) is not None:
+            living = year_now - int(birth_year(p)) <= LIVING_YEARS
+            reason = "born within %d years" % LIVING_YEARS if living else "born over %d years ago" % LIVING_YEARS
+        elif pid in estimates:
+            living = year_now - estimates[pid] <= LIVING_YEARS
+            reason = "estimated from relatives"
+        elif pid == root_id or p.get("generation") == 0:
+            living, reason = True, "starting person with no dates"
+        else:
+            living, reason = False, "no evidence of living"
+        p["living"] = living
+        p["livingReason"] = reason
+        living_count += living
+    return living_count
+
+
+def exclude_living(tree: dict[str, Any]) -> dict[str, Any]:
+    """Drop living people (and every marker/line that would reveal their places) from a tree.
+
+    Their deceased ancestors stay: the walk already went through them. Sets
+    meta.livingExcludedCount and meta.rootIsLiving.
+    """
+    people = tree.get("people") or []
+    living_ids = {p["id"] for p in people if p.get("living")}
+    meta = tree.setdefault("meta", {})
+    meta["livingExcludedCount"] = len(living_ids)
+    roots = meta.get("rootIds") or ([meta["rootId"]] if meta.get("rootId") else [])
+    meta["rootIsLiving"] = any(r in living_ids for r in roots)
+    if not living_ids:
+        return tree
+    kept = []
+    for p in people:
+        if p["id"] in living_ids:
+            continue
+        p = dict(p)
+        for key in ("childIds", "spouseIds"):
+            p[key] = [i for i in (p.get(key) or []) if i not in living_ids]
+        for key in ("fatherId", "motherId"):
+            if p.get(key) in living_ids:
+                p[key] = None
+        kept.append(p)
+    tree["people"] = kept
+    tree["life_edges"] = [e for e in tree.get("life_edges") or [] if e.get("personId") not in living_ids]
+    tree["lineage_edges"] = [
+        e for e in tree.get("lineage_edges") or []
+        if e.get("childId") not in living_ids and e.get("parentId") not in living_ids
+    ]
+    if meta.get("rootNames"):
+        meta["rootNames"] = [
+            "a living person (private)" if r in living_ids else n
+            for r, n in zip(roots, meta["rootNames"])
+        ] if len(roots) == len(meta["rootNames"]) else meta["rootNames"]
+    meta["personCount"] = len(kept)
+    years = [
+        int(ev["year"]) for p in kept for ev in (p.get("birth"), p.get("death"), p.get("burial"))
+        if ev and ev.get("year") is not None
+    ]
+    meta["yearMin"] = min(years) if years else None
+    meta["yearMax"] = max(years) if years else None
+    return tree
+
+
 def collect_people_and_families(
     roots: list[dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
@@ -219,6 +365,9 @@ def collect_people_and_families(
             display, given, surname = parse_name(rec)
             sex = (first_value(rec, "SEX") or "").strip().upper() or None
             fsftid = first_value(rec, "_FSFTID") or first_value(rec, "EXID")
+            if fsftid:
+                fsftid = fsftid.strip().upper()
+            tags = {c["tag"] for c in rec.get("children", [])}
             people[xref] = {
                 "id": xref,
                 "fsftid": fsftid,
@@ -234,6 +383,9 @@ def collect_people_and_families(
                 "spouseIds": [],
                 "childIds": [],
                 "generation": None,
+                # Any DEAT/BURI/CREM tag (even an empty "1 DEAT Y") means the person died.
+                "deathRecorded": bool(tags & DEATH_TAGS),
+                "livingFlag": living_flag_from_record(rec),
             }
         elif tag == "FAM" and xref:
             families[xref] = {
@@ -425,8 +577,10 @@ def parse_gedcom(
     input_path: Path,
     root_id: str | None = None,
     max_generations: int | None = None,
+    exclude_living_people: bool = True,
 ) -> dict[str, Any]:
-    tree = parse_gedcom_text(read_text(input_path), input_path.name, root_id, max_generations)
+    tree = parse_gedcom_text(read_text(input_path), input_path.name, root_id, max_generations,
+                             exclude_living_people=exclude_living_people)
     tree["meta"]["source"] = str(input_path)
     tree.pop("candidates", None)
     return tree
@@ -449,6 +603,7 @@ def candidate_roots(people: dict[str, dict[str, Any]], limit: int = 5000) -> lis
             "birthYear": year(p, "birth"),
             "deathYear": year(p, "death") or year(p, "burial"),
             "hasParents": bool(p.get("fatherId") or p.get("motherId")),
+            "living": bool(p.get("living")),
         }
         for p in pool[:limit]
     ]
@@ -460,8 +615,12 @@ def parse_gedcom_text(
     root_id: str | None = None,
     max_generations: int | None = None,
     max_people: int | None = None,
+    exclude_living_people: bool = True,
 ) -> dict[str, Any]:
     """Parse GEDCOM text in memory (no files touched).
+
+    exclude_living_people (default True): living people are left out of the mapped
+    people, markers and lines (their deceased ancestors are still traced).
 
     max_generations: 0 = root only, N = root plus N generations of ancestors.
     max_people: if the ancestor cone is larger, drop whole generations until it fits.
@@ -489,6 +648,7 @@ def parse_gedcom_text(
         truncated = True
         max_generations = gens
 
+    annotate_living(people, root_id=resolved_root)
     life_edges, lineage_edges = build_edges(people, included)
     people_out = [people[pid] for pid in sorted(included, key=lambda i: (people[i]["generation"] is None, people[i]["generation"] or 0, i))]
 
@@ -498,7 +658,7 @@ def parse_gedcom_text(
             if ev and ev.get("year") is not None:
                 years.append(int(ev["year"]))
 
-    return {
+    result: dict[str, Any] = {
         "meta": {
             "source": source_name,
             "sourceName": source_name,
@@ -523,6 +683,11 @@ def parse_gedcom_text(
         "lineage_edges": lineage_edges,
         "candidates": candidate_roots(people),
     }
+    if exclude_living_people:
+        exclude_living(result)
+    else:
+        result["meta"]["livingExcludedCount"] = 0
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -556,6 +721,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Include only this many generations backward from the starting person (0 = starting person only).",
     )
+    parser.add_argument(
+        "--include-living",
+        action="store_true",
+        help="Also map living people (off by default for privacy; never use for shared/hosted maps).",
+    )
     args = parser.parse_args(argv)
 
     input_path = (args.input or default_input_path()).expanduser()
@@ -574,7 +744,8 @@ def main(argv: list[str] | None = None) -> int:
             output_path = (PROJECT_ROOT / args.output).resolve()
 
     try:
-        tree = parse_gedcom(input_path, root_id=args.root_id, max_generations=args.max_generations)
+        tree = parse_gedcom(input_path, root_id=args.root_id, max_generations=args.max_generations,
+                            exclude_living_people=not args.include_living)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -583,6 +754,8 @@ def main(argv: list[str] | None = None) -> int:
     meta = tree["meta"]
     print(f"Parsed {meta['personCount']} people from {input_path.name}")
     print(f"Root: {meta['rootId'] or '(none)'}")
+    if meta.get("livingExcludedCount"):
+        print(f"Living people excluded for privacy: {meta['livingExcludedCount']}")
     print(f"Life edges (burial/death → birth): {len(tree['life_edges'])}")
     print(f"Lineage edges (child → parent): {len(tree['lineage_edges'])}")
     if meta["yearMin"] is not None:

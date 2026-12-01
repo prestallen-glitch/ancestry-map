@@ -77,6 +77,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 import familysearch_oauth as fso  # noqa: E402
 import parse_gedcom  # noqa: E402
+from md_render import legal_page  # noqa: E402
 from build_ancestry_map import (  # noqa: E402
     DATA_DIR, DEFAULT_OUTPUT, EXIT_AUTH, GEOCODE_CACHE_PATH, MAX_GENERATIONS,
     parse_ids, render_standalone, user_cache_path, write_standalone,
@@ -317,7 +318,14 @@ def dataset_summary(data: dict[str, Any] | None) -> dict[str, Any] | None:
         "sourceName": meta.get("sourceName"),
         "isExampleData": bool(data.get("isExampleData")),
         "builtAt": meta.get("mapGeneratedAt"),
+        "livingExcludedCount": meta.get("livingExcludedCount") or 0,
+        "placeIssues": ((data.get("placeHealth") or {}).get("counts") or {}).get("total"),
     }
+
+
+def living_note(data: dict[str, Any] | None) -> str:
+    n = int(((data or {}).get("meta") or {}).get("livingExcludedCount") or 0)
+    return f"; {n} living {'person' if n == 1 else 'people'} excluded for privacy" if n else ""
 
 
 def snapshot(v: Visitor) -> dict[str, Any]:
@@ -355,7 +363,7 @@ def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callabl
                     continue
                 if line.startswith("PROGRESS: "):
                     v.add_progress(line[len("PROGRESS: "):])
-                elif line.startswith(("  Nominatim error", "  Fallback geocoder error", "  Geocoding cap")):
+                elif line.startswith(("  Geocoder error", "  Geocoder config error", "  Geocoding cap")):
                     # Operator diagnostics (visible in the host's logs); never contains personal data beyond a place name.
                     print(f"[geocode] {line.strip()}", file=sys.stderr, flush=True)
                 elif line.startswith("ERROR") or "Traceback" in line or "Error" in line:
@@ -425,7 +433,7 @@ def start_build(v: Visitor, ids: list[str], generations: int, refresh: bool, mod
         def ok() -> str:
             data = json.loads(out.read_text(encoding="utf-8"))
             store_map(v, data)
-            return f"Map ready: {data.get('meta', {}).get('personCount', '?')} ancestors."
+            return f"Map ready: {data.get('meta', {}).get('personCount', '?')} ancestors{living_note(data)}."
 
         def cleanup() -> None:
             shutil.rmtree(tmp, ignore_errors=True)
@@ -434,7 +442,8 @@ def start_build(v: Visitor, ids: list[str], generations: int, refresh: bool, mod
 
         def ok() -> str:
             info = dataset_summary(get_map(v)) or {}
-            return f"Map ready: {info.get('personCount', '?')} ancestors for {', '.join(info.get('rootNames') or ids)}."
+            return (f"Map ready: {info.get('personCount', '?')} ancestors for {', '.join(info.get('rootNames') or ids)}"
+                    f"{living_note(get_map(v))}.")
 
         cleanup = None  # type: ignore[assignment]
 
@@ -457,7 +466,7 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         data["isExampleData"] = False
         meta = data.setdefault("meta", {})
         for key in ("rootIds", "rootNames", "generationsRequested", "generationScheme", "sourceName",
-                    "truncatedToMaxPeople", "totalPeopleInFile"):
+                    "truncatedToMaxPeople", "totalPeopleInFile", "livingExcludedCount", "rootIsLiving"):
             if tree["meta"].get(key) is not None:
                 meta[key] = tree["meta"][key]
         meta["startIds"] = tree["meta"].get("rootIds") or []
@@ -467,6 +476,9 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         note = ""
         if meta.get("truncatedToMaxPeople"):
             note = f" (limited to {meta['truncatedToMaxPeople']} people)"
+        living = int(meta.get("livingExcludedCount") or 0)
+        if living:
+            note += f"; {living} living {'person' if living == 1 else 'people'} excluded for privacy"
         missing = len(meta.get("ungeocodedPlaces") or [])
         if missing:
             note += f"; {missing} place{'s' if missing != 1 else ''} couldn't be located"
@@ -493,6 +505,13 @@ def clean_filename(name: str) -> str:
 
 
 # ------------------------------------------------------------------ helpers
+
+
+# Legal pages are rendered from the Markdown drafts (bundled in the Docker image via COPY . /app).
+LEGAL_PAGES = {
+    "/privacy": ("Privacy Policy", PROJECT_ROOT / "docs" / "ops" / "privacy-policy-draft.md"),
+    "/terms": ("Terms of Service", PROJECT_ROOT / "docs" / "ops" / "terms-of-service-draft.md"),
+}
 
 
 def page(title: str, body: str) -> bytes:
@@ -691,6 +710,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._auth_login()
         elif path == "/api/auth/callback":
             self._auth_callback(urllib.parse.parse_qs(query))
+        elif path.rstrip("/") in LEGAL_PAGES:
+            self._legal_page(path.rstrip("/"))
         elif path.startswith("/api/"):
             self._send_json({"ok": False, "error": "Not found"}, 404)
         elif path == "/data/ancestry_map_data.json":
@@ -703,6 +724,15 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)  # only the map JSON route above is public
         else:
             super().do_GET()
+
+    def _legal_page(self, path: str) -> None:
+        title, doc = LEGAL_PAGES[path]
+        try:
+            text = doc.read_text(encoding="utf-8")
+        except OSError:
+            self._send_bytes(page(title, "This page is not available yet."), "text/html; charset=utf-8", 404)
+            return
+        self._send_bytes(legal_page(title, text).encode("utf-8"), "text/html; charset=utf-8")
 
     def _auth_login(self) -> None:
         v = self.visitor()
@@ -795,6 +825,15 @@ class Handler(SimpleHTTPRequestHandler):
             if current and current.get("env") != self._cfg()["env"]:
                 v.auth.clear()
             self._send_json({"ok": True, **self.auth_status()})
+        elif path == "/api/session/clear" and hosted():
+            # "Clear my data" for visitors who only uploaded a file (no FamilySearch sign-in).
+            v.auth.clear()
+            with v.lock:
+                v.map_data = None
+                v.forget_gedcom()
+                if not v.busy():
+                    v.job = _idle_job()
+            self._send_json({"ok": True, "cleared": True, **snapshot(v)})
         elif path == "/api/auth/logout":
             session = v.auth.get()
             forgot = False
@@ -984,7 +1023,13 @@ class Handler(SimpleHTTPRequestHandler):
 def ensure_example_map() -> None:
     """Build the bundled sample map (data/sample_ancestry.ged, offline geocodes) once."""
     if EXAMPLE_MAP_PATH.exists():
-        return
+        try:  # rebuild maps made before Place Health / the living-person filter existed
+            current = json.loads(EXAMPLE_MAP_PATH.read_text(encoding="utf-8"))
+            if "placeHealth" in current and "livingExcludedCount" in current.get("meta", {}):
+                return
+        except (OSError, ValueError):
+            pass
+        _example_cache["data"] = None
     print("Building the sample map…", flush=True)
     EXAMPLE_MAP_PATH.parent.mkdir(parents=True, exist_ok=True)
     parsed = EXAMPLE_MAP_PATH.with_name("parsed_example.json")

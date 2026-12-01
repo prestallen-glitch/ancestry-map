@@ -22,3 +22,10 @@ services:
         value: "120"
       - key: NOMINATIM_USER_AGENT     # identify your site + contact email per the OSM Nominatim policy
         sync: false
+      # Geocoder (optional; defaults shown). Switch to a commercial provider before charging money:
+      #   GEOCODE_PROVIDER=locationiq|mapbox|geoapify + LOCATIONIQ_API_KEY / MAPBOX_ACCESS_TOKEN / GEOAPIFY_API_KEY
+      #   GEOCODE_FALLBACK_PROVIDER=none (Open-Meteo's free API is non-commercial)
+      # - key: GEOCODE_PROVIDER
+      #   value: nominatim
+      # - key: GEOCODE_FALLBACK_PROVIDER
+      #   value: open-meteo

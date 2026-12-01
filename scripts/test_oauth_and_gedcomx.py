@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import os
 import secrets
 import shutil
@@ -125,7 +126,8 @@ def gx_person(p: dict, ahnen: int | None) -> dict:
             facts.append({
                 "type": f"http://gedcomx.org/{uri}",
                 "date": {"original": date, "normalized": [{"value": date}]},
-                "place": {"original": place},
+                # Every third person's places were never standardized (Place Health test data).
+                "place": {"original": place, **({"normalized": [{"value": place}]} if p["n"] % 3 else {})},
                 "primary": True,
             })
     out = {
@@ -468,15 +470,34 @@ def main() -> int:
         check(st["state"] == "done", f"build finished: {st['message']}")
         out = json.loads((tmp / "out" / "ancestry_map_data.json").read_text())
         meta = out["meta"]
-        check(meta["personCount"] == 15 and meta["dataSource"] == "oauth" and out["isExampleData"] is False,
-              f"map JSON: 15 people, dataSource=oauth (got {meta['personCount']}, {meta.get('dataSource')})")
-        check(meta["rootNames"] == ["Alice Root"] and meta["generationScheme"] == "starting_person", "root name + starting-person labels")
+        check(meta["personCount"] == 14 and meta["dataSource"] == "oauth" and out["isExampleData"] is False,
+              f"map JSON: 14 deceased ancestors (living root left out), dataSource=oauth (got {meta['personCount']}, {meta.get('dataSource')})")
+        root_pid = pid_for("A", 1)
+        check(meta.get("livingExcludedCount") == 1 and meta.get("rootIsLiving") is True
+              and meta["rootNames"] == ["a living person (private)"] and meta["generationScheme"] == "starting_person",
+              "FamilySearch living=true root excluded: livingExcludedCount=1, name hidden")
+        check(all(p["id"] != root_pid for p in out["people"])
+              and all(m["personId"] != root_pid for m in out["markers"])
+              and all(root_pid not in (e.get("personId"), e.get("childId"), e.get("parentId")) for e in out["edges"]),
+              "living root has no person record, marker or line (birthplace stays private)")
+        check(any(p["id"] == pid_for("A", 2) for p in out["people"]) and any(m["personId"] == pid_for("A", 4) for m in out["markers"]),
+              "the living root's deceased parents and grandparents are still mapped")
         kinds = {(m["kind"]) for m in out["markers"]}
-        check(len(out["markers"]) >= 29 and kinds == {"birth", "burial"}, f"birth + burial markers ({len(out['markers'])})")
+        check(len(out["markers"]) >= 28 and kinds == {"birth", "burial"}, f"birth + burial markers ({len(out['markers'])})")
+        ph = out.get("placeHealth") or {}
+        fs_unstd = [i for i in ph.get("issues", []) if i["category"] == "unstandardized"]
+        check(fs_unstd and all(i["editUrl"] == f"https://www.familysearch.org/tree/person/details/{i['fsId']}" for i in fs_unstd)
+              and any("FamilySearch has no standardized place" in i["hint"] for i in fs_unstd)
+              and ph["counts"]["total"] == len(ph["issues"]),
+              f"placeHealth flags places without place.normalized, with Fix on FamilySearch links ({ph.get('counts')})")
+        standalone = (tmp / "out" / "standalone.html").read_text()
+        leaks = [m.start() for m in re.finditer("Alice Root", standalone)]
+        check(not leaks and f'"personId": "{root_pid}"' not in standalone and f'"id": "{root_pid}"' not in standalone,
+              f"standalone HTML export never contains the living root's name or records ({len(leaks)} name hits)")
         check(any(e["kind"] == "lineage" for e in out["edges"]) and any(e["kind"] == "life" for e in out["edges"]),
               "life paths and parent lines generated")
         labels = {p["generationLabel"] for p in out["people"]}
-        check(labels == {"Starting person", "Parents", "Grandparents", "Great-grandparents"}, f"generation labels {sorted(labels)}")
+        check(labels == {"Parents", "Grandparents", "Great-grandparents"}, f"generation labels {sorted(labels)}")
         check((tmp / "out" / "standalone.html").exists(), "standalone HTML regenerated")
         alice_key = fso.user_cache_key("beta", USERS["alice"]["id"])
         alice_cache = tmp / "data" / f"cache_{alice_key}.json"
@@ -491,7 +512,7 @@ def main() -> int:
         http("POST", base + "/api/build", {"ids": [pid_for("A", 1)], "generations": 5})
         st = wait_build(base)
         out5 = json.loads((tmp / "out" / "ancestry_map_data.json").read_text())
-        check(st["state"] == "done" and out5["meta"]["personCount"] == 31, f"deeper build (5 gens) -> 31 people (got {out5['meta']['personCount']})")
+        check(st["state"] == "done" and out5["meta"]["personCount"] == 30, f"deeper build (5 gens) -> 30 deceased people (got {out5['meta']['personCount']})")
 
         print("\n[4] per-user isolation, expiry and logout", flush=True)
         s, _, r = http("POST", base + "/api/auth/logout", {})

@@ -284,13 +284,14 @@ def main() -> int:
         _, _, mb = bob.get("/api/map-data")
         _, _, mc = carol.get("/api/map-data")
         ia, ib = ids_in(ma), ids_in(mb)
-        check(len(ia) == 15 and all(i.startswith("A") for i in ia), f"Alice's map: 15 of her own people ({len(ia)})")
-        check(len(ib) == 15 and all(i.startswith("B") for i in ib), f"Bob's map: 15 of his own people ({len(ib)})")
+        check(len(ia) == 14 and all(i.startswith("A") for i in ia), f"Alice's map: 14 of her own deceased ancestors ({len(ia)})")
+        check(len(ib) == 14 and all(i.startswith("B") for i in ib), f"Bob's map: 14 of his own deceased ancestors ({len(ib)})")
         check(not (ia & ib), "no person appears in both maps")
         check(USERS["alice"]["personId"] not in ib, "Bob never sees Alice's living starting person")
         check(mc.get("isExampleData") is True, "Carol still sees the sample map")
         _, _, sta = alice.get("/api/status")
-        check(sta["dataset"]["rootNames"] != mb["meta"].get("rootNames"), "status dataset is per-visitor")
+        check(sta["dataset"]["startIds"] != mb["meta"].get("startIds") and sta["dataset"]["livingExcludedCount"] == 1,
+              "status dataset is per-visitor (and reports the living-person exclusion)")
         s, h, html = bob.get("/api/map-standalone")
         check(s == 200 and "attachment" in (h.get("Content-Disposition") or "") and "Bob" in html and "Alice" not in html,
               "standalone download contains only Bob's map")
@@ -330,7 +331,8 @@ def main() -> int:
         s, _, r = dave.post("/api/upload-gedcom", {"filename": "dave.ged", "content": raw.decode("utf-8"), "maxGenerations": 2})
         fd = dave.wait()
         _, _, md = dave.get("/api/map-data")
-        check(s == 202 and fd["state"] == "done" and md["meta"]["personCount"] == 3, f"JSON upload, 2 generations -> 3 people ({md['meta'].get('personCount')})")
+        check(s == 202 and fd["state"] == "done" and md["meta"]["personCount"] == 1 and md["meta"].get("livingExcludedCount") == 2,
+              f"JSON upload, 2 generations -> 1 deceased parent; living root + living mother excluded ({md['meta'].get('personCount')}, {md['meta'].get('livingExcludedCount')})")
         s, _, r = dave.req("POST", "/api/upload-gedcom", raw=raw, headers={"Content-Type": "application/octet-stream"})
         check(s == 400, "raw upload without X-Filename rejected (CSRF guard)")
         s, _, r = dave.req("POST", "/api/upload-gedcom", raw=raw, headers={"Content-Type": "text/html", "X-Filename": "x.ged"})
@@ -432,7 +434,92 @@ def main() -> int:
         check(clients[0].cookie != first, "MAX_SESSIONS cap evicts the least-recently-used session")
 
         # ------------------------------------------------------------------
-        print("\n[8] local mode unchanged", flush=True)
+        print("\n[8] privacy: /privacy + /terms, living-person filter, Place Health, clear my data", flush=True)
+        gina = Client(base_a, "gina")
+        for path, title in (("/privacy", "Privacy Policy"), ("/terms", "Terms of Service")):
+            s, h, body = gina.get(path)
+            check(s == 200 and (h.get("Content-Type") or "").startswith("text/html") and isinstance(body, str)
+                  and "<h1" in body and title in body and "<table>" in body if path == "/privacy" else
+                  s == 200 and (h.get("Content-Type") or "").startswith("text/html") and title in body and "<h2" in body,
+                  f"GET {path} -> 200 styled HTML rendered from docs/ops ({len(body) if isinstance(body, str) else 0} bytes)")
+            check("[ENG" not in body and "delete before publishing" not in body.lower() and "<script" not in body.lower(),
+                  f"{path}: internal [ENG]/open-item notes stripped, no scripts")
+        s, _, body = gina.get("/privacy/")
+        check(s == 200 and "Privacy Policy" in body, "/privacy/ (trailing slash) works too")
+        s, _, home = gina.get("/")
+        check(s == 200 and 'href="/privacy"' in home and 'href="/terms"' in home and "Privacy Policy" in home
+              and "Terms of Service" in home, "home page has Privacy Policy + Terms of Service footer links")
+        check("deleted when you leave" not in home and "4 hours of inactivity" in home,
+              "upload privacy copy is accurate (4 h inactivity / clear / restart), no 'deleted when you leave'")
+        check('id="ph-pill"' in home and 'id="ph-drawer"' in home and 'data-filter="ambiguous"' in home,
+              "Place Health pill + drawer with filter tabs are in the page")
+
+        fam = "\n".join([
+            "0 HEAD", "1 CHAR UTF-8",
+            "0 @I1@ INDI", "1 NAME Rosa /Livingroot/", "1 SEX F", "1 _FSFTID KWZX-AAA", "1 BIRT", "2 DATE 1990",
+            "2 PLAC Provo, Utah, Utah, United States",
+            "0 @I2@ INDI", "1 NAME Paul /Livingdad/", "1 SEX M", "1 BIRT", "2 DATE 1958", "2 PLAC Orem, Utah, Utah, United States",
+            "0 @I3@ INDI", "1 NAME Martha /Deceasedmom/", "1 SEX F", "1 BIRT", "2 DATE 1960", "2 PLAC Ogden, UT", "1 DEAT Y",
+            "0 @I4@ INDI", "1 NAME George /Grandpa/", "1 SEX M", "1 _FSFTID KWZW-BBB", "1 BIRT", "2 DATE 1880",
+            "2 PLAC Salt Lake City, UT", "1 DEAT", "2 DATE 1950", "2 PLAC Salt Lake City, Salt Lake, Utah, United States",
+            "0 @I5@ INDI", "1 NAME Hilda /Grandma/", "1 SEX F", "1 BIRT", "2 PLAC Atlantis Nowhereville", "1 DEAT", "2 DATE 1970",
+            "0 @I6@ INDI", "1 NAME Ernest /Estimatedliving/", "1 SEX M",
+            "0 @I7@ INDI", "1 NAME Living", "1 SEX F",
+            "0 @F1@ FAM", "1 HUSB @I2@", "1 WIFE @I3@", "1 CHIL @I1@",
+            "0 @F2@ FAM", "1 HUSB @I4@", "1 WIFE @I5@", "1 CHIL @I2@",
+            "0 @F3@ FAM", "1 HUSB @I6@", "1 WIFE @I7@", "1 CHIL @I3@",
+            "0 TRLR", ""])
+        s, _, r = gina.req("POST", "/api/upload-gedcom?generations=3&rootId=@I1@", raw=fam.encode(),
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "living.ged"})
+        cands = {c["id"]: c for c in r.get("candidates") or []}
+        check(s == 202 and cands.get("@I1@", {}).get("living") is True and cands.get("@I4@", {}).get("living") is False,
+              "living starting person can still be picked (candidates carry a living flag)")
+        fg = gina.wait()
+        _, _, mg = gina.get("/api/map-data")
+        meta = mg.get("meta", {})
+        mapped = ids_in(mg)
+        living = {"@I1@", "@I2@", "@I6@", "@I7@"}
+        check(fg["state"] == "done" and "4 living people excluded for privacy" in fg.get("message", ""),
+              f"build message mentions the exclusion: {fg.get('message')}")
+        check(mapped == {"@I3@", "@I4@", "@I5@"} and meta.get("livingExcludedCount") == 4 and meta.get("rootIsLiving") is True,
+              f"living (born <110y, estimated from relatives, privatized 'Living') excluded; deceased kept: {sorted(mapped)}")
+        check(not any(m["personId"] in living for m in mg.get("markers", []))
+              and not any(living & {e.get("personId"), e.get("childId"), e.get("parentId")} for e in mg.get("edges", [])),
+              "no marker or line for any living person")
+        check(any(m["personId"] == "@I4@" for m in mg.get("markers", [])), "deceased grandparent of the living root is on the map")
+        check(meta.get("rootNames") == ["a living person (private)"], "living root's name is not in the map data")
+        ph = mg.get("placeHealth") or {}
+        issues = ph.get("issues") or []
+        g_issues = [i for i in issues if i["personId"] == "@I4@"]
+        m_issues = [i for i in issues if i["personId"] == "@I3@"]
+        h_issues = [i for i in issues if i["personId"] == "@I5@"]
+        check(set(ph.get("counts", {})) == {"total", "missing", "unstandardized", "ambiguous"}
+              and ph["counts"]["total"] == len(issues) > 0, f"placeHealth counts {ph.get('counts')}")
+        check(g_issues and all(i["editUrl"] == "https://www.familysearch.org/tree/person/details/KWZW-BBB"
+                               and i["fsId"] == "KWZW-BBB" for i in g_issues),
+              "GEDCOM _FSFTID -> 'Fix on FamilySearch' deep link")
+        check(any(i["category"] == "missing" and i["eventType"] == "death" for i in m_issues)
+              and any(i["rawPlace"] == "Ogden, UT" and i["category"] in ("unstandardized", "ambiguous") for i in m_issues)
+              and all(i["editUrl"] is None and "genealogy software" in i["fixHint"] for i in m_issues),
+              "no FamilySearch ID -> missing/unstandardized issues with a 'fix in your software' hint")
+        check(any(i["category"] == "ambiguous" and i["rawPlace"] == "Atlantis Nowhereville" for i in h_issues),
+              "unlocatable place -> ambiguous/unlocated")
+        check(not any(i["personId"] in living for i in issues), "Place Health never lists living people")
+        s, _, html_dl = gina.get("/api/map-standalone")
+        check(s == 200 and "Livingroot" not in html_dl and "Livingdad" not in html_dl and "Estimatedliving" not in html_dl
+              and "Provo, Utah" not in html_dl and "Grandpa" in html_dl and "placeHealth" in html_dl,
+              "standalone HTML download leaves out living people and their places")
+        s, _, r = gina.post("/api/session/clear", {})
+        _, _, mg2 = gina.get("/api/map-data")
+        s2, _, _ = gina.get("/api/gedcom")
+        check(s == 200 and r.get("cleared") and mg2.get("isExampleData") is True and s2 == 404,
+              "Clear my data deletes the upload + map without a FamilySearch sign-in")
+        _, _, sample = Client(base_a, "henry").get("/api/map-data")
+        check("placeHealth" in sample and sample["meta"].get("livingExcludedCount") == 2,
+              "sample map also excludes its living people and has a Place Health block")
+
+        # ------------------------------------------------------------------
+        print("\n[9] local mode unchanged", flush=True)
         C, base_c, _ = start_server({}, root / "C", "C", mock_base)
         procs.append(C)
         loc = Client(base_c, "local")
@@ -445,6 +532,10 @@ def main() -> int:
         s, _, md = loc.get("/api/map-data")
         s2, _, md2 = loc.get("/data/ancestry_map_data.json")
         check(s == 200 and s2 == 200 and md == md2, "/api/map-data == data/ancestry_map_data.json in local mode")
+        s, _, body = loc.get("/terms")
+        check(s == 200 and "Terms of Service" in body, "/terms works in local mode too")
+        s, _, r = loc.post("/api/session/clear", {})
+        check(s == 404, "session clear is hosted-only (local map is the owner's)")
     finally:
         for p in procs:
             p.terminate()

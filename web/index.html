@@ -100,7 +100,7 @@
               <span class="gedcom-drop-title">Drop your <code>.ged</code> (GEDCOM) file here, or click to choose a file</span>
               <span class="gedcom-drop-sub">Up to <span id="gedcom-max">10</span> MB. No account needed.</span>
             </label>
-            <p id="gedcom-privacy" class="gedcom-privacy"><span aria-hidden="true">&#128274;</span> <span id="gedcom-privacy-text">Stays private to your session — deleted when you leave</span></p>
+            <p id="gedcom-privacy" class="gedcom-privacy"><span aria-hidden="true">&#128274;</span> <span id="gedcom-privacy-text">Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map.</span> <a class="inline-link" href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
           </div>
 
           <div id="gedcom-loaded" class="gedcom-loaded" hidden>
@@ -157,11 +157,41 @@
         <div id="start-extra" class="start-extra" hidden>
           <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another .ged</button>
           <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download hidden>Download standalone map</a>
+          <button type="button" id="clear-data" class="acct-btn ghost" hidden title="Delete your uploaded file and map from this site now">Clear my data</button>
         </div>
         <div class="start-progress" aria-hidden="true"><span></span></div>
         <p id="start-status" class="start-status" role="status" aria-live="polite"></p>
+        <nav class="legal-links panel-legal" aria-label="Legal">
+          <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+          <span aria-hidden="true">·</span>
+          <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+        </nav>
       </div>
     </aside>
+
+    <button type="button" id="ph-pill" class="ph-pill" aria-haspopup="dialog" aria-controls="ph-drawer" aria-expanded="false" hidden>
+      <span class="ph-dot" aria-hidden="true"></span>
+      <span>Place Health</span> <span class="ph-sep" aria-hidden="true">·</span> <strong id="ph-count">0</strong>
+    </button>
+
+    <section id="ph-drawer" class="ph-drawer" role="dialog" aria-modal="false" aria-labelledby="ph-title" hidden>
+      <header class="ph-head">
+        <div>
+          <p class="eyebrow">Read-only audit</p>
+          <h2 id="ph-title">Place Health</h2>
+          <p id="ph-summary" class="ph-summary"></p>
+        </div>
+        <button type="button" id="ph-close" class="ph-close" aria-label="Close Place Health">×</button>
+      </header>
+      <div class="ph-tabs" role="tablist" aria-label="Filter place issues">
+        <button type="button" role="tab" class="ph-tab is-active" data-filter="all" aria-selected="true">All <span data-count="total">0</span></button>
+        <button type="button" role="tab" class="ph-tab" data-filter="unstandardized" aria-selected="false">Unstandardized <span data-count="unstandardized">0</span></button>
+        <button type="button" role="tab" class="ph-tab" data-filter="missing" aria-selected="false">Missing <span data-count="missing">0</span></button>
+        <button type="button" role="tab" class="ph-tab" data-filter="ambiguous" aria-selected="false">Unlocated <span data-count="ambiguous">0</span></button>
+      </div>
+      <div id="ph-list" class="ph-list"></div>
+      <p class="ph-foot">Nothing is changed automatically. Fix places in FamilySearch or your genealogy software, then rebuild the map.</p>
+    </section>
 
     <div id="map" role="application" aria-label="Ancestor location map"></div>
 
@@ -219,6 +249,7 @@
             </select>
           </label>
           <p id="counts" class="counts">0 ancestors · 0 connections</p>
+          <p id="living-note" class="living-note" hidden></p>
         </div>
 
         <div class="slider-wrap">
@@ -226,7 +257,8 @@
           <input type="range" id="year-slider" min="0" max="100" value="0" step="1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Timeline, left is the most recent year, sliding right travels backward in time">
           <span id="label-past" class="slider-end">Past</span>
         </div>
-        <p class="slider-caption">Slide right or press Play to move backward in time.</p>
+        <p class="slider-caption">Slide right or press Play to move backward in time.
+          <span class="legal-links footer-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></span></p>
       </div>
     </footer>
   </div>

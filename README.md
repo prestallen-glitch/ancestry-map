@@ -76,7 +76,10 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
   - A **generations selector (2–8, default 6)** sets how far back to map.
   - Progress messages show each stage, including `Mapping places (i / n)…`.
   - **Download this map (HTML)** saves a self-contained standalone copy, and **Map another file** starts over.
-  - **Privacy:** the file and the map live only in your browser session's memory on the server (never shared with other visitors, deleted when you sign out or the session expires). Only public place-name → coordinate lookups are shared and cached.
+  - **Privacy:** your uploaded `.ged` is stored in a private (`0600`) temporary file for your session only (so you can pick another starting person without re-uploading), and the map lives in that session's memory. Both are deleted automatically after **4 hours of inactivity**, when you click **Clear my data** or sign out, or when the server restarts. They're never shared with other visitors. Only public place-name → coordinate lookups are shared and cached.
+  - **Living people are excluded by default** (see *Privacy: living people* below). You can still pick a living starting person (for example yourself) to trace their deceased ancestors; the living person's own birthplace is never plotted. The map shows a subtle note such as "🔒 3 living people excluded for privacy".
+  - **Place Health · N**: a read-only audit of the places behind the map (see *Place Health* below).
+  - **Privacy Policy** (`/privacy`) and **Terms of Service** (`/terms`) are linked in the panel and the timeline footer. They're rendered from the drafts in `docs/ops/` and still contain `[PLACEHOLDER]` fields for attorney review.
 - **Connect FamilySearch → Map My Tree** (optional): one click maps the signed-in person's own tree, or type any person ID. The **sign-in UI is hidden automatically while `FAMILYSEARCH_CLIENT_ID` is not configured** (the landing page is upload-only), and **appears by itself once the variable is set** (no code change; just redeploy/restart).
 - **Show sample map** returns to the demo family.
 - Hidden in hosted mode: App Key Setup, the developer browser fallback and the box owner's grandparent quick picks.
@@ -101,7 +104,11 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
 | `MAX_UPLOAD_MB` | `10` | GEDCOM size limit. |
 | `ANCESTRY_MAP_MAX_GEOCODE_QUERIES` | `150` | Live geocoding lookups per map (cached places don't count). |
 | `NOMINATIM_URL`, `NOMINATIM_USER_AGENT` | OSM public server | Geocoder endpoint and the User-Agent that identifies your site. |
-| `GEOCODE_FALLBACK_URL` | Open-Meteo geocoding API | Free fallback geocoder used when Nominatim keeps failing. |
+| `GEOCODE_PROVIDER` | `nominatim` | Primary geocoder: `nominatim`, `locationiq`, `mapbox`, `geoapify` or `open-meteo`. |
+| `GEOCODE_FALLBACK_PROVIDER` | `open-meteo` | Used after the primary fails twice in a row; `none` disables it. |
+| `LOCATIONIQ_API_KEY`, `MAPBOX_ACCESS_TOKEN`, `GEOAPIFY_API_KEY` | none | API key for the commercial provider you pick (set as secrets, never in git). |
+| `GEOCODE_CONTACT_EMAIL` | none | Contact added to the default User-Agent when `NOMINATIM_USER_AGENT` isn't set. |
+| `GEOCODE_FALLBACK_URL` | Open-Meteo geocoding API | Override the Open-Meteo endpoint. |
 | `ANCESTRY_MAP_GEOCODE_FALLBACK` | on | Set to `0` to disable the fallback geocoder. |
 
 In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallback is disabled. `GET /api/health` → `{"ok": true, "mode": "hosted"}` is for load-balancer health checks.
@@ -161,7 +168,9 @@ fly deploy
 - **FamilySearch Production access** goes through FamilySearch's compatibility review, and FamilySearch says only legal, registered businesses or non-profits are eligible. Beta keys work right away, but Beta is an old data snapshot. FamilySearch also requires secure cookies for hosted token handling, which this app does.
 - **Geocoding:** the public OSM Nominatim server allows at most 1 request/second, forbids heavy use, and **blocks some cloud hosts' IPs (Render's get HTTP 629)**, so the app automatically falls back to the free Open-Meteo geocoder (see *Geocoding notes*). All processes share one throttle, cached places are reused, and each map is capped at `ANCESTRY_MAP_MAX_GEOCODE_QUERIES`. For heavier traffic, point `NOMINATIM_URL` at your own or a commercial Nominatim-compatible service.
 - **Free-plan sleep:** Render's free web service sleeps when idle (first request after a nap takes ~30–60 s) and, like any restart or redeploy, clears in-memory sessions and maps.
-- Run both test suites before deploying changes: `python3 scripts/test_oauth_and_gedcomx.py` (56 checks) and `python3 scripts/test_hosted_mode.py` (83 checks).
+- **Before charging money:** Open-Meteo's free API is non-commercial only, and the public Nominatim server is for light use. Switch with env vars only (no code change), for example `GEOCODE_PROVIDER=locationiq` + `LOCATIONIQ_API_KEY`, and `GEOCODE_FALLBACK_PROVIDER=none` (or another paid provider). Mapbox results are requested with `permanent=true` because the app caches them.
+- **User-Agent:** Nominatim requires an application-identifying User-Agent (stock library agents are refused) and asks for contact details. The default is `AncestryMap/1.0 (+<PUBLIC_BASE_URL or repo URL>)`. The live service sets `NOMINATIM_USER_AGENT=AncestryMap/1.0 (<contact email>)`. Once you have a commercial domain, change it to e.g. `AncestryMap/1.0 (+https://your-domain; support@your-domain)` in Render → Environment.
+- Run all three test suites before deploying changes: `python3 scripts/test_oauth_and_gedcomx.py`, `python3 scripts/test_hosted_mode.py` and `python3 scripts/test_privacy_and_place_health.py` (counts in *Tests*).
 
 ## Building from the command line
 
@@ -200,14 +209,17 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `POST /api/upload-gedcom` | Raw `.ged` body (`Content-Type: application/octet-stream` + `X-Filename`, optional `?generations=6`) or JSON `{filename, content, maxGenerations}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
 | `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates; re-map from `{"rootId": "@I12@", "generations": 6}`. |
 | `POST /api/sample` | Hosted mode: show the sample map again. |
+| `POST /api/session/clear` | Hosted mode: "Clear my data" (deletes this visitor's upload, map and sign-in). |
+| `GET /privacy`, `GET /terms` | Privacy Policy / Terms of Service rendered from `docs/ops/*.md` (internal `[ENG]` notes stripped). |
 
 Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
 ## Tests
 
 ```bash
-python3 scripts/test_oauth_and_gedcomx.py   # OAuth/PKCE, GEDCOM X parsing, local-mode builds (56 checks)
-python3 scripts/test_hosted_mode.py         # multi-visitor isolation, GEDCOM upload, hosted guards (83 checks)
+python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (60 checks)
+python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (107 checks)
+python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (64 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 
@@ -276,13 +288,37 @@ If you omit `--input`, the parser uses the first non-sample `.ged` file in `data
 
 `scripts/geocode_places.py` looks up unique place names with the [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) search API (English names via `accept-language=en`), at no more than one request per second, and caches results in `data/geocode_cache.json`. Already-cached places are not re-queried.
 
-- **Free fallback:** after two consecutive Nominatim errors (for example the HTTP 629 block on Render) it switches to the free [Open-Meteo geocoding API](https://open-meteo.com/en/docs/geocoding-api). Override with `GEOCODE_FALLBACK_URL`, or disable with `ANCESTRY_MAP_GEOCODE_FALLBACK=0`.
+- **Free fallback:** after two consecutive errors from the primary geocoder (for example the HTTP 629 block on Render) it switches to the free [Open-Meteo geocoding API](https://open-meteo.com/en/docs/geocoding-api). Override with `GEOCODE_FALLBACK_URL`, or disable with `ANCESTRY_MAP_GEOCODE_FALLBACK=0` / `GEOCODE_FALLBACK_PROVIDER=none`.
+- **Swappable providers:** geocoding goes through a small adapter interface (`GeocodeProvider` with `NominatimProvider`, `OpenMeteoProvider`, `LocationIQProvider`, `MapboxProvider`, `GeoapifyProvider`), chosen with `GEOCODE_PROVIDER` / `GEOCODE_FALLBACK_PROVIDER`. A provider with a missing API key is reported in the logs and skipped, so maps keep working. Errors never echo API keys.
 - **Shared cache:** the cache file is merged atomically under file locks, so concurrent builds share and never clobber each other's results.
 - **Partial results finish cleanly:** if some places can't be located (or the per-map query cap is reached) the build still succeeds (exit code 0). The unlocated places are recorded in `meta.ungeocodedPlaces`, and the UI says, e.g., "Map ready; 3 places couldn't be located".
 
 - Use `--no-network` to build only from the cache (and `data/sample_geocode_cache.json`).
 - Place names that fail an exact lookup are retried with leading sub-localities dropped (cemetery, township, and so on).
 - Please keep the default User-Agent if you query Nominatim, and do not bulk-geocode huge files in a tight loop.
+
+### Privacy: living people
+
+Living people are left out of every map, marker, line, Place Health list and standalone HTML download by default (in hosted mode, local mode and command-line builds; `--include-living` turns this off for private local use). The rules are conservative, so anyone with death evidence stays on the map:
+
+1. An explicit flag wins: FamilySearch's `living` field, or a GEDCOM `_LIVING` tag.
+2. Any `DEAT`, `BURI` or `CREM` tag (even an empty `1 DEAT Y`), or a death or burial year, means deceased.
+3. A privatized name ("Living", "Private") with no death means living.
+4. A known birth year within the last 110 years means living (FamilySearch's convention); older means deceased.
+5. With no birth year, it's estimated from parents, children and spouses (±25 years per generation). An estimate within 110 years means living.
+6. With nothing at all to go on, the starting person counts as living and everyone else is kept.
+
+The map JSON reports `meta.livingExcludedCount` and `meta.rootIsLiving`. The picker still lists living people (marked "living, not plotted") so you can start from yourself and see your deceased ancestors. GEDCOM `_FSFTID` (FamilySearch ID) tags are preserved.
+
+### Place Health (read-only)
+
+Each map includes a `placeHealth` block (`counts: {total, missing, unstandardized, ambiguous}` and `issues: [{personId, fsId, name, lifespan, eventType, rawPlace, category, hint, editUrl, ...}]`). It audits every mapped, deceased ancestor's birth, death and burial places:
+
+- **Missing:** no birthplace, or no death or burial place.
+- **Unstandardized:** one level only ("Provo"), no country after a US state, abbreviations (`UT`, `USA`, `Co.`, `Twp`), uncertain wording ("of …", "near …", "prob.", "?"), or a FamilySearch place without a standardized value (`place.normalized`).
+- **Unlocated:** the geocoder couldn't find it, or only matched a much broader area.
+
+The **Place Health · N** pill opens a drawer with All / Unstandardized / Missing / Unlocated tabs. Clicking an ancestor flies to their pin. People with a FamilySearch ID (from sign-in or GEDCOM `_FSFTID`) get **Fix on FamilySearch ↗** (`https://www.familysearch.org/tree/person/details/<ID>`); others get a hint to fix the place in their genealogy software. Nothing is ever written anywhere. This is Phase 1 of `docs/familysearch-giveback-spec.md`.
 
 ## What the map shows
 

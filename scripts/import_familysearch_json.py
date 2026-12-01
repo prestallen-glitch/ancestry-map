@@ -186,7 +186,15 @@ def import_familysearch(
             "childIds": [],
             "generation": raw.get("generation"),
             "side": raw.get("side") or None,
+            "deathRecorded": bool(raw.get("death_recorded")),
+            # FamilySearch's explicit living flag (True/False) when the API gave one.
+            "livingFlag": raw.get("living") if isinstance(raw.get("living"), bool) else None,
         }
+        for key in ("birth", "death", "burial"):
+            ev = people[person_id][key]
+            std = raw.get(f"{key}_place_standardized")
+            if ev and ev.get("place") and isinstance(std, bool) and ev.get("placeSource") != "christening":
+                ev["standardized"] = std
 
     # Only keep parent pointers that resolve inside this extract, matching
     # parse_gedcom.py (which never points at people missing from the file).

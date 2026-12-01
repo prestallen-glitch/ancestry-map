@@ -24,15 +24,28 @@ from typing import Any
 
 import os  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from place_health import audit as audit_place_health  # noqa: E402
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Hosted deployments should point NOMINATIM_URL at their own / a commercial
 # Nominatim-compatible endpoint, and set NOMINATIM_USER_AGENT with a contact.
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL") or "https://nominatim.openstreetmap.org/search"
 FALLBACK_URL = os.environ.get("GEOCODE_FALLBACK_URL") or "https://geocoding-api.open-meteo.com/v1/search"
-USER_AGENT = os.environ.get("NOMINATIM_USER_AGENT") or (
-    "AncestryMap/1.0 (personal genealogy visualization; "
-    "local offline-capable geocoder; https://www.openstreetmap.org)"
-)
+# Nominatim's usage policy requires a User-Agent that identifies the application (stock
+# library agents are refused); a contact URL/email is strongly recommended. Hosted sites set
+# NOMINATIM_USER_AGENT, e.g. "AncestryMap/1.0 (+https://your-domain; support@your-domain)",
+# or just GEOCODE_CONTACT_EMAIL (+ PUBLIC_BASE_URL) and let this build one.
+def default_user_agent() -> str:
+    explicit = (os.environ.get("NOMINATIM_USER_AGENT") or "").strip()
+    if explicit:
+        return explicit
+    site = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/") or "https://github.com/prestallen-glitch/ancestry-map"
+    contact = (os.environ.get("GEOCODE_CONTACT_EMAIL") or "").strip()
+    return f"AncestryMap/1.0 (+{site}" + (f"; {contact}" if contact else "") + ")"
+
+
+USER_AGENT = default_user_agent()
 # Cap on live geocoding requests per run (0 = unlimited). Hosted mode sets this.
 MAX_QUERIES = int(os.environ.get("ANCESTRY_MAP_MAX_GEOCODE_QUERIES") or 0)
 # Shared lock/timestamp file so *all* processes on this machine together stay
@@ -567,41 +580,213 @@ def cache_hit(entry: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-class NominatimClient:
-    def __init__(self, enabled: bool) -> None:
-        self.enabled = enabled
-        self._last_request = 0.0
-        self.queries = 0
-        self._errors = 0  # consecutive Nominatim failures
-        self.fallback_enabled = os.environ.get("ANCESTRY_MAP_GEOCODE_FALLBACK", "1") != "0"
+# ----------------------------------------------------------------- providers
+#
+# Geocoding goes through a small provider/adapter interface so the service can be swapped
+# with environment variables only (no code change):
+#
+#   GEOCODE_PROVIDER           primary provider   (default: nominatim)
+#   GEOCODE_FALLBACK_PROVIDER  used when the primary keeps failing (default: open-meteo;
+#                              "none" disables; ANCESTRY_MAP_GEOCODE_FALLBACK=0 also disables)
+#
+# Providers: nominatim, open-meteo, locationiq (LOCATIONIQ_API_KEY), mapbox
+# (MAPBOX_ACCESS_TOKEN), geoapify (GEOAPIFY_API_KEY). Open-Meteo's free API and the public
+# Nominatim server are for non-commercial / light use: switch to a commercial provider
+# (or your own Nominatim) before charging for the site.
 
-    @property
-    def nominatim_down(self) -> bool:
-        return self._errors >= 2
 
-    def _fallback(self, query: str) -> dict[str, Any] | None:
-        """Open-Meteo's free geocoder, used when the public Nominatim server refuses us.
+class ProviderError(RuntimeError):
+    """Transport/HTTP failure (as opposed to 'no result'). Never contains API keys."""
 
-        Some cloud hosts' IP ranges are blocked by OpenStreetMap's public Nominatim; this keeps
-        maps working (city/region level) instead of silently dropping every place.
-        """
-        if not self.fallback_enabled:
+
+class GeocodeProvider:
+    """Base adapter. Subclasses implement _search(query) -> result dict or None."""
+
+    name = "base"
+    label = "Geocoder"
+    key_env: str | None = None  # env var holding the API key, if one is required
+    min_interval = 0.2  # seconds between requests from this process
+    shared_throttle = False  # also space requests across processes (file lock)
+    commercial_ok = True
+
+    def __init__(self, api_key: str | None = None, url: str | None = None, user_agent: str | None = None) -> None:
+        self.api_key = api_key if api_key is not None else (os.environ.get(self.key_env) if self.key_env else None)
+        if self.key_env and not self.api_key:
+            raise ValueError(f"GEOCODE provider '{self.name}' needs {self.key_env} to be set.")
+        self.url = url or self.default_url()
+        self.user_agent = user_agent or USER_AGENT
+        self._last = 0.0
+
+    def default_url(self) -> str:
+        return ""
+
+    def _throttle(self) -> None:
+        elapsed = time.monotonic() - self._last
+        if elapsed < self.min_interval:
+            time.sleep(self.min_interval - elapsed)
+        if self.shared_throttle:
+            # Machine-wide spacing across concurrent processes (hosted mode).
+            lock_path = THROTTLE_FILE if self.name == "nominatim" else THROTTLE_FILE.with_name(f"ancestry-map-{self.name}.lock")
+            with _FileLock(lock_path):
+                stamp = lock_path.with_suffix(".stamp")
+                try:
+                    last = float(stamp.read_text() or 0)
+                except (OSError, ValueError):
+                    last = 0.0
+                wait = last + self.min_interval - time.time()
+                if wait > 0:
+                    time.sleep(wait)
+                try:
+                    stamp.write_text(str(time.time()))
+                except OSError:
+                    pass
+        self._last = time.monotonic()
+
+    def _get_json(self, params: dict[str, str], url: str | None = None, timeout: int = 25) -> Any:
+        full = f"{url or self.url}?{urllib.parse.urlencode(params)}"
+        request = urllib.request.Request(full, headers={"User-Agent": self.user_agent, "Accept": "application/json"})
+        self._throttle()
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise ProviderError(f"HTTP {exc.code}") from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            raise ProviderError(type(exc).__name__ + (f": {reason}" if not self.api_key else "")) from None
+        except json.JSONDecodeError:
+            raise ProviderError("invalid JSON") from None
+
+    def search(self, query: str) -> dict[str, Any] | None:
+        result = self._search(query)
+        if result:
+            result.setdefault("resolved_query", query)
+            result["source"] = self.name
+        return result
+
+    def _search(self, query: str) -> dict[str, Any] | None:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    @staticmethod
+    def _hit(lat: Any, lon: Any, display: Any, query: str) -> dict[str, Any] | None:
+        try:
+            return {"lat": float(lat), "lon": float(lon), "display_name": display, "resolved_query": query}
+        except (TypeError, ValueError):
             return None
+
+
+class NominatimProvider(GeocodeProvider):
+    """OpenStreetMap Nominatim (public server or any Nominatim-compatible URL)."""
+
+    name, label = "nominatim", "OpenStreetMap Nominatim"
+    min_interval = MIN_REQUEST_INTERVAL  # public policy: max 1 request/second
+    shared_throttle = True
+
+    def default_url(self) -> str:
+        return NOMINATIM_URL
+
+    def _search(self, query: str) -> dict[str, Any] | None:
+        payload = self._get_json({
+            "q": query, "format": "jsonv2", "limit": "1", "addressdetails": "0",
+            "accept-language": "en",  # English names so "Copenhagen" matches the result for København
+        })
+        if not payload:
+            return None
+        hit = payload[0]
+        return self._hit(hit.get("lat"), hit.get("lon"), hit.get("display_name"), query)
+
+
+class LocationIQProvider(NominatimProvider):
+    """LocationIQ (commercial, Nominatim-compatible API). Needs LOCATIONIQ_API_KEY."""
+
+    name, label = "locationiq", "LocationIQ"
+    key_env = "LOCATIONIQ_API_KEY"
+    min_interval = float(os.environ.get("LOCATIONIQ_MIN_INTERVAL") or 0.55)  # free plan: 2 req/s
+
+    def default_url(self) -> str:
+        return os.environ.get("LOCATIONIQ_URL") or "https://us1.locationiq.com/v1/search"
+
+    def _search(self, query: str) -> dict[str, Any] | None:
+        try:
+            payload = self._get_json({"key": self.api_key or "", "q": query, "format": "json", "limit": "1",
+                                      "accept-language": "en"})
+        except ProviderError as exc:
+            if str(exc) == "HTTP 404":  # LocationIQ answers 404 for "no result"
+                return None
+            raise
+        if not payload:
+            return None
+        hit = payload[0]
+        return self._hit(hit.get("lat"), hit.get("lon"), hit.get("display_name"), query)
+
+
+class MapboxProvider(GeocodeProvider):
+    """Mapbox Geocoding v6. Needs MAPBOX_ACCESS_TOKEN.
+
+    Results are cached, so this sends permanent=true (Mapbox's storage-permitted mode, billed
+    separately); set MAPBOX_PERMANENT=false only if you also stop caching.
+    """
+
+    name, label = "mapbox", "Mapbox"
+    key_env = "MAPBOX_ACCESS_TOKEN"
+    min_interval = 0.1
+
+    def default_url(self) -> str:
+        return os.environ.get("MAPBOX_URL") or "https://api.mapbox.com/search/geocode/v6/forward"
+
+    def _search(self, query: str) -> dict[str, Any] | None:
+        params = {"q": query, "limit": "1", "language": "en", "access_token": self.api_key or ""}
+        if (os.environ.get("MAPBOX_PERMANENT") or "true").lower() != "false":
+            params["permanent"] = "true"
+        features = (self._get_json(params) or {}).get("features") or []
+        if not features:
+            return None
+        feat = features[0]
+        coords = (feat.get("geometry") or {}).get("coordinates") or [None, None]
+        props = feat.get("properties") or {}
+        return self._hit(coords[1], coords[0], props.get("full_address") or props.get("place_formatted") or props.get("name"), query)
+
+
+class GeoapifyProvider(GeocodeProvider):
+    """Geoapify Geocoding API. Needs GEOAPIFY_API_KEY."""
+
+    name, label = "geoapify", "Geoapify"
+    key_env = "GEOAPIFY_API_KEY"
+    min_interval = 0.2
+
+    def default_url(self) -> str:
+        return os.environ.get("GEOAPIFY_URL") or "https://api.geoapify.com/v1/geocode/search"
+
+    def _search(self, query: str) -> dict[str, Any] | None:
+        results = (self._get_json({"text": query, "limit": "1", "lang": "en", "format": "json",
+                                   "apiKey": self.api_key or ""}) or {}).get("results") or []
+        if not results:
+            return None
+        hit = results[0]
+        return self._hit(hit.get("lat"), hit.get("lon"), hit.get("formatted"), query)
+
+
+class OpenMeteoProvider(GeocodeProvider):
+    """Open-Meteo's free geocoder (town-level, non-commercial use only).
+
+    Searches the first part of the place and keeps the result whose region/country best
+    matches the rest of the string. Used as the default fallback because some cloud hosts'
+    IP ranges are refused by the public Nominatim server.
+    """
+
+    name, label = "open-meteo", "Open-Meteo"
+    commercial_ok = False
+    min_interval = 0.2
+
+    def default_url(self) -> str:
+        return FALLBACK_URL
+
+    def _search(self, query: str) -> dict[str, Any] | None:
         parts = split_place_parts(query)
         if not parts:
             return None
-        params = urllib.parse.urlencode({"name": parts[0], "count": "10", "language": "en", "format": "json"})
-        request = urllib.request.Request(
-            f"{FALLBACK_URL}?{params}", headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
-        )
-        time.sleep(0.2)
-        self.queries += 1
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                results = (json.loads(response.read().decode("utf-8")) or {}).get("results") or []
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            print(f"  Fallback geocoder error for {query!r}: {exc}", file=sys.stderr, flush=True)
-            return None
+        results = (self._get_json({"name": parts[0], "count": "10", "language": "en", "format": "json"}, timeout=20)
+                   or {}).get("results") or []
         rest = {t for part in parts[1:] for t in normalize_match_text(part).split() if t not in {"the", "of", "and"}}
         best, best_score = None, -1
         for hit in results:
@@ -611,88 +796,124 @@ class NominatimClient:
                 best, best_score = hit, score
         if best is None or (rest and best_score == 0 and len(results) > 1):
             return None
-        try:
-            names = [str(best.get(k)) for k in ("name", "admin2", "admin1", "country") if best.get(k)]
-            return {
-                "lat": float(best["latitude"]),
-                "lon": float(best["longitude"]),
-                "display_name": ", ".join(dict.fromkeys(names)),
-                "resolved_query": query,
-                "source": "open-meteo",
-            }
-        except (KeyError, TypeError, ValueError):
-            return None
+        names = [str(best.get(k)) for k in ("name", "admin2", "admin1", "country") if best.get(k)]
+        return self._hit(best.get("latitude"), best.get("longitude"), ", ".join(dict.fromkeys(names)), query)
 
-    def _throttle(self) -> None:
-        elapsed = time.monotonic() - self._last_request
-        if elapsed < MIN_REQUEST_INTERVAL:
-            time.sleep(MIN_REQUEST_INTERVAL - elapsed)
-        # Machine-wide spacing across concurrent processes (hosted mode).
-        with _FileLock(THROTTLE_FILE):
-            stamp = THROTTLE_FILE.with_suffix(".stamp")
-            try:
-                last = float(stamp.read_text() or 0)
-            except (OSError, ValueError):
-                last = 0.0
-            wait = last + MIN_REQUEST_INTERVAL - time.time()
-            if wait > 0:
-                time.sleep(wait)
-            try:
-                stamp.write_text(str(time.time()))
-            except OSError:
-                pass
+
+PROVIDERS: dict[str, type[GeocodeProvider]] = {
+    "nominatim": NominatimProvider,
+    "open-meteo": OpenMeteoProvider,
+    "openmeteo": OpenMeteoProvider,
+    "locationiq": LocationIQProvider,
+    "mapbox": MapboxProvider,
+    "geoapify": GeoapifyProvider,
+}
+
+
+def create_provider(name: str | None, env: dict[str, str] | None = None, **kwargs: Any) -> GeocodeProvider | None:
+    """Build a provider by registry name. None/'' /'none'/'off' -> None. Unknown names raise ValueError."""
+    key = (name or "").strip().lower()
+    if key in {"", "none", "off", "disabled", "0"}:
+        return None
+    cls = PROVIDERS.get(key)
+    if cls is None:
+        raise ValueError(f"Unknown geocode provider {name!r}. Choose one of: {', '.join(sorted(set(PROVIDERS) - {'openmeteo'}))}.")
+    if env is not None and cls.key_env and "api_key" not in kwargs:
+        kwargs["api_key"] = env.get(cls.key_env) or ""
+    return cls(**kwargs)
+
+
+def providers_from_env(env: dict[str, str] | None = None) -> tuple[GeocodeProvider | None, GeocodeProvider | None]:
+    """(primary, fallback) from GEOCODE_PROVIDER / GEOCODE_FALLBACK_PROVIDER.
+
+    A misconfigured provider (unknown name, missing API key) is reported on stderr and skipped
+    so maps keep working with whatever else is configured.
+    """
+    env = os.environ if env is None else env
+    primary_name = env.get("GEOCODE_PROVIDER") or "nominatim"
+    fallback_name = env.get("GEOCODE_FALLBACK_PROVIDER")
+    if fallback_name is None:
+        fallback_name = "open-meteo"
+    if env.get("ANCESTRY_MAP_GEOCODE_FALLBACK", "1") == "0":
+        fallback_name = "none"
+    built: list[GeocodeProvider | None] = []
+    for role, name in (("GEOCODE_PROVIDER", primary_name), ("GEOCODE_FALLBACK_PROVIDER", fallback_name)):
+        try:
+            built.append(create_provider(name, env=env))
+        except ValueError as exc:
+            print(f"  Geocoder config error ({role}): {exc}", file=sys.stderr, flush=True)
+            built.append(None)
+    primary, fallback = built
+    if primary is None and fallback is not None:
+        primary, fallback = fallback, None
+    if primary is not None and fallback is not None and fallback.name == primary.name:
+        fallback = None
+    return primary, fallback
+
+
+class GeocoderClient:
+    """Primary provider with automatic fallback, a per-run query cap and error tracking."""
+
+    def __init__(self, enabled: bool, primary: GeocodeProvider | None = None,
+                 fallback: GeocodeProvider | None = None, use_env: bool = True) -> None:
+        self.enabled = enabled
+        if use_env and primary is None and fallback is None and enabled:
+            primary, fallback = providers_from_env()
+        self.primary = primary
+        self.fallback = fallback
+        self.queries = 0
+        self._errors = 0  # consecutive primary failures
+
+    @property
+    def primary_down(self) -> bool:
+        return self._errors >= 2
+
+    nominatim_down = primary_down  # backwards-compatible name
+
+    @property
+    def label(self) -> str:
+        if not self.enabled or not self.primary:
+            return "offline cache only"
+        return self.primary.label + (f" → {self.fallback.label} fallback" if self.fallback else "")
+
+    def _use(self, provider: GeocodeProvider | None, query: str) -> dict[str, Any] | None:
+        if provider is None:
+            return None
+        self.queries += 1
+        try:
+            return provider.search(query)
+        except ProviderError as exc:
+            print(f"  Geocoder error [{provider.name}] for {query!r}: {exc}", file=sys.stderr, flush=True)
+            raise
 
     def search(self, query: str) -> dict[str, Any] | None:
-        if not self.enabled:
+        if not self.enabled or self.primary is None:
             return None
         if MAX_QUERIES and self.queries >= MAX_QUERIES:
             if self.queries == MAX_QUERIES:
                 print(f"  Geocoding cap of {MAX_QUERIES} lookups reached for this map.", file=sys.stderr)
                 self.queries += 1
             return None
-        params = urllib.parse.urlencode(
-            {
-                "q": query,
-                "format": "jsonv2",
-                "limit": "1",
-                "addressdetails": "0",
-                "accept-language": "en",  # English names so "Copenhagen" matches the result for København
-            }
-        )
-        if self.nominatim_down:
-            return self._fallback(query)
-        url = f"{NOMINATIM_URL}?{params}"
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-        self._throttle()
-        self._last_request = time.monotonic()
-        self.queries += 1
+        if not self.primary_down:
+            try:
+                result = self._use(self.primary, query)
+                self._errors = 0
+                return result
+            except ProviderError:
+                self._errors += 1
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-            self._errors = 0
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            self._errors += 1
-            print(f"  Nominatim error for {query!r}: {exc}", file=sys.stderr, flush=True)
-            return self._fallback(query)
-        if not payload:
+            return self._use(self.fallback, query)
+        except ProviderError:
             return None
-        hit = payload[0]
-        try:
-            return {
-                "lat": float(hit["lat"]),
-                "lon": float(hit["lon"]),
-                "display_name": hit.get("display_name"),
-                "resolved_query": query,
-                "source": "nominatim",
-            }
-        except (KeyError, TypeError, ValueError):
-            return None
+
+
+NominatimClient = GeocoderClient  # backwards-compatible name
 
 
 def geocode_place(
     place: str,
     cache: dict[str, Any],
-    client: NominatimClient,
+    client: GeocoderClient,
 ) -> dict[str, Any] | None:
     direct = cache_hit(cache.get(place))
     if direct:
@@ -712,7 +933,7 @@ def geocode_place(
             return cache_hit(cache[place])
         if not client.enabled:
             continue
-        print(f"  Querying Nominatim: {candidate}")
+        print(f"  Querying geocoder: {candidate}")
         result = client.search(candidate)
         if result and not result_matches_query(candidate, result.get("display_name")):
             print(
@@ -785,7 +1006,10 @@ def build_map_data(
     person_index: dict[str, dict[str, Any]] = {}
     scheme = (tree.get("meta") or {}).get("generationScheme") or "starting_person"
 
+    living_ids = {p.get("id") for p in tree.get("people", []) if p.get("living")}
     for person in tree.get("people", []):
+        if person.get("id") in living_ids:
+            continue  # defense in depth: living people never become markers or lines
         enriched = dict(person)
         enriched["birth"] = attach_coords(person.get("birth"), lookup)
         enriched["death"] = attach_coords(person.get("death"), lookup)
@@ -824,6 +1048,8 @@ def build_map_data(
 
     edges: list[dict[str, Any]] = []
     for life in tree.get("life_edges", []):
+        if life.get("personId") in living_ids:
+            continue
         frm = attach_coords(life.get("from"), lookup)
         to = attach_coords(life.get("to"), lookup)
         if not has_coords(frm) or not has_coords(to):
@@ -842,6 +1068,8 @@ def build_map_data(
         )
 
     for lin in tree.get("lineage_edges", []):
+        if lin.get("childId") in living_ids or lin.get("parentId") in living_ids:
+            continue
         frm = attach_coords(lin.get("from"), lookup)
         to = attach_coords(lin.get("to"), lookup)
         if not has_coords(frm) or not has_coords(to):
@@ -876,6 +1104,9 @@ def build_map_data(
 
     generations = [p.get("generation") for p in people_out if p.get("generation") is not None]
     meta = dict(tree.get("meta") or {})
+    meta["livingExcludedCount"] = int(meta.get("livingExcludedCount") or 0) + len(living_ids)
+    mapped_ids = {m["personId"] for m in markers}
+    place_health = audit_place_health(people_out, lookup, normalize_place, mapped_ids)
     meta.update(
         {
             "geocodedPlaceCount": sum(1 for place in lookup.values() if place),
@@ -898,6 +1129,7 @@ def build_map_data(
         "people": people_out,
         "markers": markers,
         "edges": edges,
+        "placeHealth": place_health,
     }
 
 
@@ -975,12 +1207,12 @@ def main(argv: list[str] | None = None) -> int:
         if hit:
             cache[key] = value
 
-    client = NominatimClient(enabled=not args.no_network)
+    client = GeocoderClient(enabled=not args.no_network)
     lookup: dict[str, dict[str, Any] | None] = {}
     ungeocoded: list[str] = []
     cached_hits = 0
 
-    print(f"Geocoding {len(places)} unique places ({'offline cache only' if args.no_network else 'Nominatim enabled'})")
+    print(f"Geocoding {len(places)} unique places ({client.label})")
     total_places = len(places)
     for index, place in enumerate(places, start=1):
         print(f"PROGRESS: Mapping places ({index} / {total_places})…", flush=True)
@@ -1003,7 +1235,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Places: {len(places)} unique, "
         f"{sum(1 for v in lookup.values() if v)} geocoded, "
-        f"{client.queries} Nominatim queries, "
+        f"{client.queries} geocoder queries, "
         f"{len(ungeocoded)} failed"
     )
     print(f"Markers: {len(map_data['markers'])}  Edges: {len(map_data['edges'])}")

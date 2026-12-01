@@ -787,6 +787,25 @@
     panelEl("start-generations").addEventListener("change", function () {
       panel.genTouched = true;
     });
+    panelEl("clear-data").addEventListener("click", async function () {
+      if (panel.building) {
+        setPanelStatus("Hang on, a map is still being built.", "note");
+        return;
+      }
+      const result = await postJson("/api/session/clear", {});
+      if (!result.ok) {
+        setPanelStatus(result.data.error || "Could not clear your data.", "error");
+        return;
+      }
+      clearGedcom();
+      await refreshAuth();
+      try {
+        await reloadMapData();
+      } catch (err) {
+        /* keep the current view */
+      }
+      setPanelStatus("Done. Your uploaded file and map were deleted from this site.", "ok");
+    });
     panelEl("sample-btn").addEventListener("click", async function () {
       const result = await postJson("/api/sample", {});
       if (!result.ok) {
@@ -857,7 +876,7 @@
     shown.forEach(function (c) {
       const opt = document.createElement("option");
       opt.value = c.id;
-      opt.textContent = personLabel(c) + (c.hasParents ? "" : " · no parents in file");
+      opt.textContent = personLabel(c) + (c.living ? " · living, not plotted" : "") + (c.hasParents ? "" : " · no parents in file");
       select.appendChild(opt);
     });
     // Keep the current choice if it is still listed; otherwise pick the first match.
@@ -880,7 +899,9 @@
   function syncExtra() {
     const another = panelEl("gedcom-another");
     const dl = panelEl("download-map");
-    panelEl("start-extra").hidden = !panel.api || (another.hidden && dl.hidden);
+    const clear = panelEl("clear-data");
+    clear.hidden = !panel.api || !panel.hosted || (!gedcom.loaded && !!(state.data && state.data.isExampleData));
+    panelEl("start-extra").hidden = !panel.api || (another.hidden && dl.hidden && clear.hidden);
   }
 
   function showGedcomLoaded(info) {
@@ -1112,8 +1133,8 @@
         : "Or upload a family tree (.ged)";
     panelEl("gedcom").classList.toggle("is-hero", heroOnly);
     panelEl("gedcom-privacy-text").textContent = hosted
-      ? "Stays private to your session — deleted when you leave"
-      : "Stays on this computer; it replaces the map shown here";
+      ? "Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map."
+      : "Stays on this computer; it replaces the map shown here. Living people are left off the map.";
     panelEl("hosted-intro").textContent = !configured
       ? "See where your ancestors were born and buried, and how your family moved over time. Upload a family tree file to get started."
       : "See where your ancestors were born and buried, and how your family moved over time. Connect FamilySearch, or upload a family tree file.";
@@ -1256,6 +1277,178 @@
     window.history.replaceState(null, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
   }
 
+  /* ---------- Privacy note + Place Health (read-only audit) ---------- */
+
+  function renderLivingNote(data) {
+    const el = document.getElementById("living-note");
+    if (!el) return;
+    const meta = (data && data.meta) || {};
+    const n = Number(meta.livingExcludedCount) || 0;
+    el.hidden = !n;
+    el.textContent = n ? "\uD83D\uDD12 " + n + " living " + (n === 1 ? "person" : "people") + " excluded for privacy" : "";
+    el.title = n
+      ? "Living people are never plotted, listed or included in downloads." +
+        (meta.rootIsLiving ? " The starting person is living, so only their deceased ancestors are shown." : "")
+      : "";
+  }
+
+  const placeHealth = { filter: "all", open: false };
+  const PH_CATEGORY = {
+    missing: { label: "Missing place", short: "Missing" },
+    unstandardized: { label: "Unstandardized", short: "Unstandardized" },
+    ambiguous: { label: "Unlocated / approximate", short: "Unlocated" },
+  };
+  const PH_EVENT = { birth: "Birth", death: "Death", burial: "Burial" };
+
+  function phData() {
+    return (state.data && state.data.placeHealth) || null;
+  }
+
+  function renderPlaceHealth() {
+    const ph = phData();
+    const pill = document.getElementById("ph-pill");
+    if (!pill) return;
+    if (!ph) {
+      pill.hidden = true;
+      closePlaceHealth();
+      return;
+    }
+    const counts = ph.counts || {};
+    pill.hidden = false;
+    pill.classList.toggle("is-clean", !counts.total);
+    document.getElementById("ph-count").textContent = String(counts.total || 0);
+    pill.setAttribute("aria-label", "Place Health: " + (counts.total || 0) + " place issues");
+    Array.prototype.forEach.call(document.querySelectorAll("#ph-drawer [data-count]"), function (el) {
+      el.textContent = String(counts[el.getAttribute("data-count")] || 0);
+    });
+    const people = ph.peopleAudited || 0;
+    document.getElementById("ph-summary").textContent = counts.total
+      ? counts.total + " place issue" + (counts.total === 1 ? "" : "s") + " across " + (ph.peopleWithIssues || 0) +
+        " of " + people + " mapped ancestors."
+      : "All " + people + " mapped ancestors have complete, locatable places. Nice work!";
+    renderPlaceHealthList();
+  }
+
+  function renderPlaceHealthList() {
+    const ph = phData();
+    const list = document.getElementById("ph-list");
+    if (!ph || !list) return;
+    const issues = (ph.issues || []).filter(function (i) {
+      return placeHealth.filter === "all" || i.category === placeHealth.filter;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".ph-tab"), function (tab) {
+      const active = tab.getAttribute("data-filter") === placeHealth.filter;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    if (!issues.length) {
+      list.innerHTML = '<p class="ph-empty">' + (placeHealth.filter === "all" ? "No place issues found." : "Nothing in this group.") + "</p>";
+      return;
+    }
+    const groups = placeHealth.filter === "all" ? ["missing", "unstandardized", "ambiguous"] : [placeHealth.filter];
+    let html = "";
+    groups.forEach(function (cat) {
+      const rows = issues.filter(function (i) { return i.category === cat; });
+      if (!rows.length) return;
+      html += '<h3 class="ph-group ph-cat-' + cat + '">' + escapeHtml(PH_CATEGORY[cat].label) + " <span>" + rows.length + "</span></h3><ul>";
+      rows.forEach(function (i) {
+        const idx = (ph.issues || []).indexOf(i);
+        html +=
+          '<li class="ph-item ph-cat-' + cat + '">' +
+          '<button type="button" class="ph-person" data-idx="' + idx + '" title="' +
+          (i.mapped ? "Show on the map" : i.editUrl ? "Open on FamilySearch" : "Not on the map") + '">' +
+          '<span class="ph-name">' + escapeHtml(i.name || "Unknown") + "</span>" +
+          (i.lifespan ? ' <span class="ph-life">' + escapeHtml(i.lifespan) + "</span>" : "") +
+          "</button>" +
+          '<p class="ph-event"><span class="ph-chip">' + escapeHtml(PH_EVENT[i.eventType] || i.eventType) + "</span> " +
+          (i.rawPlace ? '<span class="ph-raw">“' + escapeHtml(i.rawPlace) + "”</span>" : '<span class="ph-raw is-empty">no place</span>') +
+          "</p>" +
+          '<p class="ph-hint">' + escapeHtml(i.hint || "") + "</p>" +
+          (i.editUrl
+            ? '<a class="ph-fix" href="' + escapeHtml(i.editUrl) + '" target="_blank" rel="noopener noreferrer" ' +
+              'title="Opens FamilySearch in a new tab. You make any change there; nothing is edited from here.">Fix on FamilySearch ↗</a>'
+            : '<p class="ph-fix-hint">' + escapeHtml(i.fixHint || "Update this place in your genealogy software or tree.") + "</p>") +
+          "</li>";
+      });
+      html += "</ul>";
+    });
+    list.innerHTML = html;
+  }
+
+  function openPlaceHealth() {
+    const drawer = document.getElementById("ph-drawer");
+    if (!drawer || !phData()) return;
+    placeHealth.open = true;
+    drawer.hidden = false;
+    document.getElementById("ph-pill").setAttribute("aria-expanded", "true");
+    document.getElementById("ph-close").focus();
+  }
+
+  function closePlaceHealth() {
+    const drawer = document.getElementById("ph-drawer");
+    if (!drawer) return;
+    const wasOpen = placeHealth.open;
+    placeHealth.open = false;
+    drawer.hidden = true;
+    const pill = document.getElementById("ph-pill");
+    if (pill) pill.setAttribute("aria-expanded", "false");
+    if (wasOpen && pill && !pill.hidden) pill.focus();
+  }
+
+  function focusPerson(personId) {
+    const items = state.items.burial.concat(state.items.birth).filter(function (item) {
+      return item.meta.personId === personId;
+    });
+    if (!items.length || !map) return false;
+    // Show everything (oldest end of the timeline) so the pin is on the map.
+    stopPlayback();
+    setSliderFromYear(yearBounds().min);
+    updateVisibility(sliderYear());
+    const target = items.find(function (item) { return map.hasLayer(item.layer); }) || items[0];
+    if (!map.hasLayer(target.layer)) target.layer.addTo(map);
+    map.flyTo(target.layer.getLatLng(), Math.max(map.getZoom(), 7), { duration: 0.8 });
+    window.setTimeout(function () { target.layer.openPopup(); }, 850);
+    return true;
+  }
+
+  function bindPlaceHealth() {
+    const pill = document.getElementById("ph-pill");
+    if (!pill) return;
+    pill.addEventListener("click", function () {
+      if (placeHealth.open) closePlaceHealth();
+      else openPlaceHealth();
+    });
+    document.getElementById("ph-close").addEventListener("click", closePlaceHealth);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && placeHealth.open) closePlaceHealth();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".ph-tab"), function (tab) {
+      tab.addEventListener("click", function () {
+        placeHealth.filter = tab.getAttribute("data-filter") || "all";
+        renderPlaceHealthList();
+      });
+    });
+    document.getElementById("ph-list").addEventListener("click", function (event) {
+      const btn = event.target.closest(".ph-person");
+      if (!btn) return;
+      const issue = ((phData() || {}).issues || [])[Number(btn.getAttribute("data-idx"))];
+      if (!issue) return;
+      if (issue.mapped && focusPerson(issue.personId)) {
+        if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) closePlaceHealth();
+        return;
+      }
+      if (issue.editUrl) window.open(issue.editUrl, "_blank", "noopener");
+    });
+  }
+
+  function bindLegalLinks() {
+    // A downloaded standalone map has no server: point the links at nothing rather than broken file:// paths.
+    if (window.location.protocol !== "file:") return;
+    Array.prototype.forEach.call(document.querySelectorAll(".legal-links, .inline-link"), function (el) {
+      el.hidden = true;
+    });
+  }
+
   /* ---------- Data loading / rendering ---------- */
 
   function applyData(data) {
@@ -1270,6 +1463,8 @@
     updateVisibility(sliderYear());
     startAtLatestEvent();
     syncPanelFromData(data);
+    renderLivingNote(data);
+    renderPlaceHealth();
     map.invalidateSize();
   }
 
@@ -1306,6 +1501,8 @@
     bindControls();
     bindStartPanel();
     bindAuth();
+    bindPlaceHealth();
+    bindLegalLinks();
     applyData(data);
 
     const status = await detectApi();

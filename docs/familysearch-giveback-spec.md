@@ -1,6 +1,6 @@
 # Spec: "Place Cleanup" — a FamilySearch give-back feature
 
-**Status:** draft for review · **Owner:** Preston · **Last updated:** 2026-12-01
+**Status:** Phase 1 (read-only Place Health audit + "Fix on FamilySearch" deep links) **implemented** in `scripts/place_health.py` + the map UI; Phase 2 (write-back) not started · **Owner:** Preston · **Last updated:** 2026-12-01
 **One line:** While Ancestry Map draws a signed-in user's tree, it also shows which ancestors' birth/death/burial places are missing or not standardized, suggests the exact FamilySearch Place Authority match for each, and — only when the user clicks **Save to FamilySearch** on that one item — writes the standardized place back to the Family Tree.
 
 Everything below about FamilySearch's API comes from developers.familysearch.org (links in [Sources](#sources)). Items I could not confirm from the docs are marked **(verify in Beta)**.

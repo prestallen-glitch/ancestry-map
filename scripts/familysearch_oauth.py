@@ -438,6 +438,14 @@ def _fact_place(fact: dict[str, Any]) -> str | None:
     return None
 
 
+def _place_standardized(fact: dict[str, Any]) -> bool:
+    """True when FamilySearch returned a normalized value or a place-description link."""
+    place = fact.get("place") or {}
+    normalized = place.get("normalized") or []
+    has_norm = any(isinstance(n, dict) and n.get("value") for n in normalized)
+    return bool(has_norm or place.get("description") or place.get("id"))
+
+
 def _person_name(person: dict[str, Any]) -> str:
     display = person.get("display") or {}
     if display.get("name"):
@@ -470,12 +478,19 @@ def gedcomx_person_record(person: dict[str, Any]) -> dict[str, Any]:
         "id": person.get("id"),
         "name": _person_name(person),
         "sex": _person_sex(person),
-        "living": bool(person.get("living")),
+        # FamilySearch's own flag. Kept as None when absent so the shared heuristic
+        # (parse_gedcom.annotate_living) decides instead of assuming "deceased".
+        "living": person["living"] if isinstance(person.get("living"), bool) else None,
+        "death_recorded": False,
     }
     for kind in ("birth", "christening", "death", "burial"):
         fact = chosen.get(kind)
         record[f"{kind}_date"] = _fact_date(fact) if fact else None
         record[f"{kind}_place"] = _fact_place(fact) if fact else None
+        # Place Health: was this place standardized against the FamilySearch place authority?
+        record[f"{kind}_place_standardized"] = _place_standardized(fact) if fact and _fact_place(fact) else None
+        if fact and kind in ("death", "burial"):
+            record["death_recorded"] = True
     # display properties as a fallback when personDetails facts are missing
     record["birth_date"] = record["birth_date"] or display.get("birthDate")
     record["birth_place"] = record["birth_place"] or display.get("birthPlace")
