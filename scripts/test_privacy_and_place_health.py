@@ -288,7 +288,8 @@ def test_geocoders() -> None:
         check("OpenStreetMap Nominatim" in client2.label and "Open-Meteo" in client2.label, f"client label: {client2.label}")
         check(gp.GeocoderClient(False).search("x") is None and gp.NominatimClient is gp.GeocoderClient, "offline mode + backwards-compatible name")
         ua = gp.default_user_agent()
-        check(ua.startswith("AncestryMap/1.0 (") and ("http" in ua or "@" in ua), f"default User-Agent identifies the app with a contact ({ua})")
+        check(ua == "LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)" or bool(os.environ.get("NOMINATIM_USER_AGENT")),
+              f"default User-Agent identifies Lineage Compass with a contact ({ua})")
     finally:
         srv.shutdown()
 

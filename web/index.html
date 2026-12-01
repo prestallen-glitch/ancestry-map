@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ancestry Map</title>
+  <title>Lineage Compass · Find out where you came from.</title>
+  <meta name="description" content="Lineage Compass maps where your ancestors were born and buried, and how your family moved over time. Find out where you came from.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22 width=%2264%22 height=%2264%22%3E%3Cg class=%22compass-rose%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2229.44%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%221.15%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2225.32%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%220.53%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2210.01%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%220.71%22/%3E%3Cpath d=%22M44.49 19.51L32 32L32 28.17Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 19.51L32 32L35.83 32Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 44.49L32 32L35.83 32Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 44.49L32 32L32 35.83Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 44.49L32 32L32 35.83Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 44.49L32 32L28.17 32Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 19.51L32 32L28.17 32Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 19.51L32 32L32 28.17Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 3.44L32 32L28.46 28.46Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 3.44L32 32L35.54 28.46Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M60.56 32L32 32L35.54 28.46Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M60.56 32L32 32L35.54 35.54Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 60.56L32 32L35.54 35.54Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 60.56L32 32L28.46 35.54Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M3.44 32L32 32L28.46 35.54Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M3.44 32L32 32L28.46 28.46Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%222.21%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
@@ -14,10 +16,13 @@
   <div id="app">
     <header class="top-bar">
       <div class="brand">
-        <p class="eyebrow">Family atlas</p>
-        <h1>Ancestry Map</h1>
+        <svg class="brand-mark" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44"><g class="compass-rose"><circle cx="22" cy="22" r="20.24" fill="none" stroke="#d4b26a" stroke-width="0.79"/><circle cx="22" cy="22" r="17.41" fill="none" stroke="#d4b26a" stroke-width="0.36"/><path d="M22 4.59L22 1.76M23.87 2.97L23.98 1.86M25.59 3.94L25.95 2.15M27.55 3.7L27.88 2.63M29.05 4.98L29.75 3.3M31.02 5.13L31.54 4.15M32.23 6.69L33.24 5.17M34.13 7.21L34.84 6.35M34.31 9.69L36.31 7.69M36.79 9.87L37.65 9.16M37.31 11.77L38.83 10.76M38.87 12.98L39.85 12.46M39.02 14.95L40.7 14.25M40.3 16.45L41.37 16.12M40.06 18.41L41.85 18.05M41.03 20.13L42.14 20.02M39.41 22L42.24 22M41.03 23.87L42.14 23.98M40.06 25.59L41.85 25.95M40.3 27.55L41.37 27.88M39.02 29.05L40.7 29.75M38.87 31.02L39.85 31.54M37.31 32.23L38.83 33.24M36.79 34.13L37.65 34.84M34.31 34.31L36.31 36.31M34.13 36.79L34.84 37.65M32.23 37.31L33.24 38.83M31.02 38.87L31.54 39.85M29.05 39.02L29.75 40.7M27.55 40.3L27.88 41.37M25.59 40.06L25.95 41.85M23.87 41.03L23.98 42.14M22 39.41L22 42.24M20.13 41.03L20.02 42.14M18.41 40.06L18.05 41.85M16.45 40.3L16.12 41.37M14.95 39.02L14.25 40.7M12.98 38.87L12.46 39.85M11.77 37.31L10.76 38.83M9.87 36.79L9.16 37.65M9.69 34.31L7.69 36.31M7.21 34.13L6.35 34.84M6.69 32.23L5.17 33.24M5.13 31.02L4.15 31.54M4.98 29.05L3.3 29.75M3.7 27.55L2.63 27.88M3.94 25.59L2.15 25.95M2.97 23.87L1.86 23.98M4.59 22L1.76 22M2.97 20.13L1.86 20.02M3.94 18.41L2.15 18.05M3.7 16.45L2.63 16.12M4.98 14.95L3.3 14.25M5.13 12.98L4.15 12.46M6.69 11.77L5.17 10.76M7.21 9.87L6.35 9.16M9.69 9.69L7.69 7.69M9.87 7.21L9.16 6.35M11.77 6.69L10.76 5.17M12.98 5.13L12.46 4.15M14.95 4.98L14.25 3.3M16.45 3.7L16.12 2.63M18.41 3.94L18.05 2.15M20.13 2.97L20.02 1.86" stroke="#d4b26a" stroke-width="0.33" fill="none"/><circle cx="22" cy="22" r="6.88" fill="none" stroke="#d4b26a" stroke-width="0.49"/><path d="M30.59 13.41L22 22L22 19.37Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M30.59 13.41L22 22L24.63 22Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M30.59 30.59L22 22L24.63 22Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M30.59 30.59L22 22L22 24.63Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 30.59L22 22L22 24.63Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 30.59L22 22L19.37 22Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 13.41L22 22L19.37 22Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 13.41L22 22L22 19.37Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 2.37L22 22L19.57 19.57Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 2.37L22 22L24.43 19.57Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M41.63 22L22 22L24.43 19.57Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M41.63 22L22 22L24.43 24.43Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 41.63L22 22L24.43 24.43Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 41.63L22 22L19.57 24.43Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M2.37 22L22 22L19.57 24.43Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M2.37 22L22 22L19.57 19.57Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><circle cx="22" cy="22" r="1.52" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3"/></g></svg>
+        <div class="brand-text">
+          <p class="eyebrow">Family atlas</p>
+          <h1>Lineage Compass</h1>
+        </div>
       </div>
-      <p class="tagline">Burial places, birthplaces, and the paths that connect them — traveling backward through time.</p>
+      <p class="tagline"><em class="tagline-lead">Find out where you came from.</em> <span class="tagline-rest">Birthplaces, burial places and the paths between them.</span></p>
     </header>
 
     <div id="example-banner" class="example-banner" hidden>
@@ -165,6 +170,7 @@
           <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
           <span aria-hidden="true">·</span>
           <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+          <span class="legal-copy">© 2026 Lineage Compass · <a href="mailto:support@lineagecompass.com">support@lineagecompass.com</a></span>
         </nav>
       </div>
     </aside>
@@ -173,6 +179,81 @@
       <span class="ph-dot" aria-hidden="true"></span>
       <span>Place Health</span> <span class="ph-sep" aria-hidden="true">·</span> <strong id="ph-count">0</strong>
     </button>
+
+    <button type="button" id="poster-btn" class="poster-btn" aria-haspopup="dialog" aria-controls="poster-studio" hidden>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="18" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 15l3-3 2 2 3-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Create Printable Poster</span> <span class="poster-btn-price">$19</span>
+    </button>
+
+    <div id="poster-studio" class="poster-studio" role="dialog" aria-modal="true" aria-labelledby="poster-title" hidden>
+      <div class="poster-backdrop" data-close="1"></div>
+      <div class="poster-panel">
+        <div class="poster-preview-wrap">
+          <div id="poster-preview" class="poster-preview" aria-live="polite" aria-busy="false">
+            <p class="poster-loading">Preparing your preview…</p>
+          </div>
+          <p class="poster-preview-note">Free preview with watermark · exact layout of your printable poster</p>
+        </div>
+        <div class="poster-controls">
+          <header class="poster-head">
+            <div>
+              <p class="eyebrow">Poster Studio</p>
+              <h2 id="poster-title">Your family map, ready to frame</h2>
+            </div>
+            <button type="button" id="poster-close" class="ph-close" aria-label="Close Poster Studio">×</button>
+          </header>
+          <form id="poster-form" class="poster-form" autocomplete="off">
+            <label class="start-label" for="poster-title-input">Family title</label>
+            <input id="poster-title-input" class="start-input" type="text" maxlength="70" spellcheck="true">
+            <label class="start-label" for="poster-subtitle-input">Subtitle</label>
+            <input id="poster-subtitle-input" class="start-input" type="text" maxlength="110" value="Find out where you came from.">
+            <fieldset class="poster-field">
+              <legend class="start-label">Size (portrait)</legend>
+              <div class="poster-seg" id="poster-sizes">
+                <label><input type="radio" name="poster-size" value="18x24" checked><span>18 × 24 in</span></label>
+                <label><input type="radio" name="poster-size" value="24x36"><span>24 × 36 in</span></label>
+              </div>
+            </fieldset>
+            <fieldset class="poster-field">
+              <legend class="start-label">Theme</legend>
+              <div class="poster-themes" id="poster-themes">
+                <label class="poster-theme"><input type="radio" name="poster-theme" value="heirloom" checked><span class="poster-swatch" style="--sw-paper:#f2e8d3;--sw-ink:#3a2a1b;--sw-accent:#a67c3d"></span><span>Heirloom Parchment</span></label>
+                <label class="poster-theme"><input type="radio" name="poster-theme" value="midnight"><span class="poster-swatch" style="--sw-paper:#101b2d;--sw-ink:#efe4cb;--sw-accent:#d2ac62"></span><span>Midnight Navy</span></label>
+                <label class="poster-theme"><input type="radio" name="poster-theme" value="ivory"><span class="poster-swatch" style="--sw-paper:#fbf8f1;--sw-ink:#1f1f1f;--sw-accent:#9a7b4f"></span><span>Gallery Ivory</span></label>
+              </div>
+            </fieldset>
+          </form>
+          <div class="poster-buy">
+            <p class="poster-price"><strong>$19</strong> one-time · Instant high-res SVG, PNG &amp; print-ready PDF · No subscription</p>
+            <ul class="poster-value">
+              <li>Vector PDF and SVG print sharp at any size; PNG at up to 300 DPI</li>
+              <li>Public-domain Natural Earth basemap, so you can print it anywhere</li>
+              <li>Living people are never shown</li>
+            </ul>
+            <div id="poster-locked" class="poster-locked">
+              <button type="button" id="poster-unlock" class="ctrl-btn poster-unlock">Unlock Full-Res Poster ($19)</button>
+              <p id="poster-checkout-note" class="poster-note" hidden></p>
+              <details id="poster-code" class="poster-code" hidden>
+                <summary>Have a preview code?</summary>
+                <form id="poster-code-form" class="poster-code-form" autocomplete="off">
+                  <input id="poster-code-input" class="start-input" type="text" placeholder="Preview code" spellcheck="false" aria-label="Preview code">
+                  <button type="submit" class="acct-btn">Apply</button>
+                </form>
+              </details>
+            </div>
+            <div id="poster-unlocked" class="poster-unlocked" hidden>
+              <p class="poster-ready">✓ Unlocked for this map. Downloads use your current title, size and theme.</p>
+              <div class="poster-downloads">
+                <button type="button" class="ctrl-btn poster-dl" data-format="pdf">Download Print PDF</button>
+                <button type="button" class="acct-btn poster-dl" data-format="png">Download High-Res PNG</button>
+                <button type="button" class="acct-btn poster-dl" data-format="svg">Download SVG</button>
+              </div>
+            </div>
+            <p id="poster-status" class="poster-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <section id="ph-drawer" class="ph-drawer" role="dialog" aria-modal="false" aria-labelledby="ph-title" hidden>
       <header class="ph-head">
@@ -258,12 +339,13 @@
           <span id="label-past" class="slider-end">Past</span>
         </div>
         <p class="slider-caption">Slide right or press Play to move backward in time.
-          <span class="legal-links footer-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></span></p>
+          <span class="legal-links footer-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a> · <span class="footer-copy">© 2026 Lineage Compass</span></span></p>
       </div>
     </footer>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="tiles.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

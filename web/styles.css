@@ -1488,3 +1488,380 @@ body {
     font-size: 0.7rem;
   }
 }
+
+/* ---------- Lineage Compass brand ---------- */
+.top-bar .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand-mark {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+}
+.brand-text h1 {
+  margin-bottom: 4px;
+}
+.top-bar .brand {
+  margin-bottom: 8px;
+}
+.tagline-lead {
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  font-style: italic;
+  font-weight: 500;
+  color: var(--gold);
+}
+.panel-legal {
+  flex-wrap: wrap;
+}
+.legal-copy {
+  flex-basis: 100%;
+  text-align: center;
+  opacity: 0.8;
+}
+.footer-copy {
+  color: var(--stone);
+}
+
+/* ---------- Poster button + studio ---------- */
+.poster-btn {
+  position: absolute;
+  right: 16px;
+  bottom: 196px;
+  z-index: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  background: linear-gradient(180deg, #e2c27c, #c9a04f);
+  color: #1b1408;
+  border: 1px solid #f0d89c;
+  border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  font: 600 0.84rem var(--sans);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.poster-btn:hover,
+.poster-btn:focus-visible {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+  outline: none;
+}
+.poster-btn[hidden] {
+  display: none;
+}
+.poster-btn-price {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(27, 20, 8, 0.14);
+  font-weight: 700;
+}
+.poster-studio {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.poster-studio[hidden] {
+  display: none;
+}
+.poster-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 7, 6, 0.72);
+  backdrop-filter: blur(4px);
+}
+.poster-panel {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 22px;
+  width: min(1180px, 100%);
+  max-height: calc(100vh - 48px);
+  padding: 22px;
+  background: #16130f;
+  color: var(--cream);
+  border: 1px solid rgba(212, 178, 106, 0.35);
+  border-radius: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+.poster-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.poster-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  background: radial-gradient(circle at 50% 40%, #2a241d, #110f0c);
+  border-radius: 12px;
+}
+.poster-preview svg {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 140px);
+  aspect-ratio: 3 / 4;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  transition: opacity 0.2s;
+}
+.poster-preview[data-size="24x36"] svg {
+  aspect-ratio: 2 / 3;
+}
+.poster-preview.is-loading svg {
+  opacity: 0.55;
+}
+.poster-loading {
+  margin: 0;
+  padding: 40px 20px;
+  color: var(--cream-dim);
+  font-style: italic;
+  text-align: center;
+}
+.poster-preview-note {
+  margin: 8px 0 0;
+  font-size: 0.74rem;
+  color: var(--stone);
+  text-align: center;
+}
+.poster-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.poster-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.poster-head h2 {
+  margin: 2px 0 0;
+  font: 600 1.7rem/1.1 var(--serif);
+}
+.poster-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.poster-form .start-input {
+  flex: none;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.92rem;
+}
+.poster-field {
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+}
+.poster-seg {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid rgba(243, 234, 216, 0.18);
+  border-radius: 999px;
+}
+.poster-seg label {
+  position: relative;
+}
+.poster-seg input,
+.poster-theme input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.poster-seg span {
+  display: block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.poster-seg input:checked + span {
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+.poster-seg input:focus-visible + span,
+.poster-theme input:focus-visible ~ span {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.poster-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.poster-theme {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border: 1px solid rgba(243, 234, 216, 0.14);
+  border-radius: 10px;
+  font-size: 0.76rem;
+  text-align: center;
+  cursor: pointer;
+}
+.poster-theme:has(input:checked) {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+}
+.poster-swatch {
+  width: 46px;
+  height: 58px;
+  border-radius: 3px;
+  background:
+    linear-gradient(var(--sw-accent), var(--sw-accent)) 50% 22% / 60% 2px no-repeat,
+    linear-gradient(var(--sw-ink), var(--sw-ink)) 50% 14% / 70% 4px no-repeat,
+    var(--sw-paper);
+  box-shadow: inset 0 0 0 3px var(--sw-paper), inset 0 0 0 4px var(--sw-ink), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.poster-buy {
+  padding: 14px;
+  border: 1px solid rgba(212, 178, 106, 0.3);
+  border-radius: 12px;
+  background: rgba(212, 178, 106, 0.06);
+}
+.poster-price {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+}
+.poster-price strong {
+  font: 700 1.5rem var(--serif);
+  color: var(--gold);
+  margin-right: 4px;
+}
+.poster-value {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.78rem;
+  color: var(--cream-dim);
+}
+.poster-unlock {
+  width: 100%;
+  padding: 10px 14px;
+}
+.poster-note {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  color: var(--cream-dim);
+}
+.poster-code {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: var(--stone);
+}
+.poster-code summary {
+  cursor: pointer;
+}
+.poster-code-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.poster-code-form .start-input {
+  flex: 1;
+}
+.poster-ready {
+  margin: 0 0 10px;
+  font-size: 0.84rem;
+  color: #b9d6a4;
+}
+.poster-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.poster-status {
+  min-height: 1.2em;
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  color: var(--cream-dim);
+}
+.poster-status[data-tone="error"] {
+  color: var(--danger);
+}
+.poster-status[data-tone="ok"] {
+  color: #b9d6a4;
+}
+body.poster-open {
+  overflow: hidden;
+}
+
+@media (max-width: 860px) {
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+  .tagline-lead {
+    font-size: 1rem;
+  }
+  .poster-btn {
+    right: auto;
+    left: 10px;
+    bottom: 288px;
+    padding: 8px 12px;
+    font-size: 0.78rem;
+  }
+  .poster-studio {
+    padding: 0;
+  }
+  .poster-panel {
+    grid-template-columns: 1fr;
+    max-height: 100vh;
+    height: 100%;
+    border-radius: 0;
+    overflow-y: auto;
+    padding: 14px;
+  }
+  .poster-preview-wrap {
+    min-height: auto;
+  }
+  .poster-preview {
+    flex: none;
+  }
+  .poster-preview svg {
+    max-height: 62vh;
+  }
+  .tagline-rest {
+    display: none;
+  }
+  .tagline-lead {
+    margin-bottom: 0;
+  }
+  .poster-controls {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 860px) {
+  /* Phones: the floating pills would cover the open panel, so show them when it's collapsed. */
+  #app:has(#start-toggle[aria-expanded="true"]) .poster-btn,
+  #app:has(#start-toggle[aria-expanded="true"]) .ph-pill {
+    display: none;
+  }
+}

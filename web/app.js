@@ -1,4 +1,4 @@
-/* Ancestry Map — reverse-chronological Leaflet visualization. */
+/* Lineage Compass: reverse-chronological Leaflet map of where your ancestors were born and buried. */
 (function () {
   "use strict";
 
@@ -41,6 +41,8 @@
   };
 
   let map;
+  let baseLayer = null;
+  let tileConfig = null;
 
   function generationColor(generation) {
     const idx = Number.isFinite(generation) ? generation : 0;
@@ -289,20 +291,37 @@
       zoomControl: true,
       attributionControl: true,
     });
+    applyTileConfig(tileConfig);
+  }
 
-    // OpenStreetMap's tile servers reject requests with no Referer, which is what a
-    // file:// page sends - use Esri's keyless street basemap when opened as a local file.
-    if (window.location.protocol === "file:") {
-      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
-        attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, OpenStreetMap contributors",
-        maxZoom: 18,
-      }).addTo(map);
-    } else {
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19,
-      }).addTo(map);
+  // Basemap tiles: Geoapify when the server publishes a tileConfig for it, otherwise the
+  // default OpenStreetMap tiles (Esri from file://). See web/tiles.js.
+  function applyTileConfig(cfg) {
+    tileConfig = cfg || null;
+    if (!map) return;
+    const tiles = window.LineageCompassTiles;
+    const spec = tiles
+      ? tiles.tileLayerSpec(tileConfig, window.location.protocol, window.devicePixelRatio)
+      : { provider: "default", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          options: { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19 } };
+    if (baseLayer && baseLayer._lcUrl === spec.url) return;
+    if (baseLayer) map.removeLayer(baseLayer);
+    baseLayer = L.tileLayer(spec.url, spec.options);
+    baseLayer._lcUrl = spec.url;
+    baseLayer.addTo(map);
+    document.body.dataset.tiles = spec.provider;
+  }
+
+  async function loadClientConfig() {
+    if (!/^https?:$/.test(window.location.protocol)) return null;
+    try {
+      const response = await fetch("/api/config", { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok) return null;
+      const cfg = await response.json();
+      tileConfig = cfg.tileConfig || null;
+      return cfg;
+    } catch (err) {
+      return null;
     }
   }
 
@@ -1201,6 +1220,7 @@
       if (!response.ok) throw new Error("HTTP " + response.status);
       const status = await response.json();
       renderAuth(status);
+      if (status && status.tileConfig) applyTileConfig(status.tileConfig);
       return status;
     } catch (err) {
       renderAuth(null);
@@ -1449,6 +1469,283 @@
     });
   }
 
+  /* ---------- Poster Studio ($19 printable poster) ---------- */
+
+  const poster = { status: null, open: false, timer: null, seq: 0, titleEdited: false, token: null, lastFocus: null };
+
+  function posterEl(id) {
+    return document.getElementById(id);
+  }
+
+  function posterAvailable() {
+    return panel.api && /^https?:$/.test(window.location.protocol) && !window.__ANCESTRY_MAP_DATA__ && !!state.data;
+  }
+
+  function syncPosterButton() {
+    const btn = posterEl("poster-btn");
+    if (btn) btn.hidden = !posterAvailable();
+  }
+
+  function posterOptions() {
+    const form = posterEl("poster-form");
+    const size = form.querySelector('input[name="poster-size"]:checked');
+    const theme = form.querySelector('input[name="poster-theme"]:checked');
+    return {
+      title: posterEl("poster-title-input").value.trim(),
+      subtitle: posterEl("poster-subtitle-input").value,
+      size: size ? size.value : "18x24",
+      theme: theme ? theme.value : "heirloom",
+    };
+  }
+
+  function setPosterStatus(text, tone) {
+    const el = posterEl("poster-status");
+    el.textContent = text || "";
+    el.dataset.tone = tone || "";
+  }
+
+  async function refreshPosterStatus() {
+    try {
+      const response = await fetch("/api/poster/status", { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      poster.status = await response.json();
+    } catch (err) {
+      poster.status = null;
+    }
+    renderPosterLock();
+    return poster.status;
+  }
+
+  function renderPosterLock() {
+    const st = poster.status || {};
+    const entitled = !!st.entitled;
+    posterEl("poster-locked").hidden = entitled;
+    posterEl("poster-unlocked").hidden = !entitled;
+    const unlock = st.unlock || {};
+    const code = posterEl("poster-code");
+    code.hidden = !unlock.available;
+    posterEl("poster-code-input").placeholder = unlock.local && !unlock.code ? "Any code works in local mode" : "Preview code";
+    const titleInput = posterEl("poster-title-input");
+    if (!poster.titleEdited && st.defaultTitle) titleInput.value = st.defaultTitle;
+    const checkout = st.checkout || {};
+    const note = posterEl("poster-checkout-note");
+    if (!entitled && !checkout.live) {
+      note.hidden = false;
+      note.textContent = "Secure checkout is opening soon. Your free watermarked preview works now, and nothing will be charged until checkout is live.";
+    } else {
+      note.hidden = true;
+    }
+    const sizes = (st.sizes || []).reduce(function (acc, s) { acc[s.id] = s; return acc; }, {});
+    const pngBtn = document.querySelector('.poster-dl[data-format="png"]');
+    const chosen = sizes[posterOptions().size];
+    if (pngBtn && chosen && chosen.pngPixels) {
+      pngBtn.title = chosen.pngPixels[0] + " × " + chosen.pngPixels[1] + " px (" + chosen.pngDpi + " DPI)";
+    }
+  }
+
+  function schedulePosterPreview(delay) {
+    if (!poster.open) return;
+    clearTimeout(poster.timer);
+    poster.timer = setTimeout(renderPosterPreview, delay == null ? 350 : delay);
+  }
+
+  async function renderPosterPreview() {
+    const box = posterEl("poster-preview");
+    const seq = ++poster.seq;
+    box.setAttribute("aria-busy", "true");
+    box.classList.add("is-loading");
+    try {
+      const response = await fetch("/api/poster/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(posterOptions()),
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(function () { return {}; });
+        throw new Error(err.error || "Preview failed (HTTP " + response.status + ").");
+      }
+      const text = await response.text();
+      if (seq !== poster.seq) return;
+      const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+      const svg = doc.documentElement;
+      if (!svg || svg.nodeName.toLowerCase() !== "svg" || doc.getElementsByTagName("parsererror").length) {
+        throw new Error("The preview couldn't be displayed.");
+      }
+      Array.prototype.forEach.call(svg.querySelectorAll("script, foreignObject"), function (n) { n.remove(); });
+      svg.removeAttribute("width");
+      svg.removeAttribute("height");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "Poster preview with watermark");
+      box.replaceChildren(document.importNode(svg, true));
+      box.dataset.size = posterOptions().size;
+      setPosterStatus("", "");
+    } catch (err) {
+      if (seq !== poster.seq) return;
+      box.replaceChildren();
+      const p = document.createElement("p");
+      p.className = "poster-loading";
+      p.textContent = err.message || "Preview failed.";
+      box.appendChild(p);
+    } finally {
+      if (seq === poster.seq) {
+        box.setAttribute("aria-busy", "false");
+        box.classList.remove("is-loading");
+      }
+    }
+  }
+
+  async function openPosterStudio() {
+    const studio = posterEl("poster-studio");
+    poster.lastFocus = document.activeElement;
+    studio.hidden = false;
+    poster.open = true;
+    document.body.classList.add("poster-open");
+    posterEl("poster-btn").setAttribute("aria-expanded", "true");
+    await refreshPosterStatus();
+    renderPosterPreview();
+    posterEl("poster-title-input").focus();
+  }
+
+  function closePosterStudio() {
+    posterEl("poster-studio").hidden = true;
+    poster.open = false;
+    document.body.classList.remove("poster-open");
+    posterEl("poster-btn").setAttribute("aria-expanded", "false");
+    if (poster.lastFocus && poster.lastFocus.focus) poster.lastFocus.focus();
+  }
+
+  function posterDataChanged() {
+    syncPosterButton();
+    poster.titleEdited = false;
+    poster.token = null;
+    if (poster.open) refreshPosterStatus().then(function () { schedulePosterPreview(0); });
+  }
+
+  async function startPosterCheckout() {
+    const btn = posterEl("poster-unlock");
+    btn.disabled = true;
+    setPosterStatus("Opening checkout…", "running");
+    try {
+      const result = await postJson("/api/poster/checkout", posterOptions());
+      const data = result.data || {};
+      if (data.url && /^https:\/\//.test(data.url)) {
+        window.location.href = data.url;
+        return;
+      }
+      if (data.status === "already_unlocked") {
+        await refreshPosterStatus();
+        setPosterStatus("This map is already unlocked.", "ok");
+        return;
+      }
+      setPosterStatus(data.message || data.error || "Checkout is opening soon.", data.ok === false && data.status !== "coming_soon" ? "error" : "note");
+    } catch (err) {
+      setPosterStatus("Couldn't start checkout. Please try again.", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function applyPosterCode(event) {
+    event.preventDefault();
+    const input = posterEl("poster-code-input");
+    const result = await postJson("/api/poster/unlock", { code: input.value.trim() });
+    if (result.ok && result.data.entitled) {
+      poster.token = result.data.token || null;
+      input.value = "";
+      await refreshPosterStatus();
+      setPosterStatus("Unlocked. Choose a format to download your full-resolution poster.", "ok");
+    } else {
+      setPosterStatus((result.data && result.data.error) || "That code didn't work.", "error");
+    }
+  }
+
+  function filenameFrom(disposition, fallback) {
+    const m = /filename="([^"]+)"/.exec(disposition || "");
+    return m ? m[1] : fallback;
+  }
+
+  async function downloadPoster(format, button) {
+    const labels = { pdf: "print PDF", png: "high-res PNG", svg: "SVG" };
+    button.disabled = true;
+    setPosterStatus("Rendering your " + labels[format] + "… this can take a few seconds.", "running");
+    try {
+      const body = Object.assign(posterOptions(), { format: format });
+      if (poster.token) body.token = poster.token;
+      const response = await fetch("/api/poster/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(body),
+      });
+      if (response.status === 402) {
+        poster.token = null;
+        await refreshPosterStatus();
+        setPosterStatus("Unlock the full-resolution poster to download it.", "error");
+        return;
+      }
+      if (!response.ok) {
+        const err = await response.json().catch(function () { return {}; });
+        throw new Error(err.error || "Download failed (HTTP " + response.status + ").");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filenameFrom(response.headers.get("Content-Disposition"), "lineage-compass-poster." + format);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      setPosterStatus("Downloaded " + a.download + ".", "ok");
+    } catch (err) {
+      setPosterStatus(err.message || "Download failed.", "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function handlePosterRedirect() {
+    const params = new URLSearchParams(window.location.search);
+    const flag = params.get("poster");
+    if (!flag) return;
+    params.delete("poster");
+    const qs = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+    if (!posterAvailable()) return;
+    openPosterStudio().then(function () {
+      if (flag === "unlocked") setPosterStatus("Payment confirmed. Your full-resolution poster is unlocked.", "ok");
+      else if (flag === "cancelled") setPosterStatus("Checkout was cancelled. Nothing was charged.", "note");
+      else setPosterStatus("We couldn't confirm that payment yet. If you were charged, contact support@lineagecompass.com.", "error");
+    });
+  }
+
+  function bindPoster() {
+    const btn = posterEl("poster-btn");
+    if (!btn) return;
+    btn.addEventListener("click", openPosterStudio);
+    posterEl("poster-close").addEventListener("click", closePosterStudio);
+    posterEl("poster-studio").addEventListener("click", function (event) {
+      if (event.target && event.target.dataset && event.target.dataset.close) closePosterStudio();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && poster.open) closePosterStudio();
+    });
+    const form = posterEl("poster-form");
+    form.addEventListener("submit", function (event) { event.preventDefault(); schedulePosterPreview(0); });
+    form.addEventListener("input", function (event) {
+      if (event.target && event.target.id === "poster-title-input") poster.titleEdited = true;
+      const isText = event.target && event.target.type === "text";
+      schedulePosterPreview(isText ? 450 : 0);
+      renderPosterLock();
+    });
+    posterEl("poster-unlock").addEventListener("click", startPosterCheckout);
+    posterEl("poster-code-form").addEventListener("submit", applyPosterCode);
+    Array.prototype.forEach.call(document.querySelectorAll(".poster-dl"), function (b) {
+      b.addEventListener("click", function () { downloadPoster(b.dataset.format, b); });
+    });
+  }
+
   /* ---------- Data loading / rendering ---------- */
 
   function applyData(data) {
@@ -1465,6 +1762,7 @@
     syncPanelFromData(data);
     renderLivingNote(data);
     renderPlaceHealth();
+    posterDataChanged();
     map.invalidateSize();
   }
 
@@ -1489,7 +1787,8 @@
   async function init() {
     let data;
     try {
-      data = await loadInitialData();
+      const results = await Promise.all([loadInitialData(), loadClientConfig()]);
+      data = results[0];
     } catch (err) {
       showFatal(
         "Could not load ancestry map data. Run python3 scripts/serve_map.py (or serve the web/ folder) and build a map first, or open ancestry_map_standalone.html."
@@ -1502,12 +1801,15 @@
     bindStartPanel();
     bindAuth();
     bindPlaceHealth();
+    bindPoster();
     bindLegalLinks();
     applyData(data);
 
     const status = await detectApi();
     await refreshAuth();
     handleAuthRedirect();
+    syncPosterButton();
+    handlePosterRedirect();
     if (status && status.gedcom) restoreGedcom();
     if (status && status.state === "running") {
       setBuilding(true);

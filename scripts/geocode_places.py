@@ -28,21 +28,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from place_health import audit as audit_place_health  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from brand import DEFAULT_USER_AGENT, SITE_URL  # noqa: E402
 # Hosted deployments should point NOMINATIM_URL at their own / a commercial
 # Nominatim-compatible endpoint, and set NOMINATIM_USER_AGENT with a contact.
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL") or "https://nominatim.openstreetmap.org/search"
 FALLBACK_URL = os.environ.get("GEOCODE_FALLBACK_URL") or "https://geocoding-api.open-meteo.com/v1/search"
 # Nominatim's usage policy requires a User-Agent that identifies the application (stock
 # library agents are refused); a contact URL/email is strongly recommended. Hosted sites set
-# NOMINATIM_USER_AGENT, e.g. "AncestryMap/1.0 (+https://your-domain; support@your-domain)",
-# or just GEOCODE_CONTACT_EMAIL (+ PUBLIC_BASE_URL) and let this build one.
+# NOMINATIM_USER_AGENT to override the default
+# "LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)";
+# GEOCODE_CONTACT_EMAIL swaps just the contact address.
 def default_user_agent() -> str:
     explicit = (os.environ.get("NOMINATIM_USER_AGENT") or "").strip()
     if explicit:
         return explicit
-    site = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/") or "https://github.com/prestallen-glitch/ancestry-map"
     contact = (os.environ.get("GEOCODE_CONTACT_EMAIL") or "").strip()
-    return f"AncestryMap/1.0 (+{site}" + (f"; {contact}" if contact else "") + ")"
+    if contact:
+        return f"LineageCompass/1.0 (+{SITE_URL}; {contact})"
+    return DEFAULT_USER_AGENT
 
 
 USER_AGENT = default_user_agent()

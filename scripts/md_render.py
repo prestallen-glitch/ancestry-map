@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import html
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brand  # noqa: E402
 
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(((?:https?://|mailto:|/)[^)\s]+)\)")
 _BARE_URL_RE = re.compile(r"(?<![\"'=>])\b(https?://[^\s<>()\"'*]+[^\s<>()\"'.,;:*])")
@@ -175,6 +180,9 @@ body{margin:0;background:#12100e;color:#efe6d4;font:16px/1.65 Outfit,system-ui,-
 .legal-top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;font-size:14px}
 .legal-top a{color:#d4b26a;text-decoration:none}
 .legal-top a:hover{text-decoration:underline}
+.legal-brand{display:inline-flex;align-items:center;gap:8px}
+.legal-brand svg{flex:none}
+.legal-foot span{margin-left:auto;opacity:.75}
 .legal-badge{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#12100e;background:#d4b26a;border-radius:999px;padding:3px 10px}
 h1,h2,h3{font-family:"Cormorant Garamond",Georgia,serif;color:#f6eedd;line-height:1.2}
 h1{font-size:2.2rem;margin:.2em 0 .5em}
@@ -202,11 +210,15 @@ def legal_page(title: str, markdown_text: str) -> str:
     return (
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>{t} · Ancestry Map</title><meta name=\"robots\" content=\"noindex\">"
+        f"<title>{t} · {brand.BRAND_NAME}</title><meta name=\"robots\" content=\"noindex\">"
+        f"<link rel=\"icon\" href=\"{html.escape(brand.favicon_data_uri(), quote=True)}\">"
         f"<style>{LEGAL_PAGE_CSS}</style></head><body><main class=\"legal\">"
-        "<nav class=\"legal-top\"><a href=\"/\">← Back to Ancestry Map</a>"
+        "<nav class=\"legal-top\"><a href=\"/\" class=\"legal-brand\">"
+        + brand.compass_svg(22, ink="#d4b26a", light="#14110e", accent="#d4b26a", ticks=False)
+        + f"<span>← Back to {brand.BRAND_NAME}</span></a>"
         "<span class=\"legal-badge\">Draft</span></nav>"
         f"<article>{body}</article>"
         "<footer class=\"legal-foot\"><a href=\"/privacy\">Privacy Policy</a><a href=\"/terms\">Terms of Service</a>"
-        "<a href=\"/\">Ancestry Map</a></footer></main></body></html>"
+        f"<a href=\"/\">{brand.BRAND_NAME}</a><span>© {brand.COPYRIGHT_YEAR} {brand.BRAND_NAME} · "
+        f"<a href=\"mailto:{brand.SUPPORT_EMAIL}\">{brand.SUPPORT_EMAIL}</a></span></footer></main></body></html>"
     )

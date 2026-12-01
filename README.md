@@ -1,9 +1,12 @@
-# Ancestry Map
+# Lineage Compass
 
-An interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines and a **reverse-chronological timeline slider** (present → past). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
+*Find out where you came from.*  ·  <https://lineagecompass.com>  ·  support@lineagecompass.com
+
+**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines and a **reverse-chronological timeline slider** (present → past). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
 
 - **Live demo / hosted site:** <https://ancestry-map.onrender.com>. It opens on an **upload-first landing page**: drop a `.ged` file and get a map, no account or install needed.
-- Pure **Python 3.9+ standard library**: no pip installs, no Node, no database.
+- **Printable poster ($19):** a free watermarked preview of a frame-worthy 18×24 or 24×36 in poster, with full-resolution SVG / 300 DPI PNG / vector PDF downloads once unlocked (see *Printable posters*).
+- Pure **Python 3.9+ standard library**: no pip installs, no Node, no database. Poster PNG/PDF export uses `rsvg-convert` (`librsvg2-bin`, installed by the Dockerfile).
 - Runs on your own computer at `http://127.0.0.1:8000`, or as a multi-user **hosted website** (Docker, Render, Fly.io; see *Deploy as a Hosted Website*). Your FamilySearch password is typed only on FamilySearch.org; the app only ever holds a short-lived access token.
 
 ---
@@ -110,6 +113,14 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
 | `GEOCODE_CONTACT_EMAIL` | none | Contact added to the default User-Agent when `NOMINATIM_USER_AGENT` isn't set. |
 | `GEOCODE_FALLBACK_URL` | Open-Meteo geocoding API | Override the Open-Meteo endpoint. |
 | `ANCESTRY_MAP_GEOCODE_FALLBACK` | on | Set to `0` to disable the fallback geocoder. |
+| `GEOAPIFY_TILE_KEY` | none | Optional **browser-visible** Geoapify key for the interactive map tiles. When set, Leaflet loads `https://maps.geoapify.com/v1/tile/<style>/{z}/{x}/{y}.png` (and `@2x` on retina screens) with the required "Powered by Geoapify \| © OpenStreetMap contributors" attribution. Unset = the current OpenStreetMap tiles, unchanged. Use a separate key restricted to your domain in the Geoapify dashboard; `GEOAPIFY_API_KEY` (geocoding) is never sent to browsers. |
+| `GEOAPIFY_TILE_STYLE` | `osm-bright-smooth` | Geoapify map style, e.g. `positron`, `dark-matter`, `osm-carto`. |
+| `POSTER_CHECKOUT_PROVIDER` | auto | `stripe`, `paddle` or `none`. Auto picks Stripe/Paddle when their keys are set, else "Checkout coming soon". |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` | none | Stripe Checkout (one-time $19 price). The payment is verified server-side on return before anything unlocks. |
+| `PADDLE_API_KEY`, `PADDLE_PRICE_ID`, `PADDLE_CLIENT_TOKEN`, `PADDLE_ENV` | none | Paddle configuration (stub: shows "coming soon" until the Paddle flow is wired). |
+| `POSTER_PREVIEW_UNLOCK_CODE` | none | Enables `POST /api/poster/unlock` with this code (testing/press before checkout is live). Local mode always allows a test unlock. |
+| `POSTER_TOKEN_SECRET` | random per start | HMAC key for short-lived poster download tokens. |
+| `POSTER_PNG_DPI`, `POSTER_PNG_MAX_PIXELS` | `300`, `40000000` | PNG export resolution and the pixel cap that keeps rendering under Render's 512 MB (18×24 → 300 DPI, 24×36 → 210 DPI). |
 
 In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallback is disabled. `GET /api/health` → `{"ok": true, "mode": "hosted"}` is for load-balancer health checks.
 
@@ -117,11 +128,11 @@ In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallbac
 
 1. Put this folder in a GitHub repository (`.gitignore` already leaves out personal data):
    ```bash
-   git init && git add . && git commit -m "Ancestry Map"
+   git init && git add . && git commit -m "Lineage Compass"
    git remote add origin https://github.com/<you>/ancestry-map.git && git push -u origin main
    ```
 2. On <https://dashboard.render.com>: **New + → Blueprint**, then pick the repo. Render reads `render.yaml` (Docker, health check `/api/health`, `HOSTED_MODE=true`).
-3. When asked for env values, enter `PUBLIC_BASE_URL` = the URL Render shows (e.g. `https://ancestry-map.onrender.com`). Leave `FAMILYSEARCH_CLIENT_ID` empty for now, and set `NOMINATIM_USER_AGENT` to something like `AncestryMap/1.0 (you@example.com)`.
+3. When asked for env values, enter `PUBLIC_BASE_URL` = the URL Render shows (e.g. `https://ancestry-map.onrender.com`). Leave `FAMILYSEARCH_CLIENT_ID` empty for now, and optionally set `NOMINATIM_USER_AGENT` (default `LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)`).
 4. Deploy. Open the URL: the sample map loads, and **GEDCOM upload works immediately**.
 5. Later, when FamilySearch approves your App Key: register `https://<your-domain>/api/auth/callback` as the key's redirect URI (through FamilySearch Developer Support), set `FAMILYSEARCH_CLIENT_ID` (and `FAMILYSEARCH_ENV=production`) in Render → Environment, and save. Render redeploys, and **Connect FamilySearch** appears.
 
@@ -169,7 +180,7 @@ fly deploy
 - **Geocoding:** the public OSM Nominatim server allows at most 1 request/second, forbids heavy use, and **blocks some cloud hosts' IPs (Render's get HTTP 629)**, so the app automatically falls back to the free Open-Meteo geocoder (see *Geocoding notes*). All processes share one throttle, cached places are reused, and each map is capped at `ANCESTRY_MAP_MAX_GEOCODE_QUERIES`. For heavier traffic, point `NOMINATIM_URL` at your own or a commercial Nominatim-compatible service.
 - **Free-plan sleep:** Render's free web service sleeps when idle (first request after a nap takes ~30–60 s) and, like any restart or redeploy, clears in-memory sessions and maps.
 - **Before charging money:** Open-Meteo's free API is non-commercial only, and the public Nominatim server is for light use. Switch with env vars only (no code change), for example `GEOCODE_PROVIDER=locationiq` + `LOCATIONIQ_API_KEY`, and `GEOCODE_FALLBACK_PROVIDER=none` (or another paid provider). Mapbox results are requested with `permanent=true` because the app caches them.
-- **User-Agent:** Nominatim requires an application-identifying User-Agent (stock library agents are refused) and asks for contact details. The default is `AncestryMap/1.0 (+<PUBLIC_BASE_URL or repo URL>)`. The live service sets `NOMINATIM_USER_AGENT=AncestryMap/1.0 (<contact email>)`. Once you have a commercial domain, change it to e.g. `AncestryMap/1.0 (+https://your-domain; support@your-domain)` in Render → Environment.
+- **User-Agent:** Nominatim requires an application-identifying User-Agent (stock library agents are refused) and asks for contact details. The default is `LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)`; `NOMINATIM_USER_AGENT` overrides it and `GEOCODE_CONTACT_EMAIL` swaps only the contact. Make sure the contact mailbox actually receives mail. (The live Render service currently still sets its own `NOMINATIM_USER_AGENT`, which wins over the default.)
 - Run all three test suites before deploying changes: `python3 scripts/test_oauth_and_gedcomx.py`, `python3 scripts/test_hosted_mode.py` and `python3 scripts/test_privacy_and_place_health.py` (counts in *Tests*).
 
 ## Building from the command line
@@ -209,6 +220,13 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `POST /api/upload-gedcom` | Raw `.ged` body (`Content-Type: application/octet-stream` + `X-Filename`, optional `?generations=6`) or JSON `{filename, content, maxGenerations}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
 | `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates; re-map from `{"rootId": "@I12@", "generations": 6}`. |
 | `POST /api/sample` | Hosted mode: show the sample map again. |
+| `GET /api/config` | Public client config: `{brand, hostedMode, tileConfig, poster}`. `GET /api/auth/status` also includes `tileConfig`. |
+| `GET /api/poster/status` | `$19` price, sizes (with PNG DPI/pixels), themes, `checkout {provider: unconfigured\|stripe\|paddle, live}`, `entitled`, `unlock {code, local}`, `defaultTitle`. |
+| `POST /api/poster/preview` | `{size: "18x24"\|"24x36", theme: "heirloom"\|"midnight"\|"ivory", title, subtitle}` → free watermarked SVG of the current session's map. |
+| `POST /api/poster/checkout` | Starts Stripe Checkout (`{url}`) or returns `{status: "coming_soon"}` when checkout isn't configured. |
+| `POST /api/poster/unlock` | `{code}`: test unlock with `POSTER_PREVIEW_UNLOCK_CODE` (any/no code in local mode); rate-limited. Returns a 15-minute signed download token. |
+| `POST /api/poster/export` | `{format: svg\|png\|pdf, size, theme, title, subtitle}` → the unwatermarked file as an attachment, or **402 Payment Required** without an entitlement for this session + map. |
+| `GET /api/poster/checkout/return` | Provider redirect target: verifies the payment server-side, then redirects to `/?poster=unlocked`. |
 | `POST /api/session/clear` | Hosted mode: "Clear my data" (deletes this visitor's upload, map and sign-in). |
 | `GET /privacy`, `GET /terms` | Privacy Policy / Terms of Service rendered from `docs/ops/*.md` (internal `[ENG]` notes stripped). |
 
@@ -220,6 +238,7 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (60 checks)
 python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (107 checks)
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (64 checks)
+python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (120 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 
@@ -310,6 +329,28 @@ Living people are left out of every map, marker, line, Place Health list and sta
 
 The map JSON reports `meta.livingExcludedCount` and `meta.rootIsLiving`. The picker still lists living people (marked "living, not plotted") so you can start from yourself and see your deceased ancestors. GEDCOM `_FSFTID` (FamilySearch ID) tags are preserved.
 
+### Printable posters ($19)
+
+**Create Printable Poster ($19)** (shown whenever a map is loaded, including the sample) opens Poster Studio: a live, watermarked preview on the left and controls on the right (family title, subtitle, 18×24 / 24×36 in portrait, and three themes: **Heirloom Parchment**, **Midnight Navy**, **Gallery Ivory**).
+
+- **Renderer** (`scripts/poster_renderer.py`) draws the poster as SVG straight from the session's map JSON, which already has living people removed. It filters them again defensively and never writes tree data to disk: export conversions run in a private temporary folder that is deleted at once.
+  - Auto-framed Mercator view with smart padding, a graticule, and land, lakes, borders and state lines from **Natural Earth (public domain)** in `data/natural_earth_land.geojson` (see `data/NATURAL_EARTH_LICENSE.txt`). Coastlines get engraved water lines. **No third-party raster tiles**, so there's no print-rights question.
+  - Migration arcs colored by generation (great-circle arcs for long hops, gentle curves for short ones), birth (●) and burial (◆) pins, and up to 16 or 22 collision-free place callouts.
+  - Header: compass-rose emblem, family title (default "The *Surname* Family" or "Our Family Lineage"), subtitle and date span. Below the map: a register of places when there's room, a summary line, a generation legend and a small Lineage Compass maker mark.
+- **Exports** via `rsvg-convert`:
+  - **SVG** with text converted to outlines, so it's font-independent at any size.
+  - **PNG**: 18×24 at 300 DPI (5400×7200) and 24×36 at 210 DPI (5040×7560). PNG size is capped at 40 MP to fit Render's 512 MB.
+  - **Print-ready vector PDF** with the fonts embedded.
+  - Measured on the box: 18×24 PNG at 300 DPI in 2.6 s with a 205 MB peak; 24×36 at 300 DPI would peak at 358 MB, hence the cap (at 210 DPI: 2.7 s, 203 MB); PDF 0.4 s / 45 MB; SVG 0.3 s / 45 MB.
+  - Only one conversion runs at a time.
+  - Fonts: Cormorant Garamond + Outfit (OFL), bundled in `assets/fonts/`.
+- **Entitlements** (`scripts/poster_entitlement.py`): `PosterEntitlementStore` keeps in-memory unlocks keyed to the visitor's `ancestry_session` **and** a fingerprint of the map. They expire with the session, and a different map needs its own unlock. HMAC-signed 15-minute download tokens are bound to the same session and map.
+  - `CheckoutProvider` implementations:
+    - `UnconfiguredCheckoutProvider`: "Checkout is opening soon".
+    - `StripeCheckoutProvider`: a Checkout Session with `mode=payment`; on return the server checks `payment_status=paid` and the session reference before unlocking.
+    - `PaddleCheckoutProvider`: config stub only.
+- CLI: `python3 scripts/poster_renderer.py data/example_map.json poster.pdf --size 24x36 --theme midnight` (`--watermark`, `--dpi`, `--raw-svg`).
+
 ### Place Health (read-only)
 
 Each map includes a `placeHealth` block (`counts: {total, missing, unstandardized, ambiguous}` and `issues: [{personId, fsId, name, lifespan, eventType, rawPlace, category, hint, editUrl, ...}]`). It audits every mapped, deceased ancestor's birth, death and burial places:
@@ -350,11 +391,17 @@ ancestry-map/
     familysearch_oauth.py        # OAuth/PKCE, sessions, Platform API, GEDCOM X ancestry parser
     build_ancestry_map.py        # IDs -> people (oauth | browser) -> geocode -> map JSON / standalone HTML
     geocode_places.py            # places -> coordinates (Nominatim + caches) -> web/data/ancestry_map_data.json
+    brand.py                     # Lineage Compass name, tagline, domain, compass-rose SVG mark + favicon
+    poster_renderer.py           # printable poster SVG (Natural Earth basemap) -> SVG/PNG/PDF via rsvg-convert
+    poster_entitlement.py        # session-scoped poster unlocks + Stripe/Paddle/unconfigured checkout
+    build_natural_earth.py       # rebuilds data/natural_earth_land.geojson from Natural Earth layers
+    place_health.py, md_render.py
     familysearch_live.py, cdp_client.py   # developer fallback: local signed-in browser
     parse_gedcom.py, import_familysearch_json.py
     test_oauth_and_gedcomx.py    # mock FamilySearch end-to-end tests
     package_release.py           # clean shareable zip
-  web/  index.html, styles.css, app.js, data/ancestry_map_data.json
+  web/  index.html, styles.css, app.js, tiles.js (Leaflet tile choice), data/ancestry_map_data.json
+  assets/fonts/  OFL fonts used for poster export (+ fonts.conf)
   data/ sample_ancestry.ged, sample_geocode_cache.json, geocode_cache.json, cache_<user>.json (private)
 ```
 

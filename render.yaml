@@ -1,4 +1,4 @@
-# Render Blueprint: New + > Blueprint > pick this repo.
+# Render Blueprint for Lineage Compass (service name stays "ancestry-map"): New + > Blueprint > pick this repo.
 # Sessions live in memory, so keep exactly one instance.
 services:
   - type: web
@@ -29,3 +29,18 @@ services:
       #   value: nominatim
       # - key: GEOCODE_FALLBACK_PROVIDER
       #   value: open-meteo
+      # Interactive map tiles (optional). GEOAPIFY_TILE_KEY is browser-visible by design: use a separate
+      # Geoapify key restricted to your domain. Unset = current OpenStreetMap tiles. Never reuse GEOAPIFY_API_KEY.
+      # - key: GEOAPIFY_TILE_KEY
+      #   sync: false
+      # - key: GEOAPIFY_TILE_STYLE
+      #   value: osm-bright-smooth      # or positron, dark-matter, osm-carto ...
+      # Printable poster ($19). Unset = "Checkout coming soon"; exports stay locked (402).
+      # - key: POSTER_CHECKOUT_PROVIDER  # stripe | paddle | none
+      #   value: none
+      # - key: STRIPE_SECRET_KEY
+      #   sync: false
+      # - key: STRIPE_PRICE_ID
+      #   sync: false
+      # - key: POSTER_PREVIEW_UNLOCK_CODE  # optional test/press unlock code
+      #   sync: false

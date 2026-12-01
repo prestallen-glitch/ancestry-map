@@ -472,12 +472,17 @@ def render_standalone(data: dict[str, Any]) -> str:
     html = (web / "index.html").read_text(encoding="utf-8")
     css = (web / "styles.css").read_text(encoding="utf-8")
     js = (web / "app.js").read_text(encoding="utf-8")
+    tiles_js = (web / "tiles.js").read_text(encoding="utf-8")
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    html = html.replace("<head>", "<head>\n  <!-- Lineage Compass standalone map export (works offline from file://) -->", 1)
+    html = html.replace("<title>Lineage Compass", "<title>Lineage Compass · Saved Map", 1)
     html = html.replace('<link rel="stylesheet" href="styles.css">', "<style>\n" + css + "\n</style>")
     inline = (
         "<script>window.__ANCESTRY_MAP_DATA__ = " + payload + ";</script>\n"
         "<script>\n" + js.replace("</script", "<\\/script") + "\n</script>"
     )
+    html = html.replace('<script src="tiles.js"></script>',
+                        "<script>\n" + tiles_js.replace("</script", "<\\/script") + "\n</script>")
     return html.replace('<script src="app.js"></script>', inline)
 
 

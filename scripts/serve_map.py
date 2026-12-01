@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ancestry Map web app: map UI + build API + FamilySearch sign-in + GEDCOM upload.
+"""Lineage Compass web app (repo: ancestry-map): map UI + build API + FamilySearch sign-in + GEDCOM upload.
 
 Two modes, one file, pure Python 3 standard library:
 
@@ -40,7 +40,14 @@ API
     GET  /api/gedcom             uploaded file summary + candidate starting people
     POST /api/gedcom/root        {"rootId": "@I12@", "generations": 6}  re-map the uploaded file
     POST /api/sample             show the sample map again (hosted mode)
-    GET  /api/auth/status        {hostedMode, configured, authenticated, user, ...}
+    GET  /api/auth/status        {hostedMode, configured, authenticated, user, tileConfig, ...}
+    GET  /api/config             {brand, tileConfig, poster}  public client configuration
+    GET  /api/poster/status      price, sizes, themes, checkout mode, entitlement for this session's map
+    POST /api/poster/preview     {size, theme, title, subtitle} -> watermarked SVG (free)
+    POST /api/poster/checkout    start checkout (Stripe/Paddle) or "coming soon" when unconfigured
+    POST /api/poster/unlock      {"code": "..."} test unlock (POSTER_PREVIEW_UNLOCK_CODE, or local mode)
+    POST /api/poster/export      {format: svg|png|pdf, size, theme, title, subtitle} -> 402 unless entitled
+    GET  /api/poster/checkout/return   provider redirect target; verifies payment, then back to /
     POST /api/auth/config        local mode only (403 when hosted)
     GET  /api/auth/login | /api/auth/callback   OAuth 2.0 Authorization Code + PKCE
     POST /api/auth/logout        {"forgetData": true} also deletes that user's cached records
@@ -78,6 +85,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import familysearch_oauth as fso  # noqa: E402
 import parse_gedcom  # noqa: E402
 from md_render import legal_page  # noqa: E402
+import brand  # noqa: E402
+import poster_entitlement as pe  # noqa: E402
+import poster_renderer  # noqa: E402
 from build_ancestry_map import (  # noqa: E402
     DATA_DIR, DEFAULT_OUTPUT, EXIT_AUTH, GEOCODE_CACHE_PATH, MAX_GENERATIONS,
     parse_ids, render_standalone, user_cache_path, write_standalone,
@@ -115,6 +125,32 @@ SERVER: dict[str, Any] = {
 JOB_SLOTS = threading.BoundedSemaphore(2)
 _browser_cache: dict[str, Any] = {"value": None, "checked": 0.0}
 _example_cache: dict[str, Any] = {"data": None}
+POSTERS = pe.PosterEntitlementStore()
+_checkout: dict[str, Any] = {"provider": None}
+GEOAPIFY_ATTRIBUTION = ('Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a> | '
+                        '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors')
+TILE_STYLE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+
+
+def tile_config() -> dict[str, Any]:
+    """Public Leaflet tile settings. Only GEOAPIFY_TILE_KEY (a browser-visible key meant for
+    tiles) is ever exposed; the server-side GEOAPIFY_API_KEY used for geocoding never is."""
+    key = (os.environ.get("GEOAPIFY_TILE_KEY") or "").strip()
+    style = (os.environ.get("GEOAPIFY_TILE_STYLE") or "osm-bright-smooth").strip().lower()
+    if not TILE_STYLE_RE.match(style):
+        style = "osm-bright-smooth"
+    if not key or not re.match(r"^[A-Za-z0-9_-]{8,128}$", key):
+        return {"provider": "default"}
+    base = f"https://maps.geoapify.com/v1/tile/{style}/{{z}}/{{x}}/{{y}}"
+    q = "?apiKey=" + urllib.parse.quote(key, safe="")
+    return {"provider": "geoapify", "style": style, "tileUrl": base + ".png" + q, "retinaUrl": base + "@2x.png" + q,
+            "attribution": GEOAPIFY_ATTRIBUTION, "maxZoom": 20}
+
+
+def checkout_provider() -> pe.CheckoutProvider:
+    if _checkout["provider"] is None:
+        _checkout["provider"] = pe.checkout_provider_from_env()
+    return _checkout["provider"]
 
 
 def now() -> str:
@@ -193,6 +229,7 @@ class Visitor:
             self.gedcom = None
 
     def destroy(self) -> None:
+        POSTERS.revoke_session(self.id)
         with self.lock:
             self.auth.clear()
             self.map_data = None
@@ -264,6 +301,7 @@ def _sweeper() -> None:
         time.sleep(300)
         try:
             VISITORS.sweep(force=True)
+            POSTERS.sweep()
         except Exception:  # noqa: BLE001
             pass
 
@@ -526,7 +564,7 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "AncestryMap/3"
+    server_version = "LineageCompass/3"
     sys_version = ""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -664,6 +702,7 @@ class Handler(SimpleHTTPRequestHandler):
             "redirectUri": cfg["redirect_uri"],
             "maxUploadMb": SERVER["max_upload"] // (1024 * 1024),
             "maxPeople": SERVER["max_people"],
+            "tileConfig": tile_config(),
         }
         if not hosted():
             out["clientIdSource"] = cfg["client_id_source"]
@@ -691,10 +730,8 @@ class Handler(SimpleHTTPRequestHandler):
             if data is None:
                 self._send_json({"ok": False, "error": "No map yet."}, 404)
                 return
-            names = (data.get("meta", {}).get("rootNames") or ["ancestry"])[0] or "ancestry"
-            slug = re.sub(r"[^A-Za-z0-9]+", "-", names).strip("-").lower() or "ancestry"
             self._send_bytes(render_standalone(data).encode("utf-8"), "text/html; charset=utf-8",
-                             extra={"Content-Disposition": f'attachment; filename="{slug}-ancestry-map.html"'})
+                             extra={"Content-Disposition": f'attachment; filename="{brand.STANDALONE_FILENAME}"'})
         elif path == "/api/gedcom":
             v = self.visitor()
             with v.lock:
@@ -706,6 +743,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": True, **g})
         elif path == "/api/auth/status":
             self._send_json(self.auth_status())
+        elif path == "/api/config":
+            self._send_json({"ok": True, "brand": {"name": brand.BRAND_NAME, "tagline": brand.TAGLINE,
+                                                   "domain": brand.DOMAIN, "supportEmail": brand.SUPPORT_EMAIL},
+                             "hostedMode": hosted(), "tileConfig": tile_config(), "poster": self._poster_status()})
+        elif path == "/api/poster/status":
+            self._send_json({"ok": True, **self._poster_status()})
+        elif path == "/api/poster/checkout/return":
+            self._poster_checkout_return(urllib.parse.parse_qs(query))
         elif path == "/api/auth/login":
             self._auth_login()
         elif path == "/api/auth/callback":
@@ -825,6 +870,14 @@ class Handler(SimpleHTTPRequestHandler):
             if current and current.get("env") != self._cfg()["env"]:
                 v.auth.clear()
             self._send_json({"ok": True, **self.auth_status()})
+        elif path == "/api/poster/preview":
+            self._poster_preview(v, payload)
+        elif path == "/api/poster/export":
+            self._poster_export(v, payload)
+        elif path == "/api/poster/unlock":
+            self._poster_unlock(v, payload)
+        elif path == "/api/poster/checkout":
+            self._poster_checkout(v, payload)
         elif path == "/api/session/clear" and hosted():
             # "Clear my data" for visitors who only uploaded a file (no FamilySearch sign-in).
             v.auth.clear()
@@ -855,6 +908,134 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({"ok": True, "forgotData": forgot, **self.auth_status()})
         else:
             self._send_json({"ok": False, "error": "Not found"}, 404)
+
+    # ---- posters
+    def _poster_map(self, v: Visitor) -> tuple[dict[str, Any] | None, str]:
+        data = get_map(v)
+        return data, pe.map_fingerprint(data)
+
+    def _unlock_modes(self) -> dict[str, bool]:
+        return {"code": bool(pe.unlock_code()), "local": not hosted()}
+
+    def _poster_status(self) -> dict[str, Any]:
+        v = self.visitor()
+        data, key = self._poster_map(v)
+        ent = POSTERS.active(v.id, key) if data else None
+        modes = self._unlock_modes()
+        cat = poster_renderer.catalog()
+        return {
+            **cat,
+            "valueSummary": "$19 one-time · Instant high-res SVG, PNG & print-ready PDF · No subscription",
+            "checkout": checkout_provider().public_config(),
+            "entitled": bool(ent), "entitlement": ent.public() if ent else None,
+            "unlock": {**modes, "available": modes["code"] or modes["local"]},
+            "hasMap": bool(data), "isExampleData": bool((data or {}).get("isExampleData")),
+            "defaultTitle": poster_renderer.default_title(data) if data else poster_renderer.DEFAULT_TITLE,
+        }
+
+    def _poster_options(self, payload: dict[str, Any], data: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            return poster_renderer.normalize_options(data, payload)
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return None
+
+    def _poster_preview(self, v: Visitor, payload: dict[str, Any]) -> None:
+        data, _key = self._poster_map(v)
+        if not data:
+            self._send_json({"ok": False, "error": "Make a map first."}, 404)
+            return
+        opts = self._poster_options(payload, data)
+        if opts is None:
+            return
+        svg = poster_renderer.render_svg(data, opts, watermarked=True)
+        self._send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8",
+                         extra={"Content-Disposition": f'inline; filename="lineage-compass-preview-{opts["size"]}.svg"',
+                                "X-Poster-Watermarked": "true"})
+
+    def _poster_export(self, v: Visitor, payload: dict[str, Any]) -> None:
+        data, key = self._poster_map(v)
+        if not data:
+            self._send_json({"ok": False, "error": "Make a map first."}, 404)
+            return
+        fmt = str(payload.get("format") or "pdf").lower()
+        if fmt not in poster_renderer.FORMATS:
+            self._send_json({"ok": False, "error": "format must be svg, png or pdf."}, 400)
+            return
+        entitled = POSTERS.active(v.id, key) or POSTERS.verify_token(payload.get("token"), v.id, key)
+        if not entitled:
+            self._send_json({"ok": False, "paymentRequired": True, "priceCents": poster_renderer.PRICE_CENTS,
+                             "error": "Unlock the full-resolution poster ($19) to download it."}, 402)
+            return
+        opts = self._poster_options(payload, data)
+        if opts is None:
+            return
+        try:
+            body, ctype, filename = poster_renderer.export(data, opts, fmt, watermarked=False)
+        except RuntimeError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 503)
+            return
+        except subprocess.TimeoutExpired:
+            self._send_json({"ok": False, "error": "The poster took too long to render. Please try again."}, 503)
+            return
+        self._send_bytes(body, ctype, extra={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+    def _poster_unlock(self, v: Visitor, payload: dict[str, Any]) -> None:
+        data, key = self._poster_map(v)
+        if not data:
+            self._send_json({"ok": False, "error": "Make a map first."}, 404)
+            return
+        expected = pe.unlock_code()
+        if hosted() and not expected:
+            self._send_json({"ok": False, "error": "Preview codes aren't enabled on this site."}, 403)
+            return
+        if not POSTERS.allow_attempt(v.id):
+            self._send_json({"ok": False, "error": "Too many attempts. Try again in a few minutes."}, 429)
+            return
+        if expected and not pe.check_unlock_code(payload.get("code"), expected) and hosted():
+            self._send_json({"ok": False, "error": "That preview code isn't valid."}, 403)
+            return
+        if expected and not hosted() and payload.get("code") and not pe.check_unlock_code(payload.get("code"), expected):
+            self._send_json({"ok": False, "error": "That preview code isn't valid."}, 403)
+            return
+        source = "test-unlock" if expected and payload.get("code") else "local"
+        ent = POSTERS.grant(v.id, key, source, ttl=int(SERVER["session_ttl"]))
+        self._send_json({"ok": True, "entitled": True, "entitlement": ent.public(),
+                         "token": POSTERS.issue_token(v.id, key)})
+
+    def _poster_checkout(self, v: Visitor, payload: dict[str, Any]) -> None:
+        data, key = self._poster_map(v)
+        if not data:
+            self._send_json({"ok": False, "error": "Make a map first."}, 404)
+            return
+        provider = checkout_provider()
+        if POSTERS.active(v.id, key):
+            self._send_json({"ok": True, "status": "already_unlocked", "provider": provider.name})
+            return
+        try:
+            res = provider.create_checkout(session_ref=POSTERS.session_ref(v.id), map_key=key,
+                                           base_url=self._public_base() or f"http://127.0.0.1:{SERVER['port']}",
+                                           price_cents=poster_renderer.PRICE_CENTS,
+                                           description=f"{brand.BRAND_NAME} high-resolution digital poster")
+        except pe.CheckoutError as exc:
+            self._send_json({"ok": False, "status": "error", "provider": provider.name, "error": str(exc)}, 502)
+            return
+        self._send_json(res, 200)
+
+    def _poster_checkout_return(self, params: dict[str, list[str]]) -> None:
+        v = self.visitor()
+        provider = checkout_provider()
+        flat = {k: (vals or [""])[0] for k, vals in params.items()}
+        try:
+            confirmed = provider.verify_return(flat, POSTERS.session_ref(v.id))
+        except pe.CheckoutError:
+            confirmed = None
+        _data, key = self._poster_map(v)
+        if confirmed and confirmed.get("mapKey") == key:
+            POSTERS.grant(v.id, key, provider.name, order_ref=confirmed.get("orderRef"), ttl=int(SERVER["session_ttl"]))
+            self._redirect("/?poster=unlocked")
+        else:
+            self._redirect("/?poster=unconfirmed")
 
     def _json_body(self, limit: int) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -1056,7 +1237,7 @@ def ensure_local_dataset() -> None:
 def main() -> int:
     global LOCAL, JOB_SLOTS
     is_hosted = _env_bool("HOSTED_MODE")
-    parser = argparse.ArgumentParser(description="Ancestry Map web app (local or hosted).")
+    parser = argparse.ArgumentParser(description="Lineage Compass web app (local or hosted).")
     parser.add_argument("--port", type=int,
                         default=int(os.environ.get("PORT") or os.environ.get("ANCESTRY_MAP_PORT") or 8000))
     parser.add_argument("--host", default=os.environ.get("HOST") or ("0.0.0.0" if is_hosted else "127.0.0.1"),
@@ -1081,6 +1262,7 @@ def main() -> int:
         geocode_cap=_env_int("ANCESTRY_MAP_MAX_GEOCODE_QUERIES", 150),
     )
     JOB_SLOTS = threading.BoundedSemaphore(max(1, _env_int("MAX_CONCURRENT_JOBS", 2)))
+    POSTERS.ttl = int(SERVER["session_ttl"])
     ensure_example_map()
     if is_hosted:
         threading.Thread(target=_sweeper, daemon=True).start()
@@ -1093,12 +1275,12 @@ def main() -> int:
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     if is_hosted:
         where = SERVER["public_base"] or f"http://{args.host}:{args.port}"
-        print(f"Ancestry Map (hosted mode) listening on {args.host}:{args.port} - public URL {where}", flush=True)
+        print(f"{brand.BRAND_NAME} (hosted mode) listening on {args.host}:{args.port} - public URL {where}", flush=True)
         if not os.environ.get("FAMILYSEARCH_CLIENT_ID"):
             print("  FAMILYSEARCH_CLIENT_ID not set: GEDCOM upload works; the FamilySearch sign-in button stays hidden until it is set.", flush=True)
     else:
         url = f"http://127.0.0.1:{args.port}" if args.host in ("127.0.0.1", "0.0.0.0", "localhost") else f"http://{args.host}:{args.port}"
-        print(f"Ancestry Map running at {url}  (Ctrl+C to stop)", flush=True)
+        print(f"{brand.BRAND_NAME} running at {url}  (Ctrl+C to stop)", flush=True)
         if args.open:
             threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
