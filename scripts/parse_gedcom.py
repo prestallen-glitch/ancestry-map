@@ -432,7 +432,7 @@ def parse_gedcom(
     return tree
 
 
-def candidate_roots(people: dict[str, dict[str, Any]], limit: int = 300) -> list[dict[str, Any]]:
+def candidate_roots(people: dict[str, dict[str, Any]], limit: int = 5000) -> list[dict[str, Any]]:
     """People a visitor might want to start from: youngest generation first."""
     def year(p: dict[str, Any], key: str) -> int | None:
         ev = p.get(key)

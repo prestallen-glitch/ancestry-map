@@ -925,7 +925,9 @@ def main(argv: list[str] | None = None) -> int:
     cached_hits = 0
 
     print(f"Geocoding {len(places)} unique places ({'offline cache only' if args.no_network else 'Nominatim enabled'})")
-    for place in places:
+    total_places = len(places)
+    for index, place in enumerate(places, start=1):
+        print(f"PROGRESS: Mapping places ({index} / {total_places})…", flush=True)
         result = geocode_place(place, cache, client)
         lookup[place] = result
         if result:
@@ -960,8 +962,7 @@ def main(argv: list[str] | None = None) -> int:
             "to query OpenStreetMap Nominatim (1 request/second).",
             file=sys.stderr,
         )
-        return 1
-    return 0
+    return 0  # a partial map is still a map: places that couldn't be found are listed in meta
 
 
 if __name__ == "__main__":

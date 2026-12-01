@@ -466,6 +466,9 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         note = ""
         if meta.get("truncatedToMaxPeople"):
             note = f" (limited to {meta['truncatedToMaxPeople']} people)"
+        missing = len(meta.get("ungeocodedPlaces") or [])
+        if missing:
+            note += f"; {missing} place{'s' if missing != 1 else ''} couldn't be located"
         return f"Map ready: {meta.get('personCount', len(data.get('people', [])))} people from {meta.get('sourceName')}{note}."
 
     env = child_env()
@@ -919,7 +922,7 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
-        if not try_start(v, kind="gedcom", message=f"Reading {filename}…", generations=generations, source="gedcom"):
+        if not try_start(v, kind="gedcom", message="Reading family tree…", generations=generations, source="gedcom"):
             self._send_json({"ok": False, "error": "A map is already being built - try again in a moment."}, 409)
             return
         # Keep the file (0600, private temp dir) so the visitor can pick another starting person.
@@ -935,7 +938,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "rootName": (meta.get("rootNames") or [None])[0], "totalPeople": meta["totalPeopleInFile"],
                 "generations": generations, "candidates": tree["candidates"],
             }
-        v.add_progress(f"Found {meta['totalPeopleInFile']} people; mapping {meta['personCount']} starting from "
+        v.add_progress(f"Found {meta['totalPeopleInFile']} people. Mapping {meta['personCount']} starting from "
                        f"{(meta.get('rootNames') or ['?'])[0]}…")
         start_gedcom_map(v, tree)
         self._send_json({
@@ -961,7 +964,7 @@ class Handler(SimpleHTTPRequestHandler):
         except (ValueError, OSError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
-        if not try_start(v, kind="gedcom", message="Re-mapping…", generations=generations, source="gedcom"):
+        if not try_start(v, kind="gedcom", message="Reading family tree…", generations=generations, source="gedcom"):
             self._send_json({"ok": False, "error": "A map is already being built."}, 409)
             return
         meta = tree["meta"]
@@ -1046,7 +1049,7 @@ def main() -> int:
         where = SERVER["public_base"] or f"http://{args.host}:{args.port}"
         print(f"Ancestry Map (hosted mode) listening on {args.host}:{args.port} - public URL {where}", flush=True)
         if not os.environ.get("FAMILYSEARCH_CLIENT_ID"):
-            print("  FAMILYSEARCH_CLIENT_ID not set: GEDCOM upload works; FamilySearch sign-in shows 'coming soon'.", flush=True)
+            print("  FAMILYSEARCH_CLIENT_ID not set: GEDCOM upload works; the FamilySearch sign-in button stays hidden until it is set.", flush=True)
     else:
         url = f"http://127.0.0.1:{args.port}" if args.host in ("127.0.0.1", "0.0.0.0", "localhost") else f"http://{args.host}:{args.port}"
         print(f"Ancestry Map running at {url}  (Ctrl+C to stop)", flush=True)

@@ -501,6 +501,13 @@
     requestAnimationFrame(tick);
   }
 
+  function playFromStart() {
+    stopPlayback();
+    setSliderFromYear(yearBounds().max);
+    updateVisibility(sliderYear());
+    startPlayback();
+  }
+
   function stopPlayback() {
     state.playing = false;
     state.lastTs = 0;
@@ -530,9 +537,19 @@
 
   function showExampleBanner(isExample) {
     const banner = document.getElementById("example-banner");
+    const canSignIn = !!(auth.status && auth.status.configured);
     banner.textContent = isHosted()
-      ? "Sample family shown. Connect FamilySearch or upload a GEDCOM file to map your own ancestors."
+      ? canSignIn
+        ? "Sample family shown. Connect FamilySearch or upload a .ged file to map your own ancestors."
+        : "Sample family shown. Upload your own .ged family tree file to map your ancestors."
       : "Example data shown. Load your FamilySearch GEDCOM to see your own family tree.";
+    const intro = document.getElementById("hosted-intro");
+    if (intro) intro.hidden = !isHosted() || !isExample || !!(auth.status && auth.status.authenticated);
+    const dl = document.getElementById("download-map");
+    if (dl) {
+      dl.hidden = !!isExample || !panel.api;
+      syncExtra();
+    }
     if (isExample) banner.removeAttribute("hidden");
     else banner.setAttribute("hidden", "");
   }
@@ -560,6 +577,7 @@
     const el = panelEl("start-status");
     el.textContent = text || "";
     el.className = "start-status" + (kind ? " is-" + kind : "");
+    if (text && (kind === "error" || kind === "ok") && el.scrollIntoView) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   function parseIdsInput(value) {
@@ -616,12 +634,17 @@
     panelEl("start-build").textContent = on ? "Building…" : "Build Map";
     panelEl("start-panel").classList.toggle("is-building", on);
     Array.prototype.forEach.call(
-      document.querySelectorAll(".quick-pick, #acct-map-mine, #gedcom-root-go, #sample-btn"),
+      document.querySelectorAll(".quick-pick, #acct-map-mine, #gedcom-another, #sample-btn"),
       function (btn) {
         btn.disabled = on;
       }
     );
     panelEl("gedcom-drop").classList.toggle("is-disabled", on);
+    panelEl("gedcom-search").disabled = on;
+    panelEl("gedcom-root-select").disabled = on;
+    panelEl("gedcom-generations").disabled = on;
+    if (on) panelEl("gedcom-root-go").disabled = true;
+    else updateGedcomDirty();
   }
 
   async function fetchStatus() {
@@ -681,8 +704,11 @@
         try {
           await reloadMapData();
           setPanelStatus(status.message || "Map ready.", "ok");
-          panelEl("start-panel").classList.add("is-collapsed");
-          panelEl("start-toggle").setAttribute("aria-expanded", "false");
+          if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) {
+            // Small screens: get the panel out of the way so the new map is visible.
+            panelEl("start-panel").classList.add("is-collapsed");
+            panelEl("start-toggle").setAttribute("aria-expanded", "false");
+          }
         } catch (err) {
           setPanelStatus("Build finished but the new map data could not be loaded. Reload the page.", "error");
         }
@@ -767,8 +793,14 @@
         setPanelStatus(result.data.error || "Could not load the sample map.", "error");
         return;
       }
+      clearGedcom();
       await reloadMapData();
-      setPanelStatus("Showing the sample family.", "note");
+      setPanelStatus("Playing the sample family back through time. Drag the slider or press Pause to explore.", "ok");
+      playFromStart();
+      if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) {
+        panelEl("start-panel").classList.add("is-collapsed");
+        panelEl("start-toggle").setAttribute("aria-expanded", "false");
+      }
     });
     panelEl("start-toggle").addEventListener("click", function () {
       const collapsed = panelEl("start-panel").classList.toggle("is-collapsed");
@@ -783,54 +815,129 @@
 
   /* ---------- GEDCOM upload (works without any sign-in) ---------- */
 
-  const gedcom = { candidates: [], rootId: null };
+  const gedcom = {
+    people: [],
+    rootId: null, // person the current map starts from
+    generations: 6, // generations of the current map
+    loaded: false,
+    filename: "",
+    totalPeople: 0,
+  };
+  const MAX_LIST = 200;
 
   function lifespan(c) {
     if (!c.birthYear && !c.deathYear) return "";
     return " (" + (c.birthYear || "?") + "–" + (c.deathYear || "") + ")";
   }
 
-  function renderCandidates(candidates, rootId) {
-    gedcom.candidates = candidates || [];
-    gedcom.rootId = rootId || null;
+  function personLabel(c) {
+    return (c.name || c.id) + lifespan(c);
+  }
+
+  function selectedRoot() {
+    return panelEl("gedcom-root-select").value || "";
+  }
+
+  function updateGedcomDirty() {
+    const gens = Number(panelEl("gedcom-generations").value) || 6;
+    const changed = !!selectedRoot() && (selectedRoot() !== gedcom.rootId || gens !== gedcom.generations);
+    panelEl("gedcom-root-go").disabled = panel.building || !changed;
+  }
+
+  function renderPeopleList() {
     const select = panelEl("gedcom-root-select");
+    const query = panelEl("gedcom-search").value.trim().toLowerCase();
+    const tokens = query ? query.split(/\s+/) : [];
+    const keep = select.value || gedcom.rootId;
+    const matches = gedcom.people.filter(function (c) {
+      return matchesTokens(c, tokens);
+    });
+    const shown = matches.slice(0, MAX_LIST);
     select.innerHTML = "";
-    gedcom.candidates.forEach(function (c) {
+    shown.forEach(function (c) {
       const opt = document.createElement("option");
       opt.value = c.id;
-      opt.textContent = (c.name || c.id) + lifespan(c) + (c.hasParents ? "" : " · no parents in file");
-      if (c.id === rootId) opt.selected = true;
+      opt.textContent = personLabel(c) + (c.hasParents ? "" : " · no parents in file");
       select.appendChild(opt);
     });
-    if (rootId && !gedcom.candidates.some(function (c) { return c.id === rootId; })) {
-      const opt = document.createElement("option");
-      opt.value = rootId;
-      opt.textContent = rootId;
-      opt.selected = true;
-      select.insertBefore(opt, select.firstChild);
-    }
-    panelEl("gedcom-root").hidden = gedcom.candidates.length < 2;
+    // Keep the current choice if it is still listed; otherwise pick the first match.
+    if (shown.some(function (c) { return c.id === keep; })) select.value = keep;
+    else if (shown.length) select.selectedIndex = 0;
+    const note = panelEl("gedcom-matches");
+    if (!matches.length) note.textContent = "No one in this file matches “" + panelEl("gedcom-search").value.trim() + "”.";
+    else if (matches.length > shown.length) note.textContent = "Showing " + shown.length + " of " + matches.length + " people. Keep typing to narrow it down.";
+    else if (tokens.length) note.textContent = matches.length + (matches.length === 1 ? " person matches." : " people match.");
+    else note.textContent = gedcom.people.length + " people in this file. Type a name to find someone.";
+    updateGedcomDirty();
+  }
+
+  function matchesTokens(c, tokens) {
+    if (!tokens.length) return true;
+    const hay = ((c.name || "") + " " + (c.birthYear || "") + " " + (c.deathYear || "")).toLowerCase();
+    return tokens.every(function (t) { return hay.indexOf(t) !== -1; });
+  }
+
+  function syncExtra() {
+    const another = panelEl("gedcom-another");
+    const dl = panelEl("download-map");
+    panelEl("start-extra").hidden = !panel.api || (another.hidden && dl.hidden);
+  }
+
+  function showGedcomLoaded(info) {
+    gedcom.people = info.candidates || [];
+    gedcom.rootId = info.rootId || null;
+    gedcom.generations = Number(info.generations) || gedcom.generations;
+    gedcom.filename = info.filename || gedcom.filename;
+    gedcom.totalPeople = info.totalPeople || gedcom.people.length;
+    gedcom.loaded = gedcom.people.length > 0;
+    panelEl("gedcom-hero").hidden = gedcom.loaded;
+    panelEl("gedcom-loaded").hidden = !gedcom.loaded;
+    panelEl("gedcom-another").hidden = !gedcom.loaded;
+    syncExtra();
+    if (!gedcom.loaded) return;
+    panelEl("gedcom-filename").textContent = gedcom.filename;
+    panelEl("gedcom-count").textContent = gedcom.totalPeople + " people";
+    panelEl("gedcom-generations").value = String(gedcom.generations);
+    panelEl("gedcom-search").value = "";
+    renderPeopleList();
+    if (gedcom.rootId) panelEl("gedcom-root-select").value = gedcom.rootId;
+    updateGedcomDirty();
+  }
+
+  function clearGedcom() {
+    gedcom.people = [];
+    gedcom.rootId = null;
+    gedcom.loaded = false;
+    panelEl("gedcom-hero").hidden = false;
+    panelEl("gedcom-loaded").hidden = true;
+    panelEl("gedcom-another").hidden = true;
+    syncExtra();
   }
 
   async function uploadGedcom(file) {
     if (!file) return;
     const maxMb = (auth.status && auth.status.maxUploadMb) || 10;
     if (!/\.(ged|gedcom)$/i.test(file.name)) {
-      setPanelStatus("Please choose a GEDCOM file (ending in .ged).", "error");
+      setPanelStatus("That doesn’t look like a GEDCOM file. Choose a file ending in .ged. Need help? Open “How to get a .ged file” below.", "error");
+      panelEl("gedcom-guide").open = true;
       return;
     }
     if (file.size > maxMb * 1024 * 1024) {
-      setPanelStatus("That file is larger than " + maxMb + " MB. Try exporting fewer people.", "error");
+      setPanelStatus("That file is larger than " + maxMb + " MB. Try exporting fewer generations.", "error");
       return;
     }
     if (!panel.api) {
       setPanelStatus(offlineNote(), "note");
       return;
     }
+    if (panel.building) {
+      setPanelStatus("Hang on, your current map is still being built.", "note");
+      return;
+    }
     setBuilding(true);
     setPanelStatus("Uploading " + file.name + "…", "running");
     try {
-      const generations = Number(panelEl("start-generations").value) || 6;
+      const generations = Number(panelEl("gedcom-generations").value) || 6;
       const response = await fetch("/api/upload-gedcom?generations=" + encodeURIComponent(generations), {
         method: "POST",
         credentials: "same-origin",
@@ -845,10 +952,14 @@
         setBuilding(false);
         return;
       }
-      renderCandidates(result.candidates, result.rootId);
-      let note = "Found " + result.totalPeople + " people. Mapping " + result.personCount + " ancestors of " + (result.rootName || "the starting person");
-      if (result.truncatedToMaxPeople) note += " (limited to " + result.truncatedToMaxPeople + ")";
-      setPanelStatus(note + "…", "running");
+      showGedcomLoaded({
+        candidates: result.candidates,
+        rootId: result.rootId,
+        generations: generations,
+        filename: result.filename,
+        totalPeople: result.totalPeople,
+      });
+      setPanelStatus("Reading family tree…", "running");
       pollBuild();
     } catch (err) {
       setPanelStatus("Upload failed: " + err.message, "error");
@@ -857,20 +968,20 @@
   }
 
   async function remapGedcom() {
-    const rootId = panelEl("gedcom-root-select").value;
+    const rootId = selectedRoot();
+    const generations = Number(panelEl("gedcom-generations").value) || 6;
     if (!rootId) return;
     setBuilding(true);
-    setPanelStatus("Re-mapping from the selected person…", "running");
-    const result = await postJson("/api/gedcom/root", {
-      rootId: rootId,
-      generations: Number(panelEl("start-generations").value) || 6,
-    });
+    setPanelStatus("Reading family tree…", "running");
+    const result = await postJson("/api/gedcom/root", { rootId: rootId, generations: generations });
     if (!result.ok) {
-      setPanelStatus(result.data.error || "Could not re-map.", "error");
+      setPanelStatus(result.data.error || "Could not update the map.", "error");
       setBuilding(false);
       return;
     }
-    gedcom.rootId = result.data.rootId;
+    gedcom.rootId = result.data.rootId || rootId;
+    gedcom.generations = generations;
+    updateGedcomDirty();
     pollBuild();
   }
 
@@ -878,8 +989,7 @@
     try {
       const response = await fetch("/api/gedcom", { cache: "no-store", credentials: "same-origin" });
       if (!response.ok) return;
-      const g = await response.json();
-      renderCandidates(g.candidates, g.rootId);
+      showGedcomLoaded(await response.json());
     } catch (err) {
       /* nothing uploaded */
     }
@@ -898,26 +1008,71 @@
         input.click();
       }
     });
-    ["dragenter", "dragover"].forEach(function (type) {
-      drop.addEventListener(type, function (event) {
-        event.preventDefault();
-        drop.classList.add("is-over");
-      });
+    panelEl("gedcom-another").addEventListener("click", function () {
+      input.click();
     });
-    ["dragleave", "drop"].forEach(function (type) {
-      drop.addEventListener(type, function (event) {
-        event.preventDefault();
-        drop.classList.remove("is-over");
-      });
+    // Drop a file on the zone, or anywhere on the page, without navigating away.
+    let depth = 0;
+    window.addEventListener("dragenter", function (event) {
+      event.preventDefault();
+      depth += 1;
+      drop.classList.add("is-over");
     });
-    drop.addEventListener("drop", function (event) {
+    window.addEventListener("dragover", function (event) {
+      event.preventDefault();
+    });
+    window.addEventListener("dragleave", function () {
+      depth = Math.max(0, depth - 1);
+      if (!depth) drop.classList.remove("is-over");
+    });
+    window.addEventListener("drop", function (event) {
+      event.preventDefault();
+      depth = 0;
+      drop.classList.remove("is-over");
       const files = event.dataTransfer && event.dataTransfer.files;
-      if (files && files.length) uploadGedcom(files[0]);
+      if (files && files.length && !panelEl("gedcom").hidden) uploadGedcom(files[0]);
     });
-    // Dropping a file anywhere else shouldn't navigate away from the map.
-    window.addEventListener("dragover", function (event) { event.preventDefault(); });
-    window.addEventListener("drop", function (event) { event.preventDefault(); });
+    panelEl("gedcom-search").addEventListener("input", renderPeopleList);
+    panelEl("gedcom-search").addEventListener("keydown", function (event) {
+      const select = panelEl("gedcom-root-select");
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (!panelEl("gedcom-root-go").disabled) remapGedcom();
+      } else if (event.key === "ArrowDown" && select.options.length) {
+        event.preventDefault();
+        select.focus();
+      }
+    });
+    panelEl("gedcom-root-select").addEventListener("change", updateGedcomDirty);
+    panelEl("gedcom-root-select").addEventListener("dblclick", function () {
+      if (!panelEl("gedcom-root-go").disabled) remapGedcom();
+    });
+    panelEl("gedcom-generations").addEventListener("change", updateGedcomDirty);
     panelEl("gedcom-root-go").addEventListener("click", remapGedcom);
+    bindGuideTabs();
+  }
+
+  function bindGuideTabs() {
+    const tabs = Array.prototype.slice.call(document.querySelectorAll(".guide-tab"));
+    function select(tab, focus) {
+      tabs.forEach(function (t) {
+        const on = t === tab;
+        t.classList.toggle("is-active", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        t.tabIndex = on ? 0 : -1;
+        panelEl("panel-" + t.getAttribute("data-tab")).hidden = !on;
+      });
+      if (focus) tab.focus();
+    }
+    tabs.forEach(function (tab, i) {
+      tab.addEventListener("click", function () {
+        select(tab, false);
+      });
+      tab.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowRight") select(tabs[(i + 1) % tabs.length], true);
+        else if (event.key === "ArrowLeft") select(tabs[(i + tabs.length - 1) % tabs.length], true);
+      });
+    });
   }
 
   /* ---------- FamilySearch account (OAuth 2.0 + PKCE via serve_map.py) ---------- */
@@ -942,20 +1097,35 @@
     panel.hosted = hosted;
     document.body.classList.toggle("is-hosted", hosted);
     panelEl("start-title").textContent = hosted ? "Your family map" : "Starting person";
-    panelEl("hosted-intro").hidden = !hosted || signedIn;
     // Preston's grandparents are personal shortcuts: local app only.
     panelEl("quick-picks-wrap").hidden = hosted;
     // Hosted: building by ID needs a FamilySearch sign-in; GEDCOM upload never does.
     panelEl("start-form").hidden = hosted && !signedIn;
     panelEl("start-refresh").parentNode.hidden = hosted;
     panelEl("gedcom").hidden = !panel.api;
-    panelEl("gedcom-or").textContent = hosted && !signedIn && !(status && status.configured) ? "Upload" : "Or upload";
+    const configured = !!(status && status.configured);
+    const heroOnly = hosted && !signedIn && !configured; // nothing else to offer yet: upload is the main action
+    panelEl("gedcom-title").textContent = heroOnly
+      ? "Upload your family tree (.ged)"
+      : hosted
+        ? "Or upload a family tree (.ged)"
+        : "Or upload a family tree (.ged)";
+    panelEl("gedcom").classList.toggle("is-hero", heroOnly);
+    panelEl("gedcom-privacy-text").textContent = hosted
+      ? "Stays private to your session — deleted when you leave"
+      : "Stays on this computer; it replaces the map shown here";
+    panelEl("hosted-intro").textContent = !configured
+      ? "See where your ancestors were born and buried, and how your family moved over time. Upload a family tree file to get started."
+      : "See where your ancestors were born and buried, and how your family moved over time. Connect FamilySearch, or upload a family tree file.";
     if (status && status.maxUploadMb) panelEl("gedcom-max").textContent = String(status.maxUploadMb);
-    panelEl("start-extra").hidden = !panel.api;
+    syncExtra();
     panelEl("sample-btn").hidden = !hosted;
-    panelEl("gedcom-help").textContent = hosted
-      ? "Export one from FamilySearch, Ancestry, MyHeritage, RootsMagic, Gramps and similar apps. The file is only used to draw your map. It is never shared and is deleted when you sign out or leave for a few hours."
-      : "Export one from FamilySearch, Ancestry, MyHeritage, RootsMagic, Gramps and similar apps. The map replaces the one shown here (web/data/ancestry_map_data.json) on this computer.";
+    if (hosted && !panel.firstVisitHandled && state.data && state.data.isExampleData) {
+      // First visit on a phone: keep the upload panel open instead of collapsed.
+      panel.firstVisitHandled = true;
+      panelEl("start-panel").classList.remove("is-collapsed");
+      panelEl("start-toggle").setAttribute("aria-expanded", "true");
+    }
     if (hosted && state.data && state.data.isExampleData && !panel.genTouched) {
       panelEl("start-generations").value = "6"; // sensible first map for newcomers
     }
@@ -970,7 +1140,9 @@
       box.hidden = true;
       return;
     }
-    box.hidden = false;
+    // Hosted without an App Key: no sign-in UI at all. It reappears once FAMILYSEARCH_CLIENT_ID is set.
+    box.hidden = !!(status.hostedMode && !status.configured && !status.authenticated);
+    if (box.hidden) return;
     box.classList.remove("needs-attention");
     panelEl("acct-in").hidden = !status.authenticated;
     panelEl("acct-out").hidden = !!status.authenticated;
@@ -985,14 +1157,9 @@
       panelEl("acct-use-my-id").hidden = status.hostedMode;
     } else {
       const connect = panelEl("acct-connect");
-      const soon = status.hostedMode && !status.configured;
-      connect.hidden = soon;
       connect.disabled = !status.configured;
-      panelEl("acct-soon").hidden = !soon;
       panelEl("acct-setup").hidden = !!status.hostedMode;
-      panelEl("acct-hint").textContent = soon
-        ? ""
-        : status.configured
+      panelEl("acct-hint").textContent = status.configured
           ? "You sign in on FamilySearch.org" + (status.env === "production" ? "" : " (" + (status.env || "beta") + ")") +
             ". This site never sees your password and only reads what your account can see."
           : "Add a FamilySearch App Key below to enable sign-in.";
@@ -1028,7 +1195,7 @@
       const result = await postJson("/api/auth/logout", {});
       await refreshAuth();
       if (result.data && result.data.hostedMode) {
-        renderCandidates([], null);
+        clearGedcom();
         try {
           await reloadMapData();
         } catch (err) {

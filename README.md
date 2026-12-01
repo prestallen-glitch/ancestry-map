@@ -69,7 +69,7 @@ export FAMILYSEARCH_REDIRECT_URI=http://127.0.0.1:8000/api/auth/callback   # opt
 
 The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=true`. Visitors need nothing installed:
 
-- **Upload a GEDCOM** (`.ged`, up to 10 MB) and get a map right away, **no account needed**. This works on day one, even before you have a FamilySearch App Key.
+- **Upload a GEDCOM** (`.ged`, up to 10 MB) and get a map right away, **no account needed**. The panel has a built-in "How to get a .ged file" guide (FamilySearch via RootsMagic, Ancestry, MyHeritage), a searchable starting-person picker (type a surname to find anyone in the file) and a generations selector (2–8, default 6). This works on day one, even before you have a FamilySearch App Key.
 - **Connect FamilySearch → Map My Tree**: one click maps the signed-in person's own tree, or they can type any person ID. Until `FAMILYSEARCH_CLIENT_ID` is set, the site shows a subtle "FamilySearch sign-in coming soon" note instead of the button.
 - **Show sample map** returns to the demo family. **Download this map (HTML)** saves a self-contained copy.
 - Hidden in hosted mode: App Key Setup, the developer browser fallback and the box owner's grandparent quick picks.
@@ -183,7 +183,7 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
 ```bash
 python3 scripts/test_oauth_and_gedcomx.py   # OAuth/PKCE, GEDCOM X parsing, local-mode builds (56 checks)
-python3 scripts/test_hosted_mode.py         # multi-visitor isolation, GEDCOM upload, hosted guards (75 checks)
+python3 scripts/test_hosted_mode.py         # multi-visitor isolation, GEDCOM upload, hosted guards (83 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 

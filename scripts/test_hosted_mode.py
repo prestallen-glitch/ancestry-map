@@ -140,6 +140,39 @@ def start_server(env_extra: dict[str, str], tmp: Path, name: str, mock_base: str
     return proc, base, log
 
 
+def big_gedcom(n: int = 500) -> bytes:
+    """A synthetic n-person GEDCOM (a deep binary pedigree plus unrelated people) with unusual place names."""
+    places = ["Salt Lake City, Utah, United States", "Copenhagen, Denmark", "Atlantis Nowhereville"]
+    lines = ["0 HEAD", "1 CHAR UTF-8"]
+    fams: list[tuple[int, int, int]] = []
+    nxt = [1]
+
+    def person(sex: str, birth: int) -> int:
+        i = nxt[0]
+        nxt[0] += 1
+        surname = ["Christensen", "Allen", "Pendleton"][i % 3]
+        lines.extend([f"0 @I{i}@ INDI", f"1 NAME Given{i} /{surname}/", f"1 SEX {sex}", "1 BIRT",
+                      f"2 DATE {birth}", f"2 PLAC {places[i % 3]}"])
+        return i
+
+    def grow(child: int, birth: int, depth: int) -> None:
+        if depth == 0 or nxt[0] > n - 3:
+            return
+        f, m = person("M", birth - 28), person("F", birth - 26)
+        fams.append((f, m, child))
+        grow(f, birth - 28, depth - 1)
+        grow(m, birth - 26, depth - 1)
+
+    root = person("F", 1985)
+    grow(root, 1985, 8)
+    while nxt[0] <= n:
+        person("M", 1900)
+    for k, (f, m, c) in enumerate(fams):
+        lines.extend([f"0 @F{k}@ FAM", f"1 HUSB @I{f}@", f"1 WIFE @I{m}@", f"1 CHIL @I{c}@"])
+    lines.append("0 TRLR")
+    return ("\n".join(lines) + "\n").encode()
+
+
 def ids_in(data: dict) -> set[str]:
     return {p.get("id") for p in data.get("people", [])}
 
@@ -316,6 +349,25 @@ def main() -> int:
                             headers={"Content-Type": "application/octet-stream", "X-Filename": "x.ged",
                                      "Origin": "https://evil.example"})
         check(s == 403, "cross-origin upload rejected")
+        # a 500-person file: every person is searchable, friendly progress, partial geocoding is fine
+        erin = Client(base_a, "erin")
+        s, _, r = erin.req("POST", "/api/upload-gedcom?generations=6", raw=big_gedcom(500),
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "big.ged"})
+        check(s == 202 and r["totalPeople"] == 500 and len(r["candidates"]) == 500,
+              f"500-person file: all {len(r.get('candidates', []))} people offered as starting points")
+        names = [c["name"] for c in r["candidates"]]
+        check(sum("Christensen" in n for n in names) > 100 and all("birthYear" in c for c in r["candidates"]),
+              "candidates carry names + birth years (client-side name search)")
+        fe = erin.wait()
+        check(fe["state"] == "done", f"500-person map done despite unlocatable places: {fe['message']}")
+        check(any(p.startswith("Mapping places (") for p in fe["progress"]), "progress includes 'Mapping places (n / total)…'")
+        check(any(p.startswith("Found 500 people") for p in fe["progress"]), "progress includes 'Found 500 people…'")
+        check("couldn't be located" in fe["message"], "done message reports places that couldn't be located")
+        s, _, r = erin.post("/api/gedcom/root", {"rootId": r["candidates"][5]["id"], "generations": 8})
+        fe = erin.wait()
+        check(s == 202 and fe["state"] == "done", f"Update Map with another person + 8 generations: {fe['message']}")
+        s, _, r = erin.post("/api/gedcom/root", {"rootId": "@NOPE@", "generations": 4})
+        check(s == 400, "unknown starting person -> 400")
         s, _, _ = carol.post("/api/sample")
         _, _, mc3 = carol.get("/api/map-data")
         check(s == 200 and mc3.get("isExampleData") is True, "POST /api/sample -> back to the sample map")

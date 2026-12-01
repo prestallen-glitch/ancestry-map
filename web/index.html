@@ -31,7 +31,7 @@
         <span class="start-chevron" aria-hidden="true"></span>
       </button>
       <div id="start-body" class="start-body">
-        <p id="hosted-intro" class="hosted-intro" hidden>See where your ancestors were born and buried, and how the family moved over time. Start with your FamilySearch tree or a GEDCOM file.</p>
+        <p id="hosted-intro" class="hosted-intro" hidden>See where your ancestors were born and buried, and how your family moved over time.</p>
         <section id="acct" class="acct" aria-label="FamilySearch account" hidden>
           <div id="acct-in" class="acct-row" hidden>
             <p class="acct-line">Signed in as <strong id="acct-name">—</strong> <span id="acct-env" class="acct-env"></span></p>
@@ -44,7 +44,6 @@
           <div id="acct-out" class="acct-row" hidden>
             <button type="button" id="acct-connect" class="ctrl-btn acct-connect">Connect FamilySearch Account</button>
             <p id="acct-hint" class="acct-hint"></p>
-            <p id="acct-soon" class="acct-soon" hidden>FamilySearch sign-in coming soon. Meanwhile, upload a GEDCOM file below. No account needed.</p>
             <details id="acct-setup" class="acct-setup">
               <summary>App Key Setup</summary>
               <form id="acct-config" class="acct-config" autocomplete="off">
@@ -92,25 +91,72 @@
           <button type="button" class="quick-pick quick-pick-all" data-ids="KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547">All 4 Grandparents</button>
         </div>
         </div>
-        <section id="gedcom" class="gedcom" aria-label="Upload a GEDCOM file" hidden>
-          <p class="start-label"><span id="gedcom-or">Or upload</span> a family tree file <small>(.ged, up to <span id="gedcom-max">10</span> MB, no account needed)</small></p>
-          <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-help">
-            <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED" hidden>
-            <span class="gedcom-drop-title">Drop a GEDCOM file here</span>
-            <span class="gedcom-drop-sub">or click to choose one</span>
-          </label>
-          <div id="gedcom-root" class="gedcom-root" hidden>
-            <label class="start-label" for="gedcom-root-select">Start the map from</label>
-            <div class="start-row">
-              <select id="gedcom-root-select" class="start-select gedcom-root-select"></select>
-              <button type="button" id="gedcom-root-go" class="acct-btn">Re-map</button>
+        <section id="gedcom" class="gedcom" aria-label="Upload a family tree file" hidden>
+          <div id="gedcom-hero" class="gedcom-hero">
+            <h2 id="gedcom-title" class="gedcom-title">Upload your family tree (.ged)</h2>
+            <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-privacy">
+              <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED" hidden>
+              <svg class="gedcom-drop-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span class="gedcom-drop-title">Drop your <code>.ged</code> (GEDCOM) file here, or click to choose a file</span>
+              <span class="gedcom-drop-sub">Up to <span id="gedcom-max">10</span> MB. No account needed.</span>
+            </label>
+            <p id="gedcom-privacy" class="gedcom-privacy"><span aria-hidden="true">&#128274;</span> <span id="gedcom-privacy-text">Stays private to your session — deleted when you leave</span></p>
+          </div>
+
+          <div id="gedcom-loaded" class="gedcom-loaded" hidden>
+            <p class="gedcom-file"><strong id="gedcom-filename">family-tree.ged</strong> <span id="gedcom-count" class="gedcom-count"></span></p>
+            <label class="start-label" for="gedcom-search">Starting person</label>
+            <input id="gedcom-search" class="start-input" type="search" placeholder="Search by name, e.g. Christensen" autocomplete="off" spellcheck="false">
+            <select id="gedcom-root-select" class="gedcom-list" size="6" aria-label="People in your file"></select>
+            <p id="gedcom-matches" class="gedcom-matches" aria-live="polite"></p>
+            <div class="gedcom-update">
+              <label class="gedcom-gens" for="gedcom-generations">Generations
+                <select id="gedcom-generations" class="start-select">
+                  <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+                  <option value="5">5</option><option value="6" selected>6</option><option value="7">7</option><option value="8">8</option>
+                </select>
+              </label>
+              <button type="button" id="gedcom-root-go" class="ctrl-btn gedcom-go" disabled>Update Map</button>
             </div>
           </div>
-          <p id="gedcom-help" class="gedcom-help">Export one from FamilySearch, Ancestry, MyHeritage, RootsMagic, Gramps and similar apps. The file is only used to draw your map. It is never shared and is deleted when you sign out or leave for a few hours.</p>
+
+          <button type="button" id="sample-btn" class="link-btn" hidden>Try sample map</button>
+
+          <details id="gedcom-guide" class="guide">
+            <summary>How to get a .ged file</summary>
+            <div class="guide-tabs" role="tablist" aria-label="Where is your family tree?">
+              <button type="button" role="tab" id="tab-fs" class="guide-tab is-active" aria-selected="true" aria-controls="panel-fs" data-tab="fs">FamilySearch</button>
+              <button type="button" role="tab" id="tab-anc" class="guide-tab" aria-selected="false" aria-controls="panel-anc" data-tab="anc" tabindex="-1">Ancestry</button>
+              <button type="button" role="tab" id="tab-mh" class="guide-tab" aria-selected="false" aria-controls="panel-mh" data-tab="mh" tabindex="-1">MyHeritage</button>
+            </div>
+            <div id="panel-fs" class="guide-panel" role="tabpanel" aria-labelledby="tab-fs">
+              <p class="guide-time">Free, about 5 minutes the first time</p>
+              <ol>
+                <li>Download the free <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic Essentials</a> (Windows or Mac).</li>
+                <li>Open it, then choose <strong>File → Import Data → FamilySearch</strong>. Sign in, pick yourself (or any ancestor) and how many generations to download (4–6 is a great start).</li>
+                <li>Choose <strong>File → Export Data → GEDCOM File</strong> and save the <code>.ged</code> file.</li>
+                <li>Drop that <code>.ged</code> file here. Your map builds automatically.</li>
+              </ol>
+            </div>
+            <div id="panel-anc" class="guide-panel" role="tabpanel" aria-labelledby="tab-anc" hidden>
+              <p class="guide-time">About 1 minute</p>
+              <ol>
+                <li>Open your tree, then go to <strong>Tree Settings → Export tree → Download your GEDCOM file</strong>.</li>
+                <li>Drop the downloaded <code>.ged</code> file here.</li>
+              </ol>
+            </div>
+            <div id="panel-mh" class="guide-panel" role="tabpanel" aria-labelledby="tab-mh" hidden>
+              <p class="guide-time">About 2 minutes</p>
+              <ol>
+                <li>Go to <strong>Family tree → Manage trees → Export to GEDCOM</strong> and download the file from the link they email you.</li>
+                <li>Drop the <code>.ged</code> file here.</li>
+              </ol>
+            </div>
+          </details>
         </section>
         <div id="start-extra" class="start-extra" hidden>
-          <button type="button" id="sample-btn" class="acct-btn ghost" hidden>Show sample map</button>
-          <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download>Download this map (HTML)</a>
+          <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another .ged</button>
+          <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download hidden>Download standalone map</a>
         </div>
         <div class="start-progress" aria-hidden="true"><span></span></div>
         <p id="start-status" class="start-status" role="status" aria-live="polite"></p>
