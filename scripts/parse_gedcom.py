@@ -1,0 +1,595 @@
+#!/usr/bin/env python3
+"""Parse a GEDCOM 5.5 / 5.5.1 / 7 file into a lineage JSON tree.
+
+Stdlib only. Run from the project root:
+
+    python3 scripts/parse_gedcom.py
+    python3 scripts/parse_gedcom.py --input data/my_family.ged --root-id @I1@ --max-generations 8
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+LINE_RE = re.compile(r"^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Za-z0-9_/+-]+)(?:\s(.*))?$")
+YEAR_TOKEN_RE = re.compile(r"\b([1-9]\d{2,3})\b")
+ISO_DATE_RE = re.compile(r"^(\d{4})(?:-\d{2}(?:-\d{2})?)?(?:[T ].*)?$")
+NAME_SURNAME_RE = re.compile(r"/([^/]*)/")
+
+
+def read_text(path: Path) -> str:
+    return decode_gedcom_bytes(path.read_bytes())
+
+
+def decode_gedcom_bytes(raw: bytes) -> str:
+    """Decode GEDCOM bytes: UTF-8 (with/without BOM), UTF-16 (BOM), else cp1252/latin-1."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    for encoding in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def parse_lines(text: str) -> list[dict[str, Any]]:
+    """Parse GEDCOM text into a flat list of records, merging CONC/CONT."""
+    records: list[dict[str, Any]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip("\r\n")
+        if not line.strip():
+            continue
+        # Some files indent with leading whitespace; strip only the left pad.
+        line = line.lstrip("\ufeff")
+        match = LINE_RE.match(line)
+        if not match:
+            # Tolerate soft-wrapped values by appending to the previous record.
+            if records and records[-1]["tag"] not in {"HEAD", "TRLR", "INDI", "FAM"}:
+                records[-1]["value"] = f"{records[-1].get('value') or ''}{line.strip()}"
+            continue
+        level = int(match.group(1))
+        xref = match.group(2)
+        tag = match.group(3).upper()
+        value = match.group(4) if match.group(4) is not None else ""
+        if value.endswith("\r"):
+            value = value[:-1]
+        records.append(
+            {
+                "level": level,
+                "xref": xref,
+                "tag": tag,
+                "value": value,
+                "children": [],
+            }
+        )
+
+    # Merge CONC/CONT into the preceding record's value, then drop them.
+    merged: list[dict[str, Any]] = []
+    for rec in records:
+        if rec["tag"] in {"CONC", "CONT"} and merged:
+            parent = merged[-1]
+            # CONT/CONC may be nested under the tag they continue; walk back
+            # to the nearest record at a shallower level if needed later.
+            if rec["tag"] == "CONT":
+                parent["value"] = f"{parent.get('value') or ''}\n{rec.get('value') or ''}"
+            else:
+                parent["value"] = f"{parent.get('value') or ''}{rec.get('value') or ''}"
+            continue
+        merged.append(rec)
+    return merged
+
+
+def build_tree(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Nest flat GEDCOM records by level into a forest of top-level records."""
+    roots: list[dict[str, Any]] = []
+    stack: list[dict[str, Any]] = []
+    for rec in records:
+        while stack and stack[-1]["level"] >= rec["level"]:
+            stack.pop()
+        if stack:
+            stack[-1]["children"].append(rec)
+        else:
+            roots.append(rec)
+        stack.append(rec)
+    return roots
+
+
+def child_values(record: dict[str, Any], tag: str) -> list[str]:
+    return [c.get("value") or "" for c in record.get("children", []) if c["tag"] == tag]
+
+
+def first_child(record: dict[str, Any], tag: str) -> dict[str, Any] | None:
+    for c in record.get("children", []):
+        if c["tag"] == tag:
+            return c
+    return None
+
+
+def first_value(record: dict[str, Any], tag: str) -> str | None:
+    child = first_child(record, tag)
+    if child is None:
+        return None
+    value = (child.get("value") or "").strip()
+    return value or None
+
+
+def extract_year(date_str: str | None) -> int | None:
+    """Best-effort integer year from flexible GEDCOM date strings."""
+    if not date_str:
+        return None
+    text = date_str.strip()
+    if not text:
+        return None
+
+    iso = ISO_DATE_RE.match(text)
+    if iso:
+        year = int(iso.group(1))
+        return year if 100 <= year <= 2100 else None
+
+    # Strip parenthetical comments often added by exporters.
+    cleaned = re.sub(r"\([^)]*\)", " ", text)
+    years = [int(y) for y in YEAR_TOKEN_RE.findall(cleaned) if 100 <= int(y) <= 2100]
+    if not years:
+        return None
+
+    upper = cleaned.upper()
+    ranged = (
+        upper.startswith("BET")
+        or " BET " in f" {upper} "
+        or upper.startswith("FROM")
+        or " FROM " in f" {upper} "
+        or (len(years) >= 2 and (" AND " in upper or " TO " in upper or "–" in text or "-" in text[4:]))
+    )
+    if ranged and len(years) >= 2:
+        return (years[0] + years[1]) // 2
+    return years[0]
+
+
+def event_from(record: dict[str, Any], tag: str) -> dict[str, Any] | None:
+    ev = first_child(record, tag)
+    if ev is None:
+        return None
+    date = first_value(ev, "DATE") or (ev.get("value") or "").strip() or None
+    place = first_value(ev, "PLAC")
+    if place:
+        place = re.sub(r"\s+", " ", place).strip(" ,")
+    year = extract_year(date)
+    if not date and not place and year is None:
+        return None
+    return {"date": date, "year": year, "place": place}
+
+
+def parse_name(indi: dict[str, Any]) -> tuple[str, str | None, str | None]:
+    raw = first_value(indi, "NAME") or ""
+    given = first_value(indi, "GIVN")
+    surname = first_value(indi, "SURN")
+    # NAME may itself have GIVN/SURN children.
+    name_rec = first_child(indi, "NAME")
+    if name_rec is not None:
+        given = first_value(name_rec, "GIVN") or given
+        surname = first_value(name_rec, "SURN") or surname
+    if not surname:
+        match = NAME_SURNAME_RE.search(raw)
+        if match:
+            surname = match.group(1).strip() or None
+    if not given:
+        given_part = NAME_SURNAME_RE.sub(" ", raw)
+        given = re.sub(r"\s+", " ", given_part).strip() or None
+    display = re.sub(r"/", "", raw)
+    display = re.sub(r"\s+", " ", display).strip()
+    if not display:
+        parts = [p for p in (given, surname) if p]
+        display = " ".join(parts) if parts else "Unknown"
+    return display, given, surname
+
+
+def normalize_xref(value: str | None) -> str | None:
+    if not value:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if text.startswith("@") and text.endswith("@"):
+        return text
+    return text
+
+
+def collect_people_and_families(
+    roots: list[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    people: dict[str, dict[str, Any]] = {}
+    families: dict[str, dict[str, Any]] = {}
+
+    for rec in roots:
+        tag = rec["tag"]
+        xref = rec.get("xref")
+        if tag == "INDI" and xref:
+            display, given, surname = parse_name(rec)
+            sex = (first_value(rec, "SEX") or "").strip().upper() or None
+            fsftid = first_value(rec, "_FSFTID") or first_value(rec, "EXID")
+            people[xref] = {
+                "id": xref,
+                "fsftid": fsftid,
+                "name": display,
+                "given": given,
+                "surname": surname,
+                "sex": sex,
+                "birth": event_from(rec, "BIRT"),
+                "death": event_from(rec, "DEAT"),
+                "burial": event_from(rec, "BURI"),
+                "fatherId": None,
+                "motherId": None,
+                "spouseIds": [],
+                "childIds": [],
+                "generation": None,
+            }
+        elif tag == "FAM" and xref:
+            families[xref] = {
+                "id": xref,
+                "husb": normalize_xref(first_value(rec, "HUSB")),
+                "wife": normalize_xref(first_value(rec, "WIFE")),
+                "children": [normalize_xref(v) for v in child_values(rec, "CHIL") if normalize_xref(v)],
+            }
+
+    for fam in families.values():
+        husb = fam["husb"] if fam["husb"] in people else None
+        wife = fam["wife"] if fam["wife"] in people else None
+        if husb and wife:
+            if wife not in people[husb]["spouseIds"]:
+                people[husb]["spouseIds"].append(wife)
+            if husb not in people[wife]["spouseIds"]:
+                people[wife]["spouseIds"].append(husb)
+        for child_id in fam["children"]:
+            if child_id not in people:
+                continue
+            if husb:
+                people[child_id]["fatherId"] = people[child_id]["fatherId"] or husb
+                if child_id not in people[husb]["childIds"]:
+                    people[husb]["childIds"].append(child_id)
+            if wife:
+                people[child_id]["motherId"] = people[child_id]["motherId"] or wife
+                if child_id not in people[wife]["childIds"]:
+                    people[wife]["childIds"].append(child_id)
+
+    return people, families
+
+
+def find_person(people: dict[str, dict[str, Any]], root_id: str | None) -> str | None:
+    if not root_id:
+        return None
+    needle = root_id.strip()
+    variants = {needle, needle.strip("@")}
+    if not needle.startswith("@"):
+        variants.add(f"@{needle}@")
+    for person in people.values():
+        if person["id"] in variants or person["id"].strip("@") in variants:
+            return person["id"]
+        fsftid = person.get("fsftid") or ""
+        if fsftid and fsftid in variants:
+            return person["id"]
+    return None
+
+
+def person_sort_year(person: dict[str, Any]) -> int:
+    for ev in (person.get("death"), person.get("burial"), person.get("birth")):
+        if ev and ev.get("year") is not None:
+            return int(ev["year"])
+    return -1
+
+
+def autodetect_root(people: dict[str, dict[str, Any]]) -> str | None:
+    if not people:
+        return None
+    # Prefer a person who has no children in this file (youngest generation)
+    # and the latest known year, so exports starting at "me" just work.
+    childless = [p for p in people.values() if not p["childIds"]]
+    pool = childless or list(people.values())
+    pool.sort(key=lambda p: (person_sort_year(p), p["id"]), reverse=True)
+    return pool[0]["id"]
+
+
+def assign_generations(
+    people: dict[str, dict[str, Any]],
+    root_id: str,
+    max_generations: int | None,
+) -> set[str]:
+    """Walk parents backward from root. Returns ids included in the ancestor cone."""
+    included: set[str] = set()
+    people[root_id]["generation"] = 0
+    included.add(root_id)
+    queue: deque[str] = deque([root_id])
+    while queue:
+        current_id = queue.popleft()
+        current = people[current_id]
+        next_gen = (current["generation"] or 0) + 1
+        if max_generations is not None and next_gen > max_generations:
+            continue
+        for parent_id in (current.get("fatherId"), current.get("motherId")):
+            if not parent_id or parent_id not in people:
+                continue
+            if parent_id in included:
+                continue
+            people[parent_id]["generation"] = next_gen
+            included.add(parent_id)
+            queue.append(parent_id)
+    return included
+
+
+def place_event_fallback(person: dict[str, Any], prefer: str = "birth") -> dict[str, Any] | None:
+    """Pick a located event, preferring birth then death then burial (or the reverse)."""
+    order = ("birth", "death", "burial") if prefer == "birth" else ("burial", "death", "birth")
+    for key in order:
+        ev = person.get(key)
+        if ev and ev.get("place"):
+            return {"kind": key, "place": ev["place"], "year": ev.get("year"), "date": ev.get("date")}
+    return None
+
+
+def build_edges(people: dict[str, dict[str, Any]], included: set[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    life_edges: list[dict[str, Any]] = []
+    lineage_edges: list[dict[str, Any]] = []
+
+    for person_id in included:
+        person = people[person_id]
+        origin = place_event_fallback(person, prefer="burial")
+        birth = place_event_fallback(person, prefer="birth")
+        # Life path is burial/death -> birth. Require both ends and a birth place
+        # so the line actually represents a life path, not a degenerate fallback.
+        birth_ev = person.get("birth") if person.get("birth") and person["birth"].get("place") else None
+        end = origin
+        start = birth_ev
+        if end and start and end.get("place"):
+            # Prefer burial, then death, as the "from" end.
+            from_kind = end["kind"] if end["kind"] in {"burial", "death"} else None
+            if from_kind:
+                life_edges.append(
+                    {
+                        "personId": person_id,
+                        "from": {
+                            "kind": from_kind,
+                            "place": end["place"],
+                            "year": end.get("year"),
+                            "date": end.get("date"),
+                        },
+                        "to": {
+                            "kind": "birth",
+                            "place": birth_ev["place"],
+                            "year": birth_ev.get("year"),
+                            "date": birth_ev.get("date"),
+                        },
+                    }
+                )
+
+        child_end = place_event_fallback(person, prefer="birth")
+        if not child_end:
+            continue
+        for parent_key, parent_id in (("fatherId", person.get("fatherId")), ("motherId", person.get("motherId"))):
+            if not parent_id or parent_id not in included:
+                continue
+            parent = people[parent_id]
+            parent_end = place_event_fallback(parent, prefer="birth")
+            if not parent_end:
+                continue
+            lineage_edges.append(
+                {
+                    "childId": person_id,
+                    "parentId": parent_id,
+                    "relationship": "father" if parent_key == "fatherId" else "mother",
+                    "from": {
+                        "kind": child_end["kind"],
+                        "place": child_end["place"],
+                        "year": child_end.get("year"),
+                        "date": child_end.get("date"),
+                        "personId": person_id,
+                    },
+                    "to": {
+                        "kind": parent_end["kind"],
+                        "place": parent_end["place"],
+                        "year": parent_end.get("year"),
+                        "date": parent_end.get("date"),
+                        "personId": parent_id,
+                    },
+                }
+            )
+
+    return life_edges, lineage_edges
+
+
+def default_input_path() -> Path:
+    data_dir = PROJECT_ROOT / "data"
+    ged_files = sorted(p for p in data_dir.glob("*.ged") if p.is_file())
+    non_sample = [p for p in ged_files if p.name.lower() != "sample_ancestry.ged"]
+    if non_sample:
+        return non_sample[0]
+    sample = data_dir / "sample_ancestry.ged"
+    if sample.exists():
+        return sample
+    if ged_files:
+        return ged_files[0]
+    return sample
+
+
+def parse_gedcom(
+    input_path: Path,
+    root_id: str | None = None,
+    max_generations: int | None = None,
+) -> dict[str, Any]:
+    tree = parse_gedcom_text(read_text(input_path), input_path.name, root_id, max_generations)
+    tree["meta"]["source"] = str(input_path)
+    tree.pop("candidates", None)
+    return tree
+
+
+def candidate_roots(people: dict[str, dict[str, Any]], limit: int = 300) -> list[dict[str, Any]]:
+    """People a visitor might want to start from: youngest generation first."""
+    def year(p: dict[str, Any], key: str) -> int | None:
+        ev = p.get(key)
+        return ev.get("year") if ev else None
+
+    pool = sorted(
+        people.values(),
+        key=lambda p: (bool(p["childIds"]), -(person_sort_year(p) if person_sort_year(p) >= 0 else -9999), p["name"] or ""),
+    )
+    return [
+        {
+            "id": p["id"],
+            "name": p["name"],
+            "birthYear": year(p, "birth"),
+            "deathYear": year(p, "death") or year(p, "burial"),
+            "hasParents": bool(p.get("fatherId") or p.get("motherId")),
+        }
+        for p in pool[:limit]
+    ]
+
+
+def parse_gedcom_text(
+    text: str,
+    source_name: str = "upload.ged",
+    root_id: str | None = None,
+    max_generations: int | None = None,
+    max_people: int | None = None,
+) -> dict[str, Any]:
+    """Parse GEDCOM text in memory (no files touched).
+
+    max_generations: 0 = root only, N = root plus N generations of ancestors.
+    max_people: if the ancestor cone is larger, drop whole generations until it fits.
+    Raises ValueError for unusable input (no individuals / unknown root).
+    """
+    records = parse_lines(text)
+    roots = build_tree(records)
+    people, families = collect_people_and_families(roots)
+    if not people:
+        raise ValueError("No individuals (INDI records) were found. Is this a GEDCOM .ged file?")
+
+    resolved_root = find_person(people, root_id) if root_id else autodetect_root(people)
+    if root_id and not resolved_root:
+        raise ValueError(f"Could not find person {root_id!r} in this file.")
+
+    truncated = False
+    included = assign_generations(people, resolved_root, max_generations)
+    if max_people and len(included) > max_people:
+        gens = max((people[i]["generation"] or 0) for i in included)
+        while len(included) > max_people and gens > 0:
+            gens -= 1
+            for p in people.values():
+                p["generation"] = None
+            included = assign_generations(people, resolved_root, gens)
+        truncated = True
+        max_generations = gens
+
+    life_edges, lineage_edges = build_edges(people, included)
+    people_out = [people[pid] for pid in sorted(included, key=lambda i: (people[i]["generation"] is None, people[i]["generation"] or 0, i))]
+
+    years = []
+    for person in people_out:
+        for ev in (person.get("birth"), person.get("death"), person.get("burial")):
+            if ev and ev.get("year") is not None:
+                years.append(int(ev["year"]))
+
+    return {
+        "meta": {
+            "source": source_name,
+            "sourceName": source_name,
+            "rootId": resolved_root,
+            "rootIds": [resolved_root],
+            "rootNames": [people[resolved_root]["name"]],
+            "requestedRootId": root_id,
+            "maxGenerations": max_generations,
+            "generationsRequested": (max_generations + 1) if max_generations is not None else None,
+            "truncatedToMaxPeople": max_people if truncated else None,
+            "personCount": len(people_out),
+            "totalPeopleInFile": len(people),
+            "familyCount": len(families),
+            "yearMin": min(years) if years else None,
+            "yearMax": max(years) if years else None,
+            "isExampleSource": source_name.lower() == "sample_ancestry.ged",
+            "generationScheme": "starting_person",
+            "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+        "people": people_out,
+        "life_edges": life_edges,
+        "lineage_edges": lineage_edges,
+        "candidates": candidate_roots(people),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Parse a GEDCOM file into data/parsed_tree.json for the ancestry map."
+    )
+    parser.add_argument(
+        "--input",
+        "-i",
+        type=Path,
+        default=None,
+        help="Path to a .ged file. Defaults to the first non-sample file in data/, else sample_ancestry.ged.",
+    )
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "parsed_tree.json",
+        help="Output JSON path (default: data/parsed_tree.json).",
+    )
+    parser.add_argument(
+        "--root-id",
+        dest="root_id",
+        default=None,
+        help="Starting person xref (@I1@) or FamilySearch _FSFTID. Auto-detected if omitted.",
+    )
+    parser.add_argument(
+        "--max-generations",
+        dest="max_generations",
+        type=int,
+        default=None,
+        help="Include only this many generations backward from the starting person (0 = starting person only).",
+    )
+    args = parser.parse_args(argv)
+
+    input_path = (args.input or default_input_path()).expanduser()
+    if not input_path.is_absolute():
+        candidate = (Path.cwd() / input_path).resolve()
+        if not candidate.exists():
+            candidate = (PROJECT_ROOT / input_path).resolve()
+        input_path = candidate
+    if not input_path.exists():
+        raise SystemExit(f"GEDCOM file not found: {input_path}")
+
+    output_path = args.output.expanduser()
+    if not output_path.is_absolute():
+        output_path = (Path.cwd() / output_path).resolve()
+        if not output_path.parent.exists():
+            output_path = (PROJECT_ROOT / args.output).resolve()
+
+    try:
+        tree = parse_gedcom(input_path, root_id=args.root_id, max_generations=args.max_generations)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(tree, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    meta = tree["meta"]
+    print(f"Parsed {meta['personCount']} people from {input_path.name}")
+    print(f"Root: {meta['rootId'] or '(none)'}")
+    print(f"Life edges (burial/death → birth): {len(tree['life_edges'])}")
+    print(f"Lineage edges (child → parent): {len(tree['lineage_edges'])}")
+    if meta["yearMin"] is not None:
+        print(f"Year range: {meta['yearMin']}–{meta['yearMax']}")
+    print(f"Wrote {output_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

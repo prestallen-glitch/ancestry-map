@@ -1,0 +1,968 @@
+#!/usr/bin/env python3
+"""Geocode places from parsed_tree.json and write the Leaflet map dataset.
+
+Stdlib only. Honors OpenStreetMap Nominatim's 1 request/second policy.
+
+    python3 scripts/geocode_places.py --no-network
+    python3 scripts/geocode_places.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+import os  # noqa: E402
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Hosted deployments should point NOMINATIM_URL at their own / a commercial
+# Nominatim-compatible endpoint, and set NOMINATIM_USER_AGENT with a contact.
+NOMINATIM_URL = os.environ.get("NOMINATIM_URL") or "https://nominatim.openstreetmap.org/search"
+USER_AGENT = os.environ.get("NOMINATIM_USER_AGENT") or (
+    "AncestryMap/1.0 (personal genealogy visualization; "
+    "local offline-capable geocoder; https://www.openstreetmap.org)"
+)
+# Cap on live geocoding requests per run (0 = unlimited). Hosted mode sets this.
+MAX_QUERIES = int(os.environ.get("ANCESTRY_MAP_MAX_GEOCODE_QUERIES") or 0)
+# Shared lock/timestamp file so *all* processes on this machine together stay
+# within Nominatim's 1 request/second policy.
+THROTTLE_FILE = Path(os.environ.get("ANCESTRY_MAP_GEOCODE_THROTTLE") or (Path(os.environ.get("TMPDIR") or "/tmp") / "ancestry-map-nominatim.lock"))
+MIN_REQUEST_INTERVAL = 1.05  # seconds; stay safely under 1 req/sec
+DROP_PREFIX_WORDS = (
+    "cemetery",
+    "graveyard",
+    "memorial",
+    "churchyard",
+    "church",
+    "township",
+    "twp",
+    "parish",
+    "ward",
+    "precinct",
+    "burial",
+    "grounds",
+)
+SITE_TOKENS = {
+    "cemetery",
+    "cemetary",
+    "graveyard",
+    "memorial",
+    "churchyard",
+    "church",
+    "park",
+    "township",
+    "twp",
+    "parish",
+    "ward",
+    "precinct",
+    "burial",
+    "grounds",
+}
+COUNTRY_SYNONYMS = {
+    "usa": "United States",
+    "u.s.": "United States",
+    "u.s.a.": "United States",
+    "us": "United States",
+    "united states of america": "United States",
+    "united states": "United States",
+    "uk": "United Kingdom",
+    "u.k.": "United Kingdom",
+    "great britain": "United Kingdom",
+    "sverige": "Sweden",
+    "danmark": "Denmark",
+    "norge": "Norway",
+    "deutschland": "Germany",
+    "south wales": "Wales",
+    "cymru": "Wales",
+    "wales": "Wales",
+    "england": "England",
+    "scotland": "Scotland",
+}
+# Typo / historic spellings applied to individual place segments.
+LOCALITY_ALIASES = {
+    "sabinah": "Sabinal",
+    "aberamman": "Aberaman",
+    "omby": "Ombey",
+    "malmöhus": "Skåne",
+    "malmohus": "Skåne",
+    "rönneberg": "Rönneberga",
+    "ronneberg": "Rönneberga",
+}
+# Full-string aliases for places that need a modern or corrected locality.
+PLACE_ALIASES = {
+    "florence nebraska, united states": "Florence, Omaha, Nebraska, United States",
+    "florence, nebraska, united states": "Florence, Omaha, Nebraska, United States",
+    "florence, nebraska": "Florence, Omaha, Nebraska, United States",
+    "near omby, utah territory, united states": "Ombey, Box Elder County, Utah, United States",
+    "near omby, utah territory": "Ombey, Box Elder County, Utah, United States",
+    "near omby, utah, united states": "Ombey, Box Elder County, Utah, United States",
+    "omby, utah territory, united states": "Ombey, Box Elder County, Utah, United States",
+    "omby, utah, united states": "Ombey, Box Elder County, Utah, United States",
+    "ombey, utah, united states": "Ombey, Box Elder County, Utah, United States",
+    "ombey, utah territory, united states": "Ombey, Box Elder County, Utah, United States",
+    "aberamman, glamorgan, south wales": "Aberaman, Wales, United Kingdom",
+    "aberaman, glamorgan, south wales": "Aberaman, Wales, United Kingdom",
+    "aberaman, glamorgan, wales": "Aberaman, Wales, United Kingdom",
+    "aberamman, glamorgan, wales": "Aberaman, Wales, United Kingdom",
+    "aberaman, glamorgan, wales, united kingdom": "Aberaman, Wales, United Kingdom",
+    "aberamman, glamorgan, wales, united kingdom": "Aberaman, Wales, United Kingdom",
+}
+# Extra candidates to try after a primary alias (e.g. a vanished hamlet).
+PLACE_ALIAS_FALLBACKS = {
+    "ombey, box elder county, utah, united states": [
+        "Box Elder County, Utah, United States",
+    ],
+}
+US_STATE_ABBREV = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas",
+    "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware",
+    "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho",
+    "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas",
+    "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland",
+    "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi",
+    "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
+    "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
+    "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
+    "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina",
+    "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah",
+    "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia",
+    "WI": "Wisconsin", "WY": "Wyoming", "DC": "District of Columbia",
+}
+US_STATE_NAMES = {name.lower() for name in US_STATE_ABBREV.values()}
+US_STATE_NAMES.update(code.lower() for code in US_STATE_ABBREV)
+COARSE_ADMIN_NAMES = US_STATE_NAMES | {
+    "united states",
+    "usa",
+    "denmark",
+    "england",
+    "united kingdom",
+    "scotland",
+    "wales",
+    "ireland",
+    "sweden",
+    "norway",
+    "germany",
+    "canada",
+    "mexico",
+    "france",
+    "italy",
+    "spain",
+    "australia",
+    "new zealand",
+}
+
+
+def load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_json(path: Path, data: Any) -> None:
+    """Atomic write (temp file + rename) so concurrent readers never see half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class _FileLock:
+    """Best-effort inter-process lock (fcntl on Unix; no-op elsewhere)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.fh = None
+
+    def __enter__(self) -> "_FileLock":
+        try:
+            import fcntl
+
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.fh = open(self.path, "a+")
+            fcntl.flock(self.fh, fcntl.LOCK_EX)
+        except (ImportError, OSError):
+            self.fh = None
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        if self.fh:
+            try:
+                import fcntl
+
+                fcntl.flock(self.fh, fcntl.LOCK_UN)
+            finally:
+                self.fh.close()
+
+
+def save_cache_merged(path: Path, cache: dict[str, Any]) -> None:
+    """Merge successful place->coordinate hits into the shared cache file.
+
+    Several builds may run at once (hosted mode): re-read the file under a lock
+    and add our hits instead of overwriting entries other processes just wrote.
+    The cache only ever holds public place names and coordinates.
+    """
+    with _FileLock(path.with_name(path.name + ".lock")):
+        current: dict[str, Any] = {}
+        if path.exists():
+            try:
+                data = load_json(path)
+                current = data.get("places", data) if isinstance(data, dict) else {}
+            except (OSError, json.JSONDecodeError):
+                current = {}
+        for key, value in cache.items():
+            if cache_hit(value) and not cache_hit(current.get(key)):
+                current[key] = value
+        save_json(path, current)
+
+
+def normalize_place(place: str | None) -> str | None:
+    if not place:
+        return None
+    text = " ".join(place.split()).strip(" ,")
+    return text or None
+
+
+def split_place_parts(place: str) -> list[str]:
+    return [p.strip() for p in re.sub(r"\s*,\s*", ",", place).split(",") if p.strip()]
+
+
+def alias_key(place: str) -> str:
+    text = re.sub(r"\s*,\s*", ", ", " ".join(place.split())).strip(" ,").lower()
+    return text
+
+
+def lookup_place_alias(place: str | None) -> str | None:
+    if not place:
+        return None
+    return PLACE_ALIASES.get(alias_key(place))
+
+
+NEAR_PREFIX_RE = re.compile(r"^(?:near|nr\.?|just\s+near)\s+", re.IGNORECASE)
+DASH_SITE_RE = re.compile(r"^(?P<town>.+?)\s+[-–—]\s+(?P<site>.+)$")
+UK_COUNTRY_NAMES = {"england", "scotland", "wales", "northern ireland"}
+
+
+def admin_names_for_split() -> list[str]:
+    names = set(US_STATE_ABBREV.values())
+    names.update(COUNTRY_SYNONYMS.values())
+    names.update({"United Kingdom", "England", "Scotland", "Wales", "Sweden", "Denmark", "Norway"})
+    return sorted(names, key=len, reverse=True)
+
+
+def split_stuck_admin(part: str) -> list[str]:
+    """Split 'Florence Nebraska' or 'Utah United States' into separate parts."""
+    text = " ".join(part.split()).strip()
+    if not text or "," in text:
+        return [text] if text else []
+    for admin in admin_names_for_split():
+        match = re.match(
+            rf"^(?P<head>.+?)\s+(?P<admin>{re.escape(admin)})$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if not match:
+            continue
+        head = match.group("head").strip()
+        if not head or head.lower() in {"county", "parish", "state", "city"}:
+            continue
+        return [head, match.group("admin")]
+    return [text]
+
+
+def rewrite_part(part: str) -> str:
+    text = " ".join(part.split()).strip(" ,")
+    text = NEAR_PREFIX_RE.sub("", text).strip()
+    text = re.sub(r"\bcemetary\b", "Cemetery", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bCo\.?$", "County", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+Territory$", "", text, flags=re.IGNORECASE).strip()
+    lowered = text.lower().rstrip(".")
+    if lowered in LOCALITY_ALIASES:
+        text = LOCALITY_ALIASES[lowered]
+        lowered = text.lower().rstrip(".")
+    if lowered in COUNTRY_SYNONYMS:
+        return COUNTRY_SYNONYMS[lowered]
+    if text.isalpha() and len(text) == 2 and text.upper() in US_STATE_ABBREV:
+        return US_STATE_ABBREV[text.upper()]
+    return text
+
+
+def rewrite_place(place: str) -> str | None:
+    """Fix historic / abbreviated / typo-ridden genealogy place strings for search."""
+    direct = lookup_place_alias(place)
+    if direct:
+        return direct
+
+    leading_comma = bool(place) and place.lstrip().startswith(",")
+    raw_parts: list[str] = []
+    for part in re.sub(r"\s*,\s*", ",", place).split(","):
+        raw_parts.extend(split_stuck_admin(part.strip()))
+    parts = [p for p in raw_parts if p]
+
+    if parts:
+        dashed = DASH_SITE_RE.match(parts[0])
+        if dashed:
+            site = dashed.group("site").strip()
+            town = dashed.group("town").strip()
+            if re.search(r"cemetery|cemetary|graveyard|memorial|churchyard", site, flags=re.IGNORECASE):
+                parts = [site, town] + parts[1:]
+
+    parts = [rewrite_part(p) for p in parts]
+    parts = [p for p in parts if p]
+
+    if leading_comma and parts and not re.search(r"\b(county|parish|shire)\b", parts[0], flags=re.IGNORECASE):
+        parts[0] = f"{parts[0]} County"
+
+    deduped: list[str] = []
+    for part in parts:
+        if not deduped or deduped[-1].lower() != part.lower():
+            deduped.append(part)
+    parts = deduped
+    if parts:
+        last = parts[-1].lower()
+        has_us_state = any(p.lower() in US_STATE_NAMES for p in parts)
+        if has_us_state and last not in {"united states", "canada", "mexico"}:
+            parts.append("United States")
+        elif last in UK_COUNTRY_NAMES:
+            parts.append("United Kingdom")
+    text = ", ".join(parts).strip(" ,")
+    aliased = lookup_place_alias(text)
+    if aliased:
+        return aliased
+    return text or None
+
+
+def is_coarse_admin(place: str) -> bool:
+    parts = [rewrite_part(p).lower() for p in split_place_parts(place)]
+    parts = [p for p in parts if p]
+    if not parts:
+        return True
+    # "Utah, United States" or "Utah Territory, United States" is too vague to plot.
+    if all(p in COARSE_ADMIN_NAMES for p in parts):
+        return True
+    return False
+
+
+def segment_is_site_prefix(segment: str) -> bool:
+    tokens = re.findall(r"[a-z0-9]+", segment.lower())
+    return any(token in SITE_TOKENS or token in DROP_PREFIX_WORDS for token in tokens)
+
+
+def strip_site_tokens(segment: str) -> str | None:
+    """Turn 'Chesterfield Cemetery' or 'Wasatch Lawn Memorial Park' into a locality."""
+    kept = []
+    for token in segment.split():
+        key = re.sub(r"[^a-z0-9]", "", token.lower())
+        if key and key not in SITE_TOKENS and key not in DROP_PREFIX_WORDS:
+            kept.append(token)
+    text = " ".join(kept).strip(" ,")
+    return text or None
+
+
+ENGLISH_TOPONYM_SECONDS = {
+    "bank",
+    "green",
+    "heath",
+    "cross",
+    "end",
+    "hill",
+    "common",
+    "dale",
+    "moor",
+    "bridge",
+    "ford",
+    "wood",
+}
+
+
+def first_segment_spelling_variants(segment: str) -> list[str]:
+    """Try common English village spellings: Alsager Bank → Alsagers Bank."""
+    variants = [segment]
+    tokens = segment.split()
+    if (
+        len(tokens) >= 2
+        and tokens[1].lower().rstrip(".") in ENGLISH_TOPONYM_SECONDS
+        and not tokens[0].endswith("s")
+        and not tokens[0].endswith("'s")
+    ):
+        tail = " ".join(tokens[1:])
+        variants.append(f"{tokens[0]}s {tail}")
+        variants.append(f"{tokens[0]}'s {tail}")
+    return variants
+
+
+def normalize_match_text(text: str) -> str:
+    lowered = text.lower().replace("saint ", "st ").replace("st. ", "st ")
+    lowered = re.sub(r"[^a-z0-9\s]", " ", lowered)
+    return " ".join(lowered.split())
+
+
+def result_matches_query(query: str, display_name: str | None) -> bool:
+    """Reject a Nominatim hit that ignored the locality we actually asked for."""
+    if not display_name:
+        return True
+    parts = split_place_parts(query)
+    if not parts:
+        return True
+    first = normalize_match_text(parts[0])
+    tokens = [t for t in first.split() if t not in {"the", "of", "and", "city"}]
+    generic = SITE_TOKENS | set(DROP_PREFIX_WORDS)
+    distinctive = [t for t in tokens if t not in generic] or tokens
+    haystack_tokens = set(normalize_match_text(display_name).split())
+    return all(token in haystack_tokens for token in distinctive)
+
+
+def collect_places(tree: dict[str, Any]) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def add(place: str | None) -> None:
+        text = normalize_place(place)
+        if text and text not in seen:
+            seen.add(text)
+            found.append(text)
+
+    for person in tree.get("people", []):
+        for key in ("birth", "death", "burial"):
+            ev = person.get(key) or {}
+            add(ev.get("place"))
+    for edge in tree.get("life_edges", []) + tree.get("lineage_edges", []):
+        add((edge.get("from") or {}).get("place"))
+        add((edge.get("to") or {}).get("place"))
+    return found
+
+
+def place_candidates(place: str) -> list[str]:
+    """Progressively simplify a place, with historic and typo-aware rewrites."""
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    def push(text: str | None, allow_coarse: bool = False) -> None:
+        if not text:
+            return
+        text = " ".join(text.split()).strip(" ,")
+        if not text or text in seen:
+            return
+        if not allow_coarse and is_coarse_admin(text):
+            return
+        seen.add(text)
+        candidates.append(text)
+
+    original = normalize_place(place) or place
+    # Keep the pre-strip original so a leading comma can be detected.
+    rewritten = rewrite_place(place) or rewrite_place(original)
+    # State-level queries are allowed only when the input itself is state-level
+    # ("Utah Territory, United States", "Louisiana, United States"), never as a
+    # fallback from a more specific town or cemetery string.
+    original_is_coarse = is_coarse_admin(rewritten or original) and is_coarse_admin(original)
+    # "Utah Territory, United States" rewrites to "Utah, United States" — still coarse.
+    if rewritten and is_coarse_admin(rewritten) and is_coarse_admin(
+        re.sub(r"\bTerritory\b", "", original, flags=re.IGNORECASE) if original else original
+    ):
+        original_is_coarse = True
+    # If rewrite added a town (Florence, Omaha, ...) it is no longer coarse.
+    if rewritten and not is_coarse_admin(rewritten):
+        original_is_coarse = False
+    push(original, allow_coarse=original_is_coarse)
+    push(rewritten, allow_coarse=original_is_coarse)
+    if rewritten:
+        for fallback in PLACE_ALIAS_FALLBACKS.get(alias_key(rewritten), []):
+            push(fallback)
+
+    for source in (rewritten, original):
+        if not source:
+            continue
+        parts = split_place_parts(source)
+        if not parts:
+            continue
+        # Spelling variants on the locality ("Alsager Bank" → "Alsagers Bank").
+        for variant in first_segment_spelling_variants(parts[0])[1:]:
+            push(", ".join([variant] + parts[1:]))
+            if len(parts) >= 3:
+                push(", ".join([variant] + parts[-2:]))
+
+        # Keep cemetery/park names in the query before falling back to the town.
+        # "Inkom Cemetery, Idaho, United States" succeeds when the full string does not.
+        if len(parts) >= 4:
+            push(", ".join([parts[0]] + parts[-2:]))
+        if len(parts) >= 5:
+            push(", ".join([parts[0], parts[1]] + parts[-2:]))
+        if segment_is_site_prefix(parts[0]) and len(parts) >= 3:
+            push(", ".join([parts[0]] + parts[-2:]))
+
+        # "Chesterfield Cemetery" / "Coffey Cemetery, Downing, ...":
+        # try the host town before treating the cemetery's name as a city
+        # (otherwise "Coffey, Missouri" can resolve to a different town).
+        if segment_is_site_prefix(parts[0]):
+            if len(parts) > 1:
+                push(", ".join(parts[1:]))
+                if len(parts) >= 3:
+                    push(", ".join(parts[1:2] + parts[-2:]))
+            locality = strip_site_tokens(parts[0])
+            if locality:
+                push(", ".join([locality] + parts[1:]))
+                if len(parts) >= 3:
+                    push(", ".join([locality] + parts[-2:]))
+        # Drop leading site / sub-locality segments, but keep a city-level remainder.
+        start = 1 if segment_is_site_prefix(parts[0]) else 0
+        for i in range(start, max(len(parts) - 2, start)):
+            push(", ".join(parts[i:]))
+        if len(parts) >= 3:
+            push(", ".join(parts[-3:]))
+        # Last two parts only when the first of them is a locality, not a state.
+        if len(parts) >= 2:
+            locality = rewrite_part(parts[-2]).lower()
+            push(", ".join(parts[-2:]), allow_coarse=locality not in COARSE_ADMIN_NAMES)
+    return candidates
+
+
+def load_cache(paths: list[Path]) -> dict[str, Any]:
+    cache: dict[str, Any] = {}
+    for path in paths:
+        if not path.exists():
+            continue
+        try:
+            data = load_json(path)
+        except json.JSONDecodeError as exc:
+            print(f"Warning: could not read cache {path}: {exc}", file=sys.stderr)
+            continue
+        if isinstance(data, dict) and "places" in data and isinstance(data["places"], dict):
+            data = data["places"]
+        if not isinstance(data, dict):
+            continue
+        for key, value in data.items():
+            place_key = normalize_place(str(key))
+            if not place_key or not isinstance(value, dict):
+                continue
+            # Later files do not overwrite an existing successful hit.
+            existing = cache.get(place_key)
+            if existing and existing.get("lat") is not None:
+                continue
+            cache[place_key] = value
+    return cache
+
+
+def cache_hit(entry: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not entry:
+        return None
+    try:
+        lat = float(entry["lat"])
+        lon = float(entry["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return {
+        "lat": lat,
+        "lon": lon,
+        "display_name": entry.get("display_name") or entry.get("displayName"),
+        "resolved_query": entry.get("resolved_query") or entry.get("resolvedQuery") or entry.get("query"),
+        "source": entry.get("source") or "cache",
+    }
+
+
+class NominatimClient:
+    def __init__(self, enabled: bool) -> None:
+        self.enabled = enabled
+        self._last_request = 0.0
+        self.queries = 0
+
+    def _throttle(self) -> None:
+        elapsed = time.monotonic() - self._last_request
+        if elapsed < MIN_REQUEST_INTERVAL:
+            time.sleep(MIN_REQUEST_INTERVAL - elapsed)
+        # Machine-wide spacing across concurrent processes (hosted mode).
+        with _FileLock(THROTTLE_FILE):
+            stamp = THROTTLE_FILE.with_suffix(".stamp")
+            try:
+                last = float(stamp.read_text() or 0)
+            except (OSError, ValueError):
+                last = 0.0
+            wait = last + MIN_REQUEST_INTERVAL - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                stamp.write_text(str(time.time()))
+            except OSError:
+                pass
+
+    def search(self, query: str) -> dict[str, Any] | None:
+        if not self.enabled:
+            return None
+        if MAX_QUERIES and self.queries >= MAX_QUERIES:
+            if self.queries == MAX_QUERIES:
+                print(f"  Geocoding cap of {MAX_QUERIES} lookups reached for this map.", file=sys.stderr)
+                self.queries += 1
+            return None
+        params = urllib.parse.urlencode(
+            {
+                "q": query,
+                "format": "jsonv2",
+                "limit": "1",
+                "addressdetails": "0",
+            }
+        )
+        url = f"{NOMINATIM_URL}?{params}"
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        self._throttle()
+        self._last_request = time.monotonic()
+        self.queries += 1
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            print(f"  Nominatim error for {query!r}: {exc}", file=sys.stderr)
+            return None
+        if not payload:
+            return None
+        hit = payload[0]
+        try:
+            return {
+                "lat": float(hit["lat"]),
+                "lon": float(hit["lon"]),
+                "display_name": hit.get("display_name"),
+                "resolved_query": query,
+                "source": "nominatim",
+            }
+        except (KeyError, TypeError, ValueError):
+            return None
+
+
+def geocode_place(
+    place: str,
+    cache: dict[str, Any],
+    client: NominatimClient,
+) -> dict[str, Any] | None:
+    direct = cache_hit(cache.get(place))
+    if direct:
+        return direct
+
+    for candidate in place_candidates(place):
+        cached = cache_hit(cache.get(candidate))
+        if cached:
+            # Remember the original place string so later runs skip lookups.
+            cache[place] = {
+                "lat": cached["lat"],
+                "lon": cached["lon"],
+                "display_name": cached.get("display_name"),
+                "resolved_query": cached.get("resolved_query") or candidate,
+                "source": cached.get("source") or "cache",
+            }
+            return cache_hit(cache[place])
+        if not client.enabled:
+            continue
+        print(f"  Querying Nominatim: {candidate}")
+        result = client.search(candidate)
+        if result and not result_matches_query(candidate, result.get("display_name")):
+            print(
+                f"    Skipping mismatched hit for {candidate!r}: {result.get('display_name')!r}",
+                file=sys.stderr,
+            )
+            result = None
+        if result:
+            cache[place] = result
+            if candidate != place and candidate not in cache:
+                cache[candidate] = result
+            return result
+        # Remember failed candidate lookups as empty so we do not re-query
+        # the same missing locality within this run; do not persist misses
+        # as coordinates.
+    return None
+
+
+def attach_coords(event: dict[str, Any] | None, lookup: dict[str, dict[str, Any] | None]) -> dict[str, Any] | None:
+    if not event:
+        return None
+    out = dict(event)
+    place = normalize_place(event.get("place"))
+    hit = lookup.get(place) if place else None
+    if hit:
+        out["lat"] = hit["lat"]
+        out["lon"] = hit["lon"]
+        out["displayName"] = hit.get("display_name")
+    else:
+        out["lat"] = None
+        out["lon"] = None
+    return out
+
+
+def has_coords(event: dict[str, Any] | None) -> bool:
+    return bool(event) and event.get("lat") is not None and event.get("lon") is not None
+
+
+def generation_label(generation: int | None, scheme: str | None = None) -> str | None:
+    if generation is None:
+        return None
+    scheme = (scheme or "starting_person").strip().lower()
+    if scheme in {"grandparents", "grandparent"}:
+        # Generation 0 is the four grandparents, not a single starting person.
+        if generation <= 0:
+            return "Grandparents"
+        if generation == 1:
+            return "Great-Grandparents"
+        return f"{generation}x Great-Grandparents"
+    labels = {
+        0: "Starting person",
+        1: "Parents",
+        2: "Grandparents",
+        3: "Great-grandparents",
+    }
+    if generation in labels:
+        return labels[generation]
+    # 4 -> 2x Great-grandparents, 5 -> 3x Great-grandparents, ...
+    return f"{generation - 2}x Great-grandparents"
+
+
+def build_map_data(
+    tree: dict[str, Any],
+    lookup: dict[str, dict[str, Any] | None],
+    ungeocoded: list[str],
+    is_example: bool,
+) -> dict[str, Any]:
+    people_out: list[dict[str, Any]] = []
+    markers: list[dict[str, Any]] = []
+    person_index: dict[str, dict[str, Any]] = {}
+    scheme = (tree.get("meta") or {}).get("generationScheme") or "starting_person"
+
+    for person in tree.get("people", []):
+        enriched = dict(person)
+        enriched["birth"] = attach_coords(person.get("birth"), lookup)
+        enriched["death"] = attach_coords(person.get("death"), lookup)
+        enriched["burial"] = attach_coords(person.get("burial"), lookup)
+        enriched["generationLabel"] = generation_label(person.get("generation"), scheme)
+        people_out.append(enriched)
+        person_index[person["id"]] = enriched
+
+        for kind, ev in (("birth", enriched.get("birth")), ("burial", enriched.get("burial"))):
+            # If burial coordinates are missing, fall back to death for a burial-style marker.
+            if kind == "burial" and not has_coords(ev):
+                ev = enriched.get("death")
+                if has_coords(ev):
+                    ev = dict(ev)
+                    ev["kind_fallback"] = "death"
+            if not has_coords(ev):
+                continue
+            year = ev.get("year")
+            markers.append(
+                {
+                    "id": f"{kind}:{person['id']}",
+                    "personId": person["id"],
+                    "kind": kind,
+                    "lat": ev["lat"],
+                    "lon": ev["lon"],
+                    "place": ev.get("place"),
+                    "displayName": ev.get("displayName"),
+                    "year": year,
+                    "date": ev.get("date"),
+                    "name": person.get("name"),
+                    "generation": person.get("generation"),
+                    "generationLabel": enriched.get("generationLabel"),
+                    "usedDeathFallback": ev.get("kind_fallback") == "death",
+                }
+            )
+
+    edges: list[dict[str, Any]] = []
+    for life in tree.get("life_edges", []):
+        frm = attach_coords(life.get("from"), lookup)
+        to = attach_coords(life.get("to"), lookup)
+        if not has_coords(frm) or not has_coords(to):
+            continue
+        person = person_index.get(life["personId"], {})
+        edges.append(
+            {
+                "id": f"life:{life['personId']}",
+                "kind": "life",
+                "personId": life["personId"],
+                "name": person.get("name"),
+                "generation": person.get("generation"),
+                "from": frm,
+                "to": to,
+            }
+        )
+
+    for lin in tree.get("lineage_edges", []):
+        frm = attach_coords(lin.get("from"), lookup)
+        to = attach_coords(lin.get("to"), lookup)
+        if not has_coords(frm) or not has_coords(to):
+            continue
+        child = person_index.get(lin["childId"], {})
+        parent = person_index.get(lin["parentId"], {})
+        edges.append(
+            {
+                "id": f"lineage:{lin['childId']}:{lin['parentId']}",
+                "kind": "lineage",
+                "childId": lin["childId"],
+                "parentId": lin["parentId"],
+                "relationship": lin.get("relationship"),
+                "childName": child.get("name"),
+                "parentName": parent.get("name"),
+                "generation": parent.get("generation"),
+                "from": frm,
+                "to": to,
+            }
+        )
+
+    years: list[int] = []
+    for person in people_out:
+        for ev in (person.get("birth"), person.get("death"), person.get("burial")):
+            if ev and ev.get("year") is not None:
+                years.append(int(ev["year"]))
+    year_min = min(years) if years else 1800
+    # Timeline starts at "present" or the most recent death, whichever is later-looking.
+    # Use the current year so a living starting person still has a present-day left edge.
+    current_year = datetime.now().year
+    year_max = max(years + [current_year]) if years else current_year
+
+    generations = [p.get("generation") for p in people_out if p.get("generation") is not None]
+    meta = dict(tree.get("meta") or {})
+    meta.update(
+        {
+            "geocodedPlaceCount": sum(1 for place in lookup.values() if place),
+            "placeCount": len(lookup),
+            "ungeocodedPlaces": ungeocoded,
+            "markerCount": len(markers),
+            "edgeCount": len(edges),
+            "mapGeneratedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    )
+
+    return {
+        "isExampleData": is_example,
+        "meta": meta,
+        "yearBounds": {"min": year_min, "max": year_max},
+        "generations": {
+            "min": min(generations) if generations else 0,
+            "max": max(generations) if generations else 0,
+        },
+        "people": people_out,
+        "markers": markers,
+        "edges": edges,
+    }
+
+
+def resolve_path(path: Path) -> Path:
+    path = path.expanduser()
+    if path.is_absolute():
+        return path
+    cwd_candidate = (Path.cwd() / path).resolve()
+    if cwd_candidate.exists() or cwd_candidate.parent.exists():
+        return cwd_candidate
+    return (PROJECT_ROOT / path).resolve()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Geocode places in parsed_tree.json and write web/data/ancestry_map_data.json."
+    )
+    parser.add_argument(
+        "--input",
+        "-i",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "parsed_tree.json",
+        help="Parsed tree JSON (default: data/parsed_tree.json).",
+    )
+    parser.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        default=PROJECT_ROOT / "web" / "data" / "ancestry_map_data.json",
+        help="Map dataset JSON (default: web/data/ancestry_map_data.json).",
+    )
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "geocode_cache.json",
+        help="Writable geocode cache (default: data/geocode_cache.json).",
+    )
+    parser.add_argument(
+        "--sample-cache",
+        dest="sample_cache",
+        type=Path,
+        default=PROJECT_ROOT / "data" / "sample_geocode_cache.json",
+        help="Read-only fallback cache used for the example dataset and --no-network runs.",
+    )
+    parser.add_argument(
+        "--no-network",
+        action="store_true",
+        help="Do not query Nominatim; use only cached / pre-seeded coordinates.",
+    )
+    parser.add_argument(
+        "--example",
+        action="store_true",
+        help="Force isExampleData=true in the map dataset.",
+    )
+    args = parser.parse_args(argv)
+
+    input_path = resolve_path(args.input)
+    output_path = resolve_path(args.output)
+    cache_path = resolve_path(args.cache)
+    sample_cache_path = resolve_path(args.sample_cache)
+
+    if not input_path.exists():
+        raise SystemExit(f"Parsed tree not found: {input_path}\nRun scripts/parse_gedcom.py first.")
+
+    tree = load_json(input_path)
+    places = collect_places(tree)
+    # Seed from the sample cache first, then the writable cache (which wins on conflict
+    # only if the sample did not already have coordinates — load_cache keeps first hit).
+    # We want the writable cache to override sample coords when the user has rerun
+    # Nominatim, so load sample first, then let a second pass apply cache overrides.
+    cache = load_cache([sample_cache_path])
+    writable = load_cache([cache_path])
+    for key, value in writable.items():
+        hit = cache_hit(value)
+        if hit:
+            cache[key] = value
+
+    client = NominatimClient(enabled=not args.no_network)
+    lookup: dict[str, dict[str, Any] | None] = {}
+    ungeocoded: list[str] = []
+    cached_hits = 0
+
+    print(f"Geocoding {len(places)} unique places ({'offline cache only' if args.no_network else 'Nominatim enabled'})")
+    for place in places:
+        result = geocode_place(place, cache, client)
+        lookup[place] = result
+        if result:
+            if result.get("source") in {"cache", "manual"} or place in writable or place in load_cache([sample_cache_path]):
+                cached_hits += 1
+        else:
+            ungeocoded.append(place)
+            print(f"  Ungeocoded: {place}")
+
+    # Persist the writable cache (coordinates only; includes newly queried results).
+    save_cache_merged(cache_path, cache)
+
+    is_example = bool(args.example or (tree.get("meta") or {}).get("isExampleSource"))
+    map_data = build_map_data(tree, lookup, ungeocoded, is_example)
+    save_json(output_path, map_data)
+
+    print(
+        f"Places: {len(places)} unique, "
+        f"{sum(1 for v in lookup.values() if v)} geocoded, "
+        f"{client.queries} Nominatim queries, "
+        f"{len(ungeocoded)} failed"
+    )
+    print(f"Markers: {len(map_data['markers'])}  Edges: {len(map_data['edges'])}")
+    print(
+        f"Year bounds: {map_data['yearBounds']['min']}–{map_data['yearBounds']['max']}  "
+        f"example data: {str(is_example).lower()}"
+    )
+    print(f"Wrote {output_path}")
+    if args.no_network and ungeocoded:
+        print(
+            "Some places were missing from the cache. Re-run without --no-network "
+            "to query OpenStreetMap Nominatim (1 request/second).",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

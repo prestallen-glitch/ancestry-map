@@ -1,0 +1,1157 @@
+{
+  "Salt Lake City, Salt Lake, Utah, United States": {
+    "lat": 40.7608,
+    "lon": -111.891,
+    "display_name": "Salt Lake City, Salt Lake County, Utah, United States",
+    "resolved_query": "Salt Lake City, Salt Lake, Utah, United States",
+    "source": "manual"
+  },
+  "Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States": {
+    "lat": 40.7765,
+    "lon": -111.8594,
+    "display_name": "Salt Lake City Cemetery, Salt Lake City, Utah, United States",
+    "resolved_query": "Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States",
+    "source": "manual"
+  },
+  "Provo, Utah, Utah, United States": {
+    "lat": 40.2338,
+    "lon": -111.6585,
+    "display_name": "Provo, Utah County, Utah, United States",
+    "resolved_query": "Provo, Utah, Utah, United States",
+    "source": "manual"
+  },
+  "Provo City Cemetery, Provo, Utah, United States": {
+    "lat": 40.2248,
+    "lon": -111.6449,
+    "display_name": "Provo City Cemetery, Provo, Utah, United States",
+    "resolved_query": "Provo City Cemetery, Provo, Utah, United States",
+    "source": "manual"
+  },
+  "Ogden, Weber, Utah, United States": {
+    "lat": 41.223,
+    "lon": -111.9738,
+    "display_name": "Ogden, Weber County, Utah, United States",
+    "resolved_query": "Ogden, Weber, Utah, United States",
+    "source": "manual"
+  },
+  "Ogden City Cemetery, Ogden, Weber, Utah, United States": {
+    "lat": 41.2306,
+    "lon": -111.9612,
+    "display_name": "Ogden City Cemetery, Ogden, Utah, United States",
+    "resolved_query": "Ogden City Cemetery, Ogden, Weber, Utah, United States",
+    "source": "manual"
+  },
+  "Logan, Cache, Utah, United States": {
+    "lat": 41.7369,
+    "lon": -111.8338,
+    "display_name": "Logan, Cache County, Utah, United States",
+    "resolved_query": "Logan, Cache, Utah, United States",
+    "source": "manual"
+  },
+  "Des Moines, Polk, Iowa, United States": {
+    "lat": 41.5868,
+    "lon": -93.625,
+    "display_name": "Des Moines, Polk County, Iowa, United States",
+    "resolved_query": "Des Moines, Polk, Iowa, United States",
+    "source": "manual"
+  },
+  "Woodland Cemetery, Des Moines, Polk, Iowa, United States": {
+    "lat": 41.5894,
+    "lon": -93.6463,
+    "display_name": "Woodland Cemetery, Des Moines, Iowa, United States",
+    "resolved_query": "Woodland Cemetery, Des Moines, Polk, Iowa, United States",
+    "source": "manual"
+  },
+  "Chicago, Cook, Illinois, United States": {
+    "lat": 41.8781,
+    "lon": -87.6298,
+    "display_name": "Chicago, Cook County, Illinois, United States",
+    "resolved_query": "Chicago, Cook, Illinois, United States",
+    "source": "manual"
+  },
+  "Philadelphia, Philadelphia, Pennsylvania, United States": {
+    "lat": 39.9526,
+    "lon": -75.1652,
+    "display_name": "Philadelphia, Philadelphia County, Pennsylvania, United States",
+    "resolved_query": "Philadelphia, Philadelphia, Pennsylvania, United States",
+    "source": "manual"
+  },
+  "Laurel Hill Cemetery, Philadelphia, Philadelphia, Pennsylvania, United States": {
+    "lat": 40.0039,
+    "lon": -75.1872,
+    "display_name": "Laurel Hill Cemetery, Philadelphia, Pennsylvania, United States",
+    "resolved_query": "Laurel Hill Cemetery, Philadelphia, Philadelphia, Pennsylvania, United States",
+    "source": "manual"
+  },
+  "Boston, Suffolk, Massachusetts, United States": {
+    "lat": 42.3601,
+    "lon": -71.0589,
+    "display_name": "Boston, Suffolk County, Massachusetts, United States",
+    "resolved_query": "Boston, Suffolk, Massachusetts, United States",
+    "source": "manual"
+  },
+  "Cleveland, Cuyahoga, Ohio, United States": {
+    "lat": 41.4993,
+    "lon": -81.6944,
+    "display_name": "Cleveland, Cuyahoga County, Ohio, United States",
+    "resolved_query": "Cleveland, Cuyahoga, Ohio, United States",
+    "source": "manual"
+  },
+  "Milwaukee, Milwaukee, Wisconsin, United States": {
+    "lat": 43.0389,
+    "lon": -87.9065,
+    "display_name": "Milwaukee, Milwaukee County, Wisconsin, United States",
+    "resolved_query": "Milwaukee, Milwaukee, Wisconsin, United States",
+    "source": "manual"
+  },
+  "Omaha, Douglas, Nebraska, United States": {
+    "lat": 41.2565,
+    "lon": -95.9345,
+    "display_name": "Omaha, Douglas County, Nebraska, United States",
+    "resolved_query": "Omaha, Douglas, Nebraska, United States",
+    "source": "manual"
+  },
+  "Minneapolis, Hennepin, Minnesota, United States": {
+    "lat": 44.9778,
+    "lon": -93.265,
+    "display_name": "Minneapolis, Hennepin County, Minnesota, United States",
+    "resolved_query": "Minneapolis, Hennepin, Minnesota, United States",
+    "source": "manual"
+  },
+  "Denver, Denver, Colorado, United States": {
+    "lat": 39.7392,
+    "lon": -104.9903,
+    "display_name": "Denver, Colorado, United States",
+    "resolved_query": "Denver, Denver, Colorado, United States",
+    "source": "manual"
+  },
+  "Kansas City, Jackson, Missouri, United States": {
+    "lat": 39.0997,
+    "lon": -94.5783,
+    "display_name": "Kansas City, Jackson County, Missouri, United States",
+    "resolved_query": "Kansas City, Jackson, Missouri, United States",
+    "source": "manual"
+  },
+  "Manchester, Lancashire, England": {
+    "lat": 53.4808,
+    "lon": -2.2426,
+    "display_name": "Manchester, Greater Manchester, England, United Kingdom",
+    "resolved_query": "Manchester, Lancashire, England",
+    "source": "manual"
+  },
+  "Cork, County Cork, Ireland": {
+    "lat": 51.8985,
+    "lon": -8.4756,
+    "display_name": "Cork, County Cork, Ireland",
+    "resolved_query": "Cork, County Cork, Ireland",
+    "source": "manual"
+  },
+  "Dublin, Ireland": {
+    "lat": 53.3498,
+    "lon": -6.2603,
+    "display_name": "Dublin, Ireland",
+    "resolved_query": "Dublin, Ireland",
+    "source": "manual"
+  },
+  "Galway, County Galway, Ireland": {
+    "lat": 53.2707,
+    "lon": -9.0568,
+    "display_name": "Galway, County Galway, Ireland",
+    "resolved_query": "Galway, County Galway, Ireland",
+    "source": "manual"
+  },
+  "London, England": {
+    "lat": 51.5074,
+    "lon": -0.1278,
+    "display_name": "London, England, United Kingdom",
+    "resolved_query": "London, England",
+    "source": "manual"
+  },
+  "York, Yorkshire, England": {
+    "lat": 53.96,
+    "lon": -1.0873,
+    "display_name": "York, Yorkshire, England, United Kingdom",
+    "resolved_query": "York, Yorkshire, England",
+    "source": "manual"
+  },
+  "Hamburg, Germany": {
+    "lat": 53.5511,
+    "lon": 9.9937,
+    "display_name": "Hamburg, Germany",
+    "resolved_query": "Hamburg, Germany",
+    "source": "manual"
+  },
+  "Stuttgart, Württemberg, Germany": {
+    "lat": 48.7758,
+    "lon": 9.1829,
+    "display_name": "Stuttgart, Baden-Württemberg, Germany",
+    "resolved_query": "Stuttgart, Württemberg, Germany",
+    "source": "manual"
+  },
+  "Oslo, Norway": {
+    "lat": 59.9139,
+    "lon": 10.7522,
+    "display_name": "Oslo, Norway",
+    "resolved_query": "Oslo, Norway",
+    "source": "manual"
+  },
+  "Bergen, Norway": {
+    "lat": 60.3913,
+    "lon": 5.3221,
+    "display_name": "Bergen, Norway",
+    "resolved_query": "Bergen, Norway",
+    "source": "manual"
+  },
+  "Stockholm, Sweden": {
+    "lat": 59.3293,
+    "lon": 18.0686,
+    "display_name": "Stockholm, Sweden",
+    "resolved_query": "Stockholm, Sweden",
+    "source": "manual"
+  },
+  "Gothenburg, Sweden": {
+    "lat": 57.7089,
+    "lon": 11.9746,
+    "display_name": "Gothenburg, Sweden",
+    "resolved_query": "Gothenburg, Sweden",
+    "source": "manual"
+  },
+  "Springfield, Sangamon, Illinois, United States": {
+    "lat": 39.7817,
+    "lon": -89.6501,
+    "display_name": "Springfield, Sangamon County, Illinois, United States",
+    "resolved_query": "Springfield, Sangamon, Illinois, United States",
+    "source": "manual"
+  },
+  "St. Louis, Missouri, United States": {
+    "lat": 38.627,
+    "lon": -90.1994,
+    "display_name": "St. Louis, Missouri, United States",
+    "resolved_query": "St. Louis, Missouri, United States",
+    "source": "manual"
+  },
+  "Cincinnati, Hamilton, Ohio, United States": {
+    "lat": 39.1031,
+    "lon": -84.512,
+    "display_name": "Cincinnati, Hamilton County, Ohio, United States",
+    "resolved_query": "Cincinnati, Hamilton, Ohio, United States",
+    "source": "manual"
+  },
+  "Indianapolis, Marion, Indiana, United States": {
+    "lat": 39.7684,
+    "lon": -86.1581,
+    "display_name": "Indianapolis, Marion County, Indiana, United States",
+    "resolved_query": "Indianapolis, Marion, Indiana, United States",
+    "source": "manual"
+  },
+  "Salt Lake City, Salt Lake, Utah": {
+    "lat": 40.7596198,
+    "lon": -111.886797,
+    "display_name": "Salt Lake City, Salt Lake County, Utah, United States",
+    "resolved_query": "Salt Lake City, Salt Lake, Utah",
+    "source": "nominatim"
+  },
+  "Lehi, Utah, Utah, United States": {
+    "lat": 40.3881114,
+    "lon": -111.8486019,
+    "display_name": "Lehi, Utah County, Utah, United States",
+    "resolved_query": "Lehi, Utah, Utah, United States",
+    "source": "nominatim"
+  },
+  "Tonaquint Cemetery, St. George, Washington, Utah, United States": {
+    "lat": 37.0796668,
+    "lon": -113.6019742,
+    "display_name": "Tonaquint Cemetery, St. George, Washington County, Utah, United States",
+    "resolved_query": "Tonaquint Cemetery, St. George, Washington, Utah, United States",
+    "source": "nominatim"
+  },
+  "St. George, Washington, Utah, United States": {
+    "lat": 37.1081821,
+    "lon": -113.5833163,
+    "display_name": "St. George, Washington County, Utah, United States",
+    "resolved_query": "St. George, Washington, Utah, United States",
+    "source": "nominatim"
+  },
+  "Bancroft, Caribou, Idaho, USA": {
+    "lat": 42.7201961,
+    "lon": -111.88579,
+    "display_name": "Bancroft, Caribou County, Idaho, United States",
+    "resolved_query": "Bancroft, Caribou, Idaho, USA",
+    "source": "nominatim"
+  },
+  "Pocatello, Bannock, Idaho, United States": {
+    "lat": 42.8620287,
+    "lon": -112.450627,
+    "display_name": "Pocatello, Bannock County, Idaho, United States",
+    "resolved_query": "Pocatello, Bannock, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Bancroft, Caribou, Idaho, United States": {
+    "lat": 42.7201961,
+    "lon": -111.88579,
+    "display_name": "Bancroft, Caribou County, Idaho, United States",
+    "resolved_query": "Bancroft, Caribou, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Chesterfield, Caribou, Idaho, United States": {
+    "lat": 42.8668622,
+    "lon": -111.9019032,
+    "display_name": "Chesterfield, Caribou County, Idaho, United States",
+    "resolved_query": "Chesterfield, Caribou, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Milton, Santa Rosa, Florida, United States": {
+    "lat": 30.6324149,
+    "lon": -87.0396881,
+    "display_name": "Milton, Santa Rosa County, Florida, United States",
+    "resolved_query": "Milton, Santa Rosa, Florida, United States",
+    "source": "nominatim"
+  },
+  "Chesterfield Cemetery, Caribou, Idaho, United States": {
+    "lat": 42.8540386,
+    "lon": -111.9043408,
+    "display_name": "Chesterfield Cemetery, Caribou County, Idaho, United States",
+    "resolved_query": "Chesterfield Cemetery, Caribou, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Preston, Franklin, Idaho, United States": {
+    "lat": 42.0963133,
+    "lon": -111.876617,
+    "display_name": "Preston, Franklin County, Idaho, United States",
+    "resolved_query": "Preston, Franklin, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Soda Springs, Caribou, Idaho, United States": {
+    "lat": 42.6546059,
+    "lon": -111.603809,
+    "display_name": "Soda Springs, Caribou County, Idaho, 83276, United States",
+    "resolved_query": "Soda Springs, Caribou, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Salt Lake City, Salt Lake, Utah Territory, United States": {
+    "lat": 40.7608,
+    "lon": -111.891,
+    "display_name": "Salt Lake City, Salt Lake County, Utah, United States",
+    "resolved_query": "Salt Lake City, Salt Lake, Utah, United States",
+    "source": "manual"
+  },
+  "Wasatch Lawn Memorial Park, Salt Lake City, Salt Lake, Utah, United States": {
+    "lat": 40.6979029,
+    "lon": -111.841596,
+    "display_name": "Wasatch Lawn Memorial Park, 3401, Salt Lake City, Salt Lake County, Utah, United States",
+    "resolved_query": "Wasatch Lawn Memorial Park, Salt Lake City, Salt Lake, Utah, United States",
+    "source": "nominatim"
+  },
+  "Wasatch Lawn Memorial Park, Millcreek, Salt Lake, Utah, United States": {
+    "lat": 40.6979029,
+    "lon": -111.841596,
+    "display_name": "Wasatch Lawn Memorial Park, 3401, Salt Lake City, Salt Lake County, Utah, United States",
+    "resolved_query": "Wasatch Lawn Memorial Park, Millcreek, Salt Lake, Utah, United States",
+    "source": "nominatim"
+  },
+  "Chesterfield, Bannock, Idaho, United States": {
+    "lat": 42.8668622,
+    "lon": -111.9019032,
+    "display_name": "Chesterfield, Caribou County, Idaho, United States",
+    "resolved_query": "Chesterfield, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Chesterfield, Idaho, United States": {
+    "lat": 42.8668622,
+    "lon": -111.9019032,
+    "display_name": "Chesterfield, Caribou County, Idaho, United States",
+    "resolved_query": "Chesterfield, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Teglgaard, Hejnsvig, Ribe, Denmark": {
+    "lat": 55.7246382,
+    "lon": 8.9687621,
+    "display_name": "Hejnsvig, Ribe Landevej, Grindsted, Billund Kommune, Region Syddanmark, 7250, Danmark",
+    "resolved_query": "Hejnsvig, Ribe, Denmark",
+    "source": "nominatim"
+  },
+  "Hejnsvig, Ribe, Denmark": {
+    "lat": 55.7246382,
+    "lon": 8.9687621,
+    "display_name": "Hejnsvig, Ribe Landevej, Grindsted, Billund Kommune, Region Syddanmark, 7250, Danmark",
+    "resolved_query": "Hejnsvig, Ribe, Denmark",
+    "source": "nominatim"
+  },
+  "Sparks, Washoe, Nevada, United States": {
+    "lat": 39.5349022,
+    "lon": -119.754279,
+    "display_name": "Sparks, Washoe County, Nevada, United States",
+    "resolved_query": "Sparks, Washoe, Nevada, United States",
+    "source": "nominatim"
+  },
+  "Roy, Weber, Utah, United States": {
+    "lat": 41.1715361,
+    "lon": -112.0273739,
+    "display_name": "Roy, Weber County, Utah, 84067, United States",
+    "resolved_query": "Roy, Weber, Utah, United States",
+    "source": "nominatim"
+  },
+  "Parowan, Iron, Utah, United States": {
+    "lat": 37.8421975,
+    "lon": -112.8279996,
+    "display_name": "Parowan, Iron County, Utah, 84761, United States",
+    "resolved_query": "Parowan, Iron, Utah, United States",
+    "source": "nominatim"
+  },
+  "Lava Hot Springs, Bannock, Idaho, United States": {
+    "lat": 42.6193625,
+    "lon": -112.011071,
+    "display_name": "Lava Hot Springs, Bannock County, Idaho, 83246, United States",
+    "resolved_query": "Lava Hot Springs, Bannock, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Bountiful, Davis, Utah, United States": {
+    "lat": 40.8894611,
+    "lon": -111.8804817,
+    "display_name": "Bountiful, Davis County, Utah, 84010, United States",
+    "resolved_query": "Bountiful, Davis, Utah, United States",
+    "source": "nominatim"
+  },
+  "Parowan City Cemetery, Parowan, Iron, Utah, United States": {
+    "lat": 37.837028,
+    "lon": -112.817988,
+    "display_name": "Parowan City Cemetery, Parowan, Iron County, Utah, United States",
+    "resolved_query": "Parowan City Cemetery, Parowan, Iron, Utah, United States",
+    "source": "nominatim"
+  },
+  "Downing, Schuyler, Missouri, United States": {
+    "lat": 40.4875319,
+    "lon": -92.3693524,
+    "display_name": "Downing, Schuyler County, Missouri, 63536, United States",
+    "resolved_query": "Downing, Schuyler, Missouri, United States",
+    "source": "nominatim"
+  },
+  "Ogden City Cemetary, Weber Co., UT": {
+    "lat": 41.2332015,
+    "lon": -111.9632625,
+    "display_name": "Ogden City Cemetery, Ogden, Weber County, Utah, United States",
+    "resolved_query": "Ogden City Cemetery, Weber County, Utah, United States",
+    "source": "nominatim"
+  },
+  "Ogden City Cemetery, Weber County, Utah, United States": {
+    "lat": 41.2332015,
+    "lon": -111.9632625,
+    "display_name": "Ogden City Cemetery, Ogden, Weber County, Utah, United States",
+    "resolved_query": "Ogden City Cemetery, Weber County, Utah, United States",
+    "source": "nominatim"
+  },
+  "Alexandria, Rapides, Louisiana, United States": {
+    "lat": 31.3119463,
+    "lon": -92.4453558,
+    "display_name": "Alexandria, Rapides Parish, Louisiana, United States",
+    "resolved_query": "Alexandria, Rapides, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Ogden, Weber, Utah, United States of America": {
+    "lat": 41.2230048,
+    "lon": -111.9738429,
+    "display_name": "Ogden, Weber County, Utah, United States",
+    "resolved_query": "Ogden, Weber, Utah, United States of America",
+    "source": "nominatim"
+  },
+  "Epping, Essex, England, United Kingdom": {
+    "lat": 51.6982689,
+    "lon": 0.1102918,
+    "display_name": "Epping, Ivy Chimneys, Epping Forest, Essex, England, United Kingdom",
+    "resolved_query": "Epping, Essex, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Middlesbrough, Yorkshire, England, United Kingdom": {
+    "lat": 54.5760419,
+    "lon": -1.2344047,
+    "display_name": "Middlesbrough, Tees Valley, England, United Kingdom",
+    "resolved_query": "Middlesbrough, Yorkshire, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "London, England, United Kingdom": {
+    "lat": 51.5074456,
+    "lon": -0.1277653,
+    "display_name": "Greater London, England, United Kingdom",
+    "resolved_query": "London, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Lewiston, Cache, Utah Territory, United States": {
+    "lat": 41.9757598,
+    "lon": -111.856337,
+    "display_name": "Lewiston, Cache County, Utah, 84320, United States",
+    "resolved_query": "Lewiston, Cache, Utah, United States",
+    "source": "nominatim"
+  },
+  "Lewiston, Cache, Utah, United States": {
+    "lat": 41.9757598,
+    "lon": -111.856337,
+    "display_name": "Lewiston, Cache County, Utah, 84320, United States",
+    "resolved_query": "Lewiston, Cache, Utah, United States",
+    "source": "nominatim"
+  },
+  "Egtved, Egtved, Jerlev, Vejle, Denmark": {
+    "lat": 55.6157026,
+    "lon": 9.3092296,
+    "display_name": "Egtved, Vejle Kommune, Region Syddanmark, 6040, Danmark",
+    "resolved_query": "Egtved, Vejle, Denmark",
+    "source": "nominatim"
+  },
+  "Egtved, Vejle, Denmark": {
+    "lat": 55.6157026,
+    "lon": 9.3092296,
+    "display_name": "Egtved, Vejle Kommune, Region Syddanmark, 6040, Danmark",
+    "resolved_query": "Egtved, Vejle, Denmark",
+    "source": "nominatim"
+  },
+  "Tallmadge, Ottawa, Michigan, United States": {
+    "lat": 42.9922462,
+    "lon": -85.8342584,
+    "display_name": "Tallmadge, Tallmadge Charter Township, Ottawa County, Michigan, 49435, United States",
+    "resolved_query": "Tallmadge, Ottawa, Michigan, United States",
+    "source": "nominatim"
+  },
+  "Buena Vista, Chaffee, Colorado, United States": {
+    "lat": 38.8422178,
+    "lon": -106.1311288,
+    "display_name": "Buena Vista, Chaffee County, Colorado, 81211, United States",
+    "resolved_query": "Buena Vista, Chaffee, Colorado, United States",
+    "source": "nominatim"
+  },
+  "Rugsted, Ødsted, Vejle, Denmark": {
+    "lat": 55.6399145,
+    "lon": 9.3908965,
+    "display_name": "Rugsted, Ødsted, Vejle Kommune, Region Syddanmark, 6040, Danmark",
+    "resolved_query": "Rugsted, Ødsted, Vejle, Denmark",
+    "source": "nominatim"
+  },
+  "Egebjerg, Hejnsvig, Ribe, Denmark": {
+    "lat": 55.7246382,
+    "lon": 8.9687621,
+    "display_name": "Hejnsvig, Ribe Landevej, Grindsted, Billund Kommune, Region Syddanmark, 7250, Danmark",
+    "resolved_query": "Hejnsvig, Ribe, Denmark",
+    "source": "nominatim"
+  },
+  "Sollingdal, Hejnsvig, Ribe, Denmark": {
+    "lat": 55.7246382,
+    "lon": 8.9687621,
+    "display_name": "Hejnsvig, Ribe Landevej, Grindsted, Billund Kommune, Region Syddanmark, 7250, Danmark",
+    "resolved_query": "Hejnsvig, Ribe, Denmark",
+    "source": "nominatim"
+  },
+  "Grindsted, Slavs, Ribe, Denmark": {
+    "lat": 55.75924,
+    "lon": 8.9315791,
+    "display_name": "Grindsted Rutebilstation, Ribe Landevej, Østbyen, Grindsted, Billund Kommune, Region Syddanmark, 7200, Danmark",
+    "resolved_query": "Grindsted, Ribe, Denmark",
+    "source": "nominatim"
+  },
+  "Grindsted, Ribe, Denmark": {
+    "lat": 55.75924,
+    "lon": 8.9315791,
+    "display_name": "Grindsted Rutebilstation, Ribe Landevej, Østbyen, Grindsted, Billund Kommune, Region Syddanmark, 7200, Danmark",
+    "resolved_query": "Grindsted, Ribe, Denmark",
+    "source": "nominatim"
+  },
+  "Mexico, Oxford, Maine, United States": {
+    "lat": 44.5572104,
+    "lon": -70.5431687,
+    "display_name": "Mexico, Oxford County, Maine, 04257, United States",
+    "resolved_query": "Mexico, Oxford, Maine, United States",
+    "source": "nominatim"
+  },
+  "Arco, Butte, Idaho, United States": {
+    "lat": 43.635336,
+    "lon": -113.299953,
+    "display_name": "Arco, Butte County, Idaho, United States",
+    "resolved_query": "Arco, Butte, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Fillmore, Millard, Utah, United States": {
+    "lat": 38.9688118,
+    "lon": -112.323587,
+    "display_name": "Fillmore, Millard County, Utah, 84631, United States",
+    "resolved_query": "Fillmore, Millard, Utah, United States",
+    "source": "nominatim"
+  },
+  "Hinesburg, Chittenden, Vermont, United States": {
+    "lat": 44.329251,
+    "lon": -73.111267,
+    "display_name": "Hinesburg, Chittenden County, Vermont, 05461, United States",
+    "resolved_query": "Hinesburg, Chittenden, Vermont, United States",
+    "source": "nominatim"
+  },
+  "Inkom, Inkom, Bannock, Idaho, United States": {
+    "lat": 42.7935683,
+    "lon": -112.2504459,
+    "display_name": "Skyline Park, Inkom, Bannock County, Idaho, United States",
+    "resolved_query": "Inkom, Inkom, Bannock, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Chesterfield Cemetery, Chesterfield, Bannock, Idaho, United States": {
+    "lat": 42.8540386,
+    "lon": -111.9043408,
+    "display_name": "Chesterfield Cemetery, Caribou County, Idaho, United States",
+    "resolved_query": "Chesterfield Cemetery, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Chesterfield Cemetery, Idaho, United States": {
+    "lat": 42.8540386,
+    "lon": -111.9043408,
+    "display_name": "Chesterfield Cemetery, Caribou County, Idaho, United States",
+    "resolved_query": "Chesterfield Cemetery, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Alsager Bank, Staffordshire, England, United Kingdom": {
+    "lat": 53.0352658,
+    "lon": -2.2906427,
+    "display_name": "Alsagers Bank, Newcastle-under-Lyme, Staffordshire, England, ST7 8BG, United Kingdom",
+    "resolved_query": "Alsagers Bank, Staffordshire, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Alsagers Bank, Staffordshire, England, United Kingdom": {
+    "lat": 53.0352658,
+    "lon": -2.2906427,
+    "display_name": "Alsagers Bank, Newcastle-under-Lyme, Staffordshire, England, ST7 8BG, United Kingdom",
+    "resolved_query": "Alsagers Bank, Staffordshire, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Inkom Cemetery, Inkom, Bannock, Idaho, United States": {
+    "lat": 42.8053363,
+    "lon": -112.2275175,
+    "display_name": "Inkom Cemetery, Bannock County, Idaho, United States",
+    "resolved_query": "Inkom Cemetery, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Inkom Cemetery, Idaho, United States": {
+    "lat": 42.8053363,
+    "lon": -112.2275175,
+    "display_name": "Inkom Cemetery, Bannock County, Idaho, United States",
+    "resolved_query": "Inkom Cemetery, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Louisiana, United States": {
+    "lat": 30.8703881,
+    "lon": -92.007126,
+    "display_name": "Louisiana, United States",
+    "resolved_query": "Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Uvalde, Texas, United States": {
+    "lat": 29.300357,
+    "lon": -99.7733181,
+    "display_name": "Uvalde County, Texas, United States",
+    "resolved_query": "Uvalde, Texas, United States",
+    "source": "nominatim"
+  },
+  "Sabinah, Uvalde, Texas, United States": {
+    "lat": 29.3214163,
+    "lon": -99.4683805,
+    "display_name": "Sabinal, Uvalde County, Texas, 78881, United States",
+    "resolved_query": "Sabinal, Uvalde, Texas, United States",
+    "source": "nominatim"
+  },
+  "Sabinal, Uvalde, Texas, United States": {
+    "lat": 29.3214163,
+    "lon": -99.4683805,
+    "display_name": "Sabinal, Uvalde County, Texas, 78881, United States",
+    "resolved_query": "Sabinal, Uvalde, Texas, United States",
+    "source": "nominatim"
+  },
+  "Byrneville, Harrison, Indiana, United States": {
+    "lat": 38.3275653,
+    "lon": -86.0435821,
+    "display_name": "Byrneville, Harrison County, Indiana, 47161, United States",
+    "resolved_query": "Byrneville, Harrison, Indiana, United States",
+    "source": "nominatim"
+  },
+  "Downing, Schuyler, Missouri": {
+    "lat": 40.4875319,
+    "lon": -92.3693524,
+    "display_name": "Downing, Schuyler County, Missouri, 63536, United States",
+    "resolved_query": "Downing, Schuyler, Missouri",
+    "source": "nominatim"
+  },
+  "Milledgeville, Baldwin, Georgia, United States": {
+    "lat": 33.0801429,
+    "lon": -83.2320991,
+    "display_name": "Milledgeville, Baldwin County, Georgia, United States",
+    "resolved_query": "Milledgeville, Baldwin, Georgia, United States",
+    "source": "nominatim"
+  },
+  "Pineville, Rapides, Louisiana, United States": {
+    "lat": 31.3224044,
+    "lon": -92.4343035,
+    "display_name": "Pineville, Rapides Parish, Louisiana, United States",
+    "resolved_query": "Pineville, Rapides, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Mount Olivet Cemetery, Pineville, Rapides, Louisiana, United States": {
+    "lat": 31.3181388,
+    "lon": -92.4397814,
+    "display_name": "Mount Olivet Cemetery, Fort Randolph, Pineville, Rapides Parish, Louisiana, United States",
+    "resolved_query": "Mount Olivet Cemetery, Pineville, Rapides, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Grönby, Malmöhus, Sweden": {
+    "lat": 55.4406735,
+    "lon": 13.3563639,
+    "display_name": "Grönby, Trelleborgs kommun, Skåne län, 231 73, Sverige",
+    "resolved_query": "Grönby, Skåne, Sweden",
+    "source": "nominatim"
+  },
+  "Grönby, Skåne, Sweden": {
+    "lat": 55.4406735,
+    "lon": 13.3563639,
+    "display_name": "Grönby, Trelleborgs kommun, Skåne län, 231 73, Sverige",
+    "resolved_query": "Grönby, Skåne, Sweden",
+    "source": "nominatim"
+  },
+  "Aberdare, Glamorgan, Wales, United Kingdom": {
+    "lat": 51.713353,
+    "lon": -3.445555,
+    "display_name": "Aberdare, Rhondda Cynon Taf, Cymru / Wales, CF44 7AB, United Kingdom",
+    "resolved_query": "Aberdare, Wales, United Kingdom",
+    "source": "nominatim"
+  },
+  "Aberdare, Wales, United Kingdom": {
+    "lat": 51.713353,
+    "lon": -3.445555,
+    "display_name": "Aberdare, Rhondda Cynon Taf, Cymru / Wales, CF44 7AB, United Kingdom",
+    "resolved_query": "Aberdare, Wales, United Kingdom",
+    "source": "nominatim"
+  },
+  "Aberamman, Glamorgan, South Wales": {
+    "lat": 51.7003604,
+    "lon": -3.4290402,
+    "display_name": "Aberaman, Rhondda Cynon Taf, Cymru / Wales, CF44 6ET, United Kingdom",
+    "resolved_query": "Aberaman, Wales, United Kingdom",
+    "source": "nominatim"
+  },
+  "Aberaman, Wales, United Kingdom": {
+    "lat": 51.7003604,
+    "lon": -3.4290402,
+    "display_name": "Aberaman, Rhondda Cynon Taf, Cymru / Wales, CF44 6ET, United Kingdom",
+    "resolved_query": "Aberaman, Wales, United Kingdom",
+    "source": "nominatim"
+  },
+  "Florence Nebraska, United States": {
+    "lat": 41.3368437,
+    "lon": -95.9606745,
+    "display_name": "Florence, Omaha, Douglas County, Nebraska, 68112, United States",
+    "resolved_query": "Florence Nebraska, United States",
+    "source": "nominatim"
+  },
+  "Lewiston City Cemetery, Lewiston, Cache, Utah, United States": {
+    "lat": 41.9775781,
+    "lon": -111.8307156,
+    "display_name": "Lewiston City Cemetery, Lewiston, Cache County, Utah, United States",
+    "resolved_query": "Lewiston City Cemetery, Lewiston, Cache, Utah, United States",
+    "source": "nominatim"
+  },
+  "Lewiston - Lewiston City Cemetery, Cache, Utah, United States": {
+    "lat": 41.9775781,
+    "lon": -111.8307156,
+    "display_name": "Lewiston City Cemetery, Lewiston, Cache County, Utah, United States",
+    "resolved_query": "Lewiston - Lewiston City Cemetery, Cache, Utah, United States",
+    "source": "nominatim"
+  },
+  "Browns, Edwards, Illinois, United States": {
+    "lat": 38.3769927,
+    "lon": -87.9830886,
+    "display_name": "Browns, Edwards County, Illinois, United States",
+    "resolved_query": "Browns, Edwards, Illinois, United States",
+    "source": "nominatim"
+  },
+  "Belleview Township, Washington, Missouri, United States": {
+    "lat": 37.763009,
+    "lon": -90.7700155,
+    "display_name": "Belleview Collegiate Institution, College Street, Caledonia, Washington County, Missouri, 63631, United States",
+    "resolved_query": "Belleview, Washington, Missouri, United States",
+    "source": "nominatim"
+  },
+  "Belleview, Washington, Missouri, United States": {
+    "lat": 37.763009,
+    "lon": -90.7700155,
+    "display_name": "Belleview Collegiate Institution, College Street, Caledonia, Washington County, Missouri, 63631, United States",
+    "resolved_query": "Belleview, Washington, Missouri, United States",
+    "source": "nominatim"
+  },
+  "Hanover, York, Pennsylvania, United States": {
+    "lat": 39.8005316,
+    "lon": -76.9832568,
+    "display_name": "Hanover, York County, Pennsylvania, 17331, United States",
+    "resolved_query": "Hanover, York, Pennsylvania, United States",
+    "source": "nominatim"
+  },
+  "Parowan Cemetery, Parowan, Iron, Utah, United States": {
+    "lat": 37.837028,
+    "lon": -112.817988,
+    "display_name": "Parowan City Cemetery, Parowan, Iron County, Utah, United States",
+    "resolved_query": "Parowan Cemetery, Parowan, Iron, Utah, United States",
+    "source": "nominatim"
+  },
+  "Hope, Knox, Maine, United States": {
+    "lat": 44.265363,
+    "lon": -69.158936,
+    "display_name": "Hope, Knox County, Maine, 04847, United States",
+    "resolved_query": "Hope, Knox, Maine, United States",
+    "source": "nominatim"
+  },
+  "Liberty, Clay, Missouri, United States": {
+    "lat": 39.246479,
+    "lon": -94.419079,
+    "display_name": "Liberty, Clay County, Missouri, United States",
+    "resolved_query": "Liberty, Clay, Missouri, United States",
+    "source": "nominatim"
+  },
+  "China, Kennebec, Maine, United States": {
+    "lat": 44.4790605,
+    "lon": -69.5175458,
+    "display_name": "China, Kennebec County, Maine, 04358, United States",
+    "resolved_query": "China, Kennebec, Maine, United States",
+    "source": "nominatim"
+  },
+  "near Omby, Utah Territory, United States": {
+    "lat": 41.3586056,
+    "lon": -113.2112072,
+    "display_name": "Box Elder County, Utah, United States",
+    "resolved_query": "Box Elder County, Utah, United States",
+    "source": "nominatim"
+  },
+  "Box Elder County, Utah, United States": {
+    "lat": 41.3586056,
+    "lon": -113.2112072,
+    "display_name": "Box Elder County, Utah, United States",
+    "resolved_query": "Box Elder County, Utah, United States",
+    "source": "nominatim"
+  },
+  "Utah Territory, United States": {
+    "lat": 39.4225192,
+    "lon": -111.714358,
+    "display_name": "Utah, United States",
+    "resolved_query": "Utah, United States",
+    "source": "nominatim"
+  },
+  "Utah, United States": {
+    "lat": 39.4225192,
+    "lon": -111.714358,
+    "display_name": "Utah, United States",
+    "resolved_query": "Utah, United States",
+    "source": "nominatim"
+  },
+  "Ossian, Allegany, New York, United States": {
+    "lat": 42.5211778,
+    "lon": -77.7794412,
+    "display_name": "Town of Ossian, Livingston County, New York, United States",
+    "resolved_query": "Ossian, New York, United States",
+    "source": "nominatim"
+  },
+  "Ossian, New York, United States": {
+    "lat": 42.5211778,
+    "lon": -77.7794412,
+    "display_name": "Town of Ossian, Livingston County, New York, United States",
+    "resolved_query": "Ossian, New York, United States",
+    "source": "nominatim"
+  },
+  "Preston, Oneida, Idaho, United States": {
+    "lat": 42.096536,
+    "lon": -111.8752819,
+    "display_name": "Preston Main Post Office, East Oneida Street, Preston, Franklin County, Idaho, United States",
+    "resolved_query": "Preston, Oneida, Idaho, United States",
+    "source": "nominatim"
+  },
+  "Ontario, New York, United States": {
+    "lat": 42.8580624,
+    "lon": -77.295025,
+    "display_name": "Ontario County, New York, United States",
+    "resolved_query": "Ontario, New York, United States",
+    "source": "nominatim"
+  },
+  "Dalton in Furness, Lancashire, England, United Kingdom": {
+    "lat": 54.1563701,
+    "lon": -3.1807567,
+    "display_name": "Dalton-in-Furness, Westmorland and Furness, England, LA15 8DL, United Kingdom",
+    "resolved_query": "Dalton in Furness, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Dalton in Furness, England, United Kingdom": {
+    "lat": 54.1563701,
+    "lon": -3.1807567,
+    "display_name": "Dalton-in-Furness, Westmorland and Furness, England, LA15 8DL, United Kingdom",
+    "resolved_query": "Dalton in Furness, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Ogden City Cemetary, Ogden, Weber, Utah, United States": {
+    "lat": 41.2306,
+    "lon": -111.9612,
+    "display_name": "Ogden City Cemetery, Ogden, Utah, United States",
+    "resolved_query": "Ogden City Cemetery, Ogden, Weber, Utah, United States",
+    "source": "manual"
+  },
+  "Dover, Kent, England, United Kingdom": {
+    "lat": 51.1251275,
+    "lon": 1.3134228,
+    "display_name": "Dover, Kent, England, CT16 1NB, United Kingdom",
+    "resolved_query": "Dover, Kent, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Theydon Garnon, Essex, England, United Kingdom": {
+    "lat": 51.683718,
+    "lon": 0.1346003,
+    "display_name": "Theydon Garnon, Coopersale Street, Epping Forest, Essex, England, United Kingdom",
+    "resolved_query": "Theydon Garnon, Essex, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "All Saints Church, Theydon Garnon, Essex, England, United Kingdom": {
+    "lat": 51.673937,
+    "lon": 0.1271621,
+    "display_name": "All Saints, Theydon Garnon, Coopersale Lane, Theydon Garnon, Epping Forest, Essex, England, CM16 7NU, United Kingdom",
+    "resolved_query": "All Saints Church, Theydon Garnon, Essex, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Farnham, Essex, England, United Kingdom": {
+    "lat": 51.8992422,
+    "lon": 0.1514106,
+    "display_name": "Farnham, Uttlesford, Essex, England, United Kingdom",
+    "resolved_query": "Farnham, Essex, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah Territory, United States": {
+    "lat": 40.7765,
+    "lon": -111.8594,
+    "display_name": "Salt Lake City Cemetery, Salt Lake City, Utah, United States",
+    "resolved_query": "Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States",
+    "source": "manual"
+  },
+  "Clitheroe, Lancashire, England, United Kingdom": {
+    "lat": 53.8717465,
+    "lon": -2.3926783,
+    "display_name": "Clitheroe, Waddington, Ribble Valley, Lancashire, England, United Kingdom",
+    "resolved_query": "Clitheroe, Lancashire, England, United Kingdom",
+    "source": "nominatim"
+  },
+  "Schuyler County, Missouri, United States": {
+    "lat": 40.4644896,
+    "lon": -92.5152037,
+    "display_name": "Schuyler County, Missouri, United States",
+    "resolved_query": "Schuyler County, Missouri, United States",
+    "source": "nominatim"
+  },
+  "London, London, England": {
+    "lat": 51.5156177,
+    "lon": -0.0919983,
+    "display_name": "City of London, Greater London, England, United Kingdom",
+    "resolved_query": "London, London, England",
+    "source": "nominatim"
+  },
+  "Ogden City Cemetary, Ogden, Weber, Utah United States": {
+    "lat": 41.2306,
+    "lon": -111.9612,
+    "display_name": "Ogden City Cemetery, Ogden, Utah, United States",
+    "resolved_query": "Ogden City Cemetery, Ogden, Weber, Utah, United States",
+    "source": "manual"
+  },
+  "Säby, Rönneberg, Malmöhus, Sverige": {
+    "lat": 55.9045209,
+    "lon": 12.8505655,
+    "display_name": "Säby, Landskrona, Landskrona kommun, Skåne län, 261 92, Sverige",
+    "resolved_query": "Säby, Skåne, Sweden",
+    "source": "nominatim"
+  },
+  "Säby, Skåne, Sweden": {
+    "lat": 55.9045209,
+    "lon": 12.8505655,
+    "display_name": "Säby, Landskrona, Landskrona kommun, Skåne län, 261 92, Sverige",
+    "resolved_query": "Säby, Skåne, Sweden",
+    "source": "nominatim"
+  },
+  "Coffey Cemetery, Downing, Schuyler, Missouri, United States": {
+    "lat": 40.4875319,
+    "lon": -92.3693524,
+    "display_name": "Downing, Schuyler County, Missouri, 63536, United States",
+    "resolved_query": "Downing, Schuyler, Missouri, United States",
+    "source": "nominatim"
+  },
+  "Tattnall, Georgia, United States": {
+    "lat": 32.0252793,
+    "lon": -82.0580692,
+    "display_name": "Tattnall County, Georgia, United States",
+    "resolved_query": "Tattnall, Georgia, United States",
+    "source": "nominatim"
+  },
+  "Tison Cemetery, Grant, Allen, Louisiana, United States": {
+    "lat": 30.7836835,
+    "lon": -90.0584731,
+    "display_name": "Tison Cemetery, Washington Parish, Louisiana, United States",
+    "resolved_query": "Tison Cemetery, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Tison Cemetery, Louisiana, United States": {
+    "lat": 30.7836835,
+    "lon": -90.0584731,
+    "display_name": "Tison Cemetery, Washington Parish, Louisiana, United States",
+    "resolved_query": "Tison Cemetery, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Beaufort, Beaufort, South Carolina, United States": {
+    "lat": 32.4315813,
+    "lon": -80.6698286,
+    "display_name": "Beaufort, Beaufort County, South Carolina, United States",
+    "resolved_query": "Beaufort, Beaufort, South Carolina, United States",
+    "source": "nominatim"
+  },
+  "Rapides, Louisiana, United States": {
+    "lat": 31.1719886,
+    "lon": -92.5526386,
+    "display_name": "Rapides Parish, Louisiana, United States",
+    "resolved_query": "Rapides, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Family Home Place at Rock Hill, Grant Parish, La.": {
+    "lat": 31.5748918,
+    "lon": -92.5730029,
+    "display_name": "Grant Parish, Louisiana, United States",
+    "resolved_query": "Grant Parish, La.",
+    "source": "nominatim"
+  },
+  "Grant Parish, La.": {
+    "lat": 31.5748918,
+    "lon": -92.5730029,
+    "display_name": "Grant Parish, Louisiana, United States",
+    "resolved_query": "Grant Parish, La.",
+    "source": "nominatim"
+  },
+  "Barnwell, South Carolina, United States": {
+    "lat": 33.266669,
+    "lon": -81.466668,
+    "display_name": "Barnwell, South Carolina, United States",
+    "resolved_query": "Barnwell, South Carolina, United States",
+    "source": "familysearch"
+  },
+  "Winn, Louisiana, United States": {
+    "lat": 31.947293,
+    "lon": -92.6401816,
+    "display_name": "Winn Parish, Louisiana, United States",
+    "resolved_query": "Winn, Louisiana, United States",
+    "source": "nominatim"
+  },
+  "Elbert, Georgia, United States": {
+    "lat": 34.1194318,
+    "lon": -82.8408412,
+    "display_name": "Elbert County, Georgia, United States",
+    "resolved_query": "Elbert, Georgia, United States",
+    "source": "nominatim"
+  },
+  "Orange, North Carolina, United States": {
+    "lat": 36.0605095,
+    "lon": -79.1172679,
+    "display_name": "Orange County, North Carolina, United States",
+    "resolved_query": "Orange, North Carolina, United States",
+    "source": "nominatim"
+  },
+  "Marshall, Mississippi, United States": {
+    "lat": 34.7329208,
+    "lon": -89.4725635,
+    "display_name": "Marshall County, Mississippi, United States",
+    "resolved_query": "Marshall, Mississippi, United States",
+    "source": "nominatim"
+  },
+  "Mount Pleasant Cemetery, Marshall, Mississippi, United States": {
+    "lat": 34.9506699,
+    "lon": -89.5153377,
+    "display_name": "Mount Pleasant Cemetery, Mount Pleasant, Marshall County, Mississippi, United States",
+    "resolved_query": "Mount Pleasant Cemetery, Marshall, Mississippi, United States",
+    "source": "nominatim"
+  },
+  "Baltimore, Maryland, United States": {
+    "lat": 39.2908816,
+    "lon": -76.610759,
+    "display_name": "Baltimore, Maryland, United States",
+    "resolved_query": "Baltimore, Maryland, United States",
+    "source": "nominatim"
+  },
+  "Carnesville, Franklin, Georgia, United States": {
+    "lat": 34.3698266,
+    "lon": -83.235155,
+    "display_name": "Carnesville, Franklin County, Georgia, United States",
+    "resolved_query": "Carnesville, Franklin, Georgia, United States",
+    "source": "nominatim"
+  },
+  "Hebron Presby. Churh, Franklin, Georgia, United States": {
+    "lat": 34.3678347,
+    "lon": -83.2107222,
+    "display_name": "Franklin County, Georgia, United States",
+    "resolved_query": "Franklin, Georgia, United States",
+    "source": "nominatim"
+  },
+  "Franklin, Georgia, United States": {
+    "lat": 34.3678347,
+    "lon": -83.2107222,
+    "display_name": "Franklin County, Georgia, United States",
+    "resolved_query": "Franklin, Georgia, United States",
+    "source": "nominatim"
+  },
+  "County Tyrone, Ireland": {
+    "lat": 54.6940525,
+    "lon": -7.1677805,
+    "display_name": "County Tyrone, Northern Ireland / Tuaisceart Éireann, United Kingdom",
+    "resolved_query": "County Tyrone, Ireland",
+    "source": "nominatim"
+  },
+  "Hebron Church, Banks, Georgia, United States": {
+    "lat": 34.2862409,
+    "lon": -83.3647122,
+    "display_name": "Hebron Presbyterian Church, Hebron Circle, Hebron, Banks County, Georgia, United States",
+    "resolved_query": "Hebron Church, Banks, Georgia, United States",
+    "source": "nominatim"
+  },
+  "Orange, Sampson, North Carolina, United States": {
+    "lat": 35.1296112,
+    "lon": -78.5222311,
+    "display_name": "Orange, Sampson County, North Carolina, United States",
+    "resolved_query": "Orange, Sampson, North Carolina, United States",
+    "source": "nominatim"
+  },
+  "Alamance, Alamance, North Carolina, United States": {
+    "lat": 36.0351361,
+    "lon": -79.4858549,
+    "display_name": "Alamance, Alamance County, North Carolina, United States",
+    "resolved_query": "Alamance, Alamance, North Carolina, United States",
+    "source": "nominatim"
+  },
+  "Saint Paul's Lutheran Cemetery, Burlington, Alamance, North Carolina, United States": {
+    "lat": 36.0956918,
+    "lon": -79.4377991,
+    "display_name": "Burlington, Alamance County, North Carolina, United States",
+    "resolved_query": "Burlington, Alamance, North Carolina, United States",
+    "source": "nominatim"
+  },
+  "Burlington, Alamance, North Carolina, United States": {
+    "lat": 36.0956918,
+    "lon": -79.4377991,
+    "display_name": "Burlington, Alamance County, North Carolina, United States",
+    "resolved_query": "Burlington, Alamance, North Carolina, United States",
+    "source": "nominatim"
+  },
+  "Guilford, North Carolina, United States": {
+    "lat": 36.0875688,
+    "lon": -79.7888515,
+    "display_name": "Guilford County, North Carolina, United States",
+    "resolved_query": "Guilford, North Carolina, United States",
+    "source": "nominatim"
+  },
+  "Jonesboro, Craighead, Arkansas, United States": {
+    "lat": 35.8348088,
+    "lon": -90.7045297,
+    "display_name": "Jonesboro, Craighead County, Arkansas, United States",
+    "resolved_query": "Jonesboro, Craighead, Arkansas, United States",
+    "source": "nominatim"
+  },
+  "Curnutt-Hopkins Family Cemetery, Jonesboro, Craighead, Arkansas, United States": {
+    "lat": 35.8348088,
+    "lon": -90.7045297,
+    "display_name": "Jonesboro, Craighead County, Arkansas, United States",
+    "resolved_query": "Jonesboro, Craighead, Arkansas, United States",
+    "source": "nominatim"
+  }
+}

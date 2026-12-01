@@ -1,0 +1,26 @@
+# Fly.io: fly launch --copy-config --no-deploy && fly secrets set ... && fly deploy
+app = "ancestry-map"            # change to a unique name
+primary_region = "den"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  HOSTED_MODE = "true"
+  PORT = "8000"
+  FAMILYSEARCH_ENV = "production"
+  # PUBLIC_BASE_URL = "https://ancestry-map.fly.dev"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"     # sessions live in memory; stopping the machine signs everyone out
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"

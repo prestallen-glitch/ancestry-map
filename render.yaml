@@ -1,0 +1,24 @@
+# Render Blueprint: New + > Blueprint > pick this repo.
+# Sessions live in memory, so keep exactly one instance.
+services:
+  - type: web
+    name: ancestry-map
+    runtime: docker
+    plan: free
+    numInstances: 1
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOSTED_MODE
+        value: "true"
+      - key: PUBLIC_BASE_URL          # e.g. https://ancestry-map.onrender.com (no trailing slash)
+        sync: false
+      - key: FAMILYSEARCH_CLIENT_ID   # leave empty until your App Key is approved; GEDCOM upload works without it
+        sync: false
+      - key: FAMILYSEARCH_ENV         # production | beta | integration
+        value: production
+      - key: SESSION_TTL_HOURS
+        value: "4"
+      - key: ANCESTRY_MAP_MAX_PEOPLE
+        value: "120"
+      - key: NOMINATIM_USER_AGENT     # identify your site + contact email per the OSM Nominatim policy
+        sync: false

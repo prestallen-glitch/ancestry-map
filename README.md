@@ -1,0 +1,314 @@
+# Ancestry Map
+
+An interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines and a **reverse-chronological timeline slider** (present → past). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
+
+- Pure **Python 3.9+ standard library**: no pip installs, no Node, no database.
+- Runs on your own computer at `http://127.0.0.1:8000`, or as a multi-user **hosted website** (Docker, Render, Fly.io; see *Deploy as a Hosted Website*). Your FamilySearch password is typed only on FamilySearch.org; the app only ever holds a short-lived access token.
+
+---
+
+## Quick start (anyone who downloads it)
+
+1. Install Python 3.9 or newer (<https://www.python.org/downloads/>).
+2. Unzip the project and start it:
+   - **macOS / Linux:** double-click or run `./start.sh`
+   - **Windows:** double-click `start.bat`
+   - or run `python3 scripts/serve_map.py --open`
+3. Your browser opens the map (an example family is shown until you build your own).
+4. In the **Starting person** panel → **FamilySearch Account**:
+   - Open **App Key Setup**, paste a FamilySearch **App Key**, choose **Beta** or **Production**, then click **Save** (see "Get a FamilySearch App Key" below).
+   - Click **Connect FamilySearch Account**, sign in on FamilySearch.org and accept.
+5. Back on the map you'll see *Signed in as …*. Click **Use my ID** (your own tree person) or type any person ID (e.g. `KWZX-DPL`, or several comma-separated), choose 2–6 generations and click **Build Map**.
+
+The access token is kept in memory and in `~/.ancestry-map/session.json` (0600, removed on **Sign out**). Use `--no-session-file` to keep it in memory only. FamilySearch tokens expire after inactivity, at most 24 hours; then just connect again.
+
+## Get a FamilySearch App Key
+
+What FamilySearch's developer docs said when this was written (Dec 2026, developers.familysearch.org):
+
+1. **Create a developer account** and sign in at <https://developers.familysearch.org/> (FamilySearch also has a Third-Party Service Provider application form; keys are emailed after approval).
+2. Under **My App**, create a new app (type: *Web* or *Desktop/Native*). It gets an **App Key**: that is the OAuth `client_id`.
+3. **Register the redirect URI** `http://127.0.0.1:8000/api/auth/callback` for the key. Redirect URIs must be pre-registered, or the authorization page returns an error. Registration for Beta/Production goes through **Developer Support**. FamilySearch recommends `127.0.0.1` over `localhost` for loopback redirects. If you run on another port, register `http://127.0.0.1:<port>/api/auth/callback` (or set `FAMILYSEARCH_REDIRECT_URI`).
+4. **Beta vs Production**
+   - **Beta**: a new key is enabled for Beta automatically. Beta is an *old snapshot* of production data (`identbeta.familysearch.org` / `apibeta.familysearch.org`), so it's good for testing the flow. Your real, current tree may be missing or out of date there.
+   - **Production** (your real, current tree): FamilySearch requires its **Compatible Solution / compatibility review**. You apply for *read* compatibility under My App, sign the Compatible Product Affiliate Agreement, Security Assessment and Production App Key Request and Use Agreement, then pass product, technical and security review. FamilySearch says only a legal, registered business or non-profit is eligible for verification and Solutions-gallery listing. Ask Developer Support about personal / non-commercial use.
+5. In the app: **App Key Setup** → paste the key → pick Beta/Production → **Save** (stored in `config.json`, 0600, git-ignored), or set env vars:
+
+```bash
+export FAMILYSEARCH_CLIENT_ID=your-app-key
+export FAMILYSEARCH_ENV=beta            # or production
+export FAMILYSEARCH_REDIRECT_URI=http://127.0.0.1:8000/api/auth/callback   # optional
+```
+
+## Architecture
+
+```
+ your browser ──► http://127.0.0.1:8000  (scripts/serve_map.py, stdlib HTTP server, loopback only)
+     │                 ├─ web/ (Leaflet map UI)
+     │                 ├─ /api/auth/*  OAuth 2.0 Authorization Code + PKCE (scripts/familysearch_oauth.py)
+     │                 └─ /api/build → scripts/build_ancestry_map.py
+     │                                   ├─ FamilySearch Platform API (Bearer token)
+     │                                   │    /platform/users/current, /platform/tree/ancestry (≤8 gens/request, stitched)
+     │                                   ├─ geocode_places.py (OpenStreetMap Nominatim + data/geocode_cache.json)
+     │                                   └─ web/data/ancestry_map_data.json + ancestry_map_standalone.html
+     └─ FamilySearch.org sign-in page ◄─► ident(beta).familysearch.org  (redirect back to /api/auth/callback)
+```
+
+**Why a local web app with OAuth 2.0 + PKCE?** It's the simplest setup that still lets anyone use their own account:
+- **Nothing to host and no shared secrets.** The app is a "native/loopback" OAuth client. PKCE (`S256`) replaces a client secret, which FamilySearch requires for native apps. The loopback redirect (`http://127.0.0.1:<port>/…`) is one of FamilySearch's documented native-app redirect methods.
+- **Each user sees exactly what their account can see.** Every API call carries *that user's* Bearer token, so FamilySearch enforces privacy (e.g. your own living relatives show up for you only). Person caches are separate per user: `data/cache_<sha256(env:userId)[:16]>.json`, never seeded or shared.
+- **Zero install friction.** Python stdlib + a browser is all it needs, and the same code works on macOS, Windows and Linux.
+- **Security details.** The server binds to 127.0.0.1. POSTs must be `application/json` and same-origin (CSRF guard). The Host header is checked (DNS-rebinding guard). `state` is random and single-use with a 10-minute TTL. OAuth codes are redacted from logs. Tokens are never sent to the browser or written under `web/`.
+
+**Upgrade paths**
+- **One-file desktop app:** `pyinstaller --onefile --add-data "web:web" --add-data "data/sample_*:data" scripts/serve_map.py`. You get a double-clickable executable per OS (same loopback OAuth flow). Code-signing/notarization is recommended for macOS/Windows.
+- **Hosted web app (no download):** done. See **Deploy as a Hosted Website** below (`HOSTED_MODE=true`).
+- Electron/Tauri wrappers are possible but add a lot of weight for little gain over the two options above.
+
+## Deploy as a Hosted Website
+
+The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=true`. Visitors need nothing installed:
+
+- **Upload a GEDCOM** (`.ged`, up to 10 MB) and get a map right away, **no account needed**. This works on day one, even before you have a FamilySearch App Key.
+- **Connect FamilySearch → Map My Tree**: one click maps the signed-in person's own tree, or they can type any person ID. Until `FAMILYSEARCH_CLIENT_ID` is set, the site shows a subtle "FamilySearch sign-in coming soon" note instead of the button.
+- **Show sample map** returns to the demo family. **Download this map (HTML)** saves a self-contained copy.
+- Hidden in hosted mode: App Key Setup, the developer browser fallback and the box owner's grandparent quick picks.
+
+**How visitors are kept apart.** Each browser gets a random 256-bit `ancestry_session` cookie (`HttpOnly; SameSite=Lax`, plus `Secure` on https). The server keeps that visitor's OAuth state, access token, build progress, uploaded file and generated map **in memory**, keyed by the cookie. Visitors never share or overwrite each other's maps, so nobody sees someone else's living relatives. Idle sessions expire after `SESSION_TTL_HOURS` (default 4) and their temp files are deleted. **Sign out** also clears that visitor's map and upload. FamilySearch builds run in a throwaway temp directory (no person caches are kept on the server). The only shared file is `data/geocode_cache.json`, which holds public place names → coordinates and no personal records.
+
+### Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `HOSTED_MODE` | `false` | `true` turns on per-visitor sessions and the hosted UI. |
+| `PORT` | `8000` | Listen port (Render/Fly/Railway set this for you). |
+| `HOST` | `0.0.0.0` hosted, `127.0.0.1` local | Bind address. |
+| `PUBLIC_BASE_URL` | none | Your site's URL, e.g. `https://ancestry-map.onrender.com` (no trailing slash). Sets the OAuth redirect URI `<PUBLIC_BASE_URL>/api/auth/callback`, forces `Secure` cookies when it's https, and pins the allowed Host header. If unset, the redirect URI comes from `X-Forwarded-Proto` + `Host`. |
+| `ALLOWED_HOSTS` | none | Extra comma-separated Host values (e.g. the `*.onrender.com` name when `PUBLIC_BASE_URL` is a custom domain). |
+| `FAMILYSEARCH_CLIENT_ID` | none | Your App Key. Leave empty until it's approved; GEDCOM upload works without it. |
+| `FAMILYSEARCH_ENV` | `beta` | `production` (real, current tree; needs FamilySearch's compatibility review), `beta` or `integration`. |
+| `SESSION_TTL_HOURS` | `4` | Idle session lifetime. |
+| `MAX_SESSIONS` | `2000` | Cap on concurrent sessions (least-recently-used are evicted). |
+| `MAX_CONCURRENT_JOBS` | `2` | Builds/geocoding jobs running at once; others wait in line. |
+| `ANCESTRY_MAP_MAX_PEOPLE` | `120` | Max people per map (whole generations are dropped to fit). |
+| `MAX_UPLOAD_MB` | `10` | GEDCOM size limit. |
+| `ANCESTRY_MAP_MAX_GEOCODE_QUERIES` | `150` | Live geocoding lookups per map (cached places don't count). |
+| `NOMINATIM_URL`, `NOMINATIM_USER_AGENT` | OSM public server | Geocoder endpoint and the User-Agent that identifies your site. |
+
+In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallback is disabled. `GET /api/health` → `{"ok": true, "mode": "hosted"}` is for load-balancer health checks.
+
+### Render (easiest)
+
+1. Put this folder in a GitHub repository (`.gitignore` already leaves out personal data):
+   ```bash
+   git init && git add . && git commit -m "Ancestry Map"
+   git remote add origin https://github.com/<you>/ancestry-map.git && git push -u origin main
+   ```
+2. On <https://dashboard.render.com>: **New + → Blueprint**, then pick the repo. Render reads `render.yaml` (Docker, health check `/api/health`, `HOSTED_MODE=true`).
+3. When asked for env values, enter `PUBLIC_BASE_URL` = the URL Render shows (e.g. `https://ancestry-map.onrender.com`). Leave `FAMILYSEARCH_CLIENT_ID` empty for now, and set `NOMINATIM_USER_AGENT` to something like `AncestryMap/1.0 (you@example.com)`.
+4. Deploy. Open the URL: the sample map loads, and **GEDCOM upload works immediately**.
+5. Later, when FamilySearch approves your App Key: register `https://<your-domain>/api/auth/callback` as the key's redirect URI (through FamilySearch Developer Support), set `FAMILYSEARCH_CLIENT_ID` (and `FAMILYSEARCH_ENV=production`) in Render → Environment, and save. Render redeploys, and **Connect FamilySearch** appears.
+
+Keep **one instance**: sessions live in memory. A restart or redeploy signs visitors out and clears their maps (by design, nothing personal is persisted). The free plan sleeps when idle, which has the same effect.
+
+### Docker (any VPS or container host)
+
+```bash
+docker build -t ancestry-map .
+docker run -d --name ancestry-map -p 8000:8000 \
+  -e PUBLIC_BASE_URL=https://ancestry.example.com \
+  -e FAMILYSEARCH_CLIENT_ID=your-app-key -e FAMILYSEARCH_ENV=production \
+  ancestry-map
+```
+Put it behind an HTTPS reverse proxy (Caddy, nginx, Traefik) that forwards `Host` and `X-Forwarded-Proto`. The image is `python:3.12-slim`, runs as a non-root user, has no pip dependencies and includes a `HEALTHCHECK`. `.dockerignore` keeps personal files out (your FamilySearch extract, person caches, `config.json`, the built map/standalone HTML, `release/`, `build-notes/`, logs).
+
+### Fly.io
+
+```bash
+fly launch --copy-config --no-deploy          # uses fly.toml; pick a unique app name
+fly secrets set PUBLIC_BASE_URL=https://<app>.fly.dev FAMILYSEARCH_CLIENT_ID=your-app-key
+fly deploy
+```
+`fly.toml` keeps one machine running (`auto_stop_machines = "off"`), because stopping it would clear the in-memory sessions.
+
+**Railway / others:** deploy the Dockerfile, set `HOSTED_MODE=true`, `PUBLIC_BASE_URL` and (optionally) `FAMILYSEARCH_CLIENT_ID`, and use `/api/health` as the health check.
+
+### Notes before going public
+
+- **FamilySearch Production access** goes through FamilySearch's compatibility review, and FamilySearch says only legal, registered businesses or non-profits are eligible. Beta keys work right away, but Beta is an old data snapshot. FamilySearch also requires secure cookies for hosted token handling, which this app does.
+- **Geocoding:** the public OSM Nominatim server allows at most 1 request/second and forbids heavy use. All processes share one throttle, cached places are reused, and each map is capped at `ANCESTRY_MAP_MAX_GEOCODE_QUERIES`. For real traffic, point `NOMINATIM_URL` at your own or a commercial Nominatim-compatible service.
+- Run `python3 scripts/test_hosted_mode.py` before deploying changes.
+
+## Building from the command line
+
+```bash
+python3 scripts/build_ancestry_map.py --ids KWZX-DPL                       # auto source
+python3 scripts/build_ancestry_map.py --ids KWZX-DPL --source oauth --generations 6
+python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 --generations 4 --standalone
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--ids` | One or more comma-separated FamilySearch person IDs (`XXXX-XXX`). |
+| `--generations N` | Total generations **including the starting person(s)**: Gen 0 … Gen N-1 (default 4, max 10; >8 is stitched from several API calls). |
+| `--source auto\|oauth\|browser` | `oauth` = your connected account (token from the running app's saved session). `browser` = developer fallback that reads through a locally signed-in Chromium with remote debugging. `auto` = oauth if signed in, otherwise browser if one is available. |
+| `--refresh` | Ignore cached person records and re-fetch. |
+| `--output PATH` | Map JSON (default `web/data/ancestry_map_data.json`). |
+| `--standalone` | Also rewrite `ancestry_map_standalone.html` (works from `file://`). |
+| `--scheme auto\|starting\|grandparents` | Generation labels (`auto` uses Grandparents… labels only for the exact four-grandparent ID set). |
+
+**Generation labels.** `starting`: Starting person, Parents, Grandparents, Great-grandparents, 2x Great-grandparents… `grandparents`: Grandparents, Great-Grandparents, 2x…, 3x Great-Grandparents.
+
+## API (scripts/serve_map.py)
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/status` | Build state `idle/running/done/error`, progress lines, loaded dataset. |
+| `POST /api/build` | `{"ids": ["KWZX-DPL"], "generations": 4, "refresh": false, "source": "auto"}` → 202. Returns 401 `authRequired` if signed out with no browser fallback, 409 if busy. |
+| `GET /api/auth/status` | `{configured, env, authenticated, user: {displayName, personId}, browserFallbackAvailable, redirectUri}` |
+| `POST /api/auth/config` | `{"client_id": "...", "env": "beta"\|"production"}` → `config.json` (0600). |
+| `GET /api/auth/login` | Starts OAuth (PKCE S256 + state) and redirects to FamilySearch. |
+| `GET /api/auth/callback` | Validates state, exchanges code + verifier, reads `/platform/users/current`, stores the session. |
+| `POST /api/auth/logout` | Clears the session (memory + `session.json`); `{"forgetData": true}` also deletes that user's cache. |
+| `GET /api/health` | `{"ok": true, "mode": "local"\|"hosted"}` |
+| `GET /api/map-data` | The current visitor's map JSON (local: `web/data/ancestry_map_data.json`). |
+| `GET /api/map-standalone` | The current map as one self-contained HTML download. |
+| `POST /api/upload-gedcom` | Raw `.ged` body (`Content-Type: application/octet-stream` + `X-Filename`, optional `?generations=6`) or JSON `{filename, content, maxGenerations}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
+| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates; re-map from `{"rootId": "@I12@", "generations": 6}`. |
+| `POST /api/sample` | Hosted mode: show the sample map again. |
+
+Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
+
+## Tests
+
+```bash
+python3 scripts/test_oauth_and_gedcomx.py   # OAuth/PKCE, GEDCOM X parsing, local-mode builds (56 checks)
+python3 scripts/test_hosted_mode.py         # multi-visitor isolation, GEDCOM upload, hosted guards (75 checks)
+```
+Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
+
+## Sharing / packaging
+
+```bash
+python3 scripts/package_release.py     # → release/ancestry-map-YYYYMMDD.zip
+```
+This leaves out everything in `.gitignore`: `config.json`, sessions, per-user caches, your extracted family data, the built map/standalone file, logs and `build-notes/`.
+
+## Developer fallback: local browser mode
+
+On a machine where a Chromium is already signed in to FamilySearch with remote debugging on (like the original build box), `--source browser` (or `auto` when nobody is connected) reads person pages through that browser via the Chrome DevTools Protocol (`scripts/familysearch_live.py`, `scripts/cdp_client.py`). It never reads cookies or passwords, and it uses the shared cache `data/person_cache.json`. Note that it calls FamilySearch website endpoints that aren't part of the documented Platform API, which FamilySearch doesn't support for distributed apps. Keep it for personal use; the OAuth path is the one to share.
+
+## More: map features, GEDCOM import, geocoding
+
+This project is designed to run locally. Your genealogy data never leaves the machine unless you choose to geocode uncached place names with OpenStreetMap Nominatim.
+
+## Example data
+
+`serve_map.py` builds the example map on first start if no map exists yet. To rebuild it by hand:
+
+```bash
+python3 scripts/parse_gedcom.py
+python3 scripts/geocode_places.py --no-network
+python3 scripts/serve_map.py --open
+```
+
+`--no-network` builds the map from pre-seeded coordinates in `data/sample_geocode_cache.json` so the example family can be previewed without contacting Nominatim.
+
+The example dataset is a **fictional** four-generation family that migrates from Europe to the U.S. East Coast, then the Midwest, then Utah. A gold banner on the map reminds you it is sample data.
+
+## Use a FamilySearch JSON extract
+
+If ancestors were saved to `data/familysearch_extracted.json` (generation 0 = grandparents):
+
+```bash
+python3 scripts/import_familysearch_json.py
+python3 scripts/geocode_places.py
+```
+
+This writes `data/parsed_tree.json` with `isExampleSource: false` and a `grandparents` generation scheme, then geocodes places into `web/data/ancestry_map_data.json`.
+
+## Use your FamilySearch tree
+
+1. Export a GEDCOM (about 8 generations is a good first try):
+   - FamilySearch’s innovate export: [https://www.familysearch.org/innovate/export](https://www.familysearch.org/innovate/export)
+   - Or export from RootsMagic (the free version can download from FamilySearch) or another desktop genealogy app.
+2. Copy the `.ged` file into `data/`, for example `data/my_family.ged`.
+3. Parse and geocode:
+
+```bash
+python3 scripts/parse_gedcom.py --input data/my_family.ged --root-id @I1@ --max-generations 8
+python3 scripts/geocode_places.py
+```
+
+If you omit `--input`, the parser uses the first non-sample `.ged` file in `data/`, or falls back to `data/sample_ancestry.ged`.
+
+`--root-id` can be a GEDCOM individual xref (`@I1@`, `I1`) or a FamilySearch person id stored as `_FSFTID`. If omitted, the parser picks a likely starting person (usually someone in the youngest generation).
+
+`--max-generations` limits how far backward from that person to walk (0 = starting person only, 2 = through grandparents, 8 = through 6th great-grandparents).
+
+4. Re-serve the `web/` folder and refresh the browser. The example-data banner disappears when the source file is not `sample_ancestry.ged`.
+
+### Geocoding notes
+
+`scripts/geocode_places.py` looks up unique place names with the [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) search API, at no more than one request per second, and caches results in `data/geocode_cache.json`. Already-cached places are not re-queried.
+
+- Use `--no-network` to build only from the cache (and `data/sample_geocode_cache.json`).
+- Place names that fail an exact lookup are retried with leading sub-localities dropped (cemetery, township, and so on).
+- Please keep the default User-Agent if you query Nominatim, and do not bulk-geocode huge files in a tight loop.
+
+## What the map shows
+
+- **Burial markers** (headstone icons) for each ancestor’s burial place, falling back to the death place when no burial coordinates exist.
+- **Birth markers** (ringed gold/colored dots).
+- **Life paths** — solid copper lines from burial (or death) back to birth. As the year slides into a person’s lifetime, the line grows from the burial place toward the birthplace.
+- **Parent lines** — dashed blue-gray lines from a person’s birthplace to each parent’s birthplace (or death/burial place if a birth place is missing).
+- Layer toggles, a generation legend, and a **Fit visible ancestors** button.
+
+### Timeline
+
+The slider is reverse-chronological:
+
+- **Left** = most recent year (present day, or the latest death in the file).
+- **Right** = the earliest year in the tree.
+- **Play** moves the slider to the right (backward in time). Pause, Reset, and a speed control (0.5×–4×) are next to the slider.
+- The current year, visible ancestor count, and connection count stay on screen.
+- Keyboard: Space plays or pauses; Left/Right arrows step one year toward the present or the past (Shift+arrow steps 10 years).
+
+An ancestor’s burial icon appears when the timeline reaches their burial/death year and stays visible as you go further back. Their life path and birth icon appear as the year moves through their life. Earlier generations are hidden until you travel back far enough, so the map starts simple and becomes denser.
+
+## Project layout
+
+```
+ancestry-map/
+  start.sh / start.bat           # double-click launchers (python3 scripts/serve_map.py --open)
+  scripts/
+    serve_map.py                 # local web app: UI + /api/build + /api/auth/* (OAuth 2.0 + PKCE)
+    familysearch_oauth.py        # OAuth/PKCE, sessions, Platform API, GEDCOM X ancestry parser
+    build_ancestry_map.py        # IDs -> people (oauth | browser) -> geocode -> map JSON / standalone HTML
+    geocode_places.py            # places -> coordinates (Nominatim + caches) -> web/data/ancestry_map_data.json
+    familysearch_live.py, cdp_client.py   # developer fallback: local signed-in browser
+    parse_gedcom.py, import_familysearch_json.py
+    test_oauth_and_gedcomx.py    # mock FamilySearch end-to-end tests
+    package_release.py           # clean shareable zip
+  web/  index.html, styles.css, app.js, data/ancestry_map_data.json
+  data/ sample_ancestry.ged, sample_geocode_cache.json, geocode_cache.json, cache_<user>.json (private)
+```
+
+## Parser details
+
+`parse_gedcom.py` reads UTF-8 GEDCOM (including a leading BOM), merges `CONC`/`CONT` continuations, and extracts:
+
+- Individuals: `NAME` (plus `GIVN`/`SURN`), `SEX`, `BIRT` / `DEAT` / `BURI` dates and `PLAC`, `_FSFTID`
+- Families: `HUSB`, `WIFE`, `CHIL`
+
+Date years are best-effort integers from strings such as `14 MAR 1885`, `ABT 1842`, `BEF 1910`, `BET 1820 AND 1825`, `1890`, and ISO `1885-03-14`. Ranges use the midpoint.
+
+Output (`data/parsed_tree.json`) includes `people`, `life_edges` (burial/death → birth), and `lineage_edges` (a person’s birth place → each parent’s birth place, with death/burial as fallback when a birth place is missing). Only the starting person and their direct ancestors are included.
+
+## Local server caveats
+
+- Use `python3 scripts/serve_map.py` (it serves `web/` and the APIs). `ancestry_map_standalone.html` also works from `file://` for viewing.
+- If port 8000 is taken: `python3 scripts/serve_map.py --port 8080`, and register `http://127.0.0.1:8080/api/auth/callback` for your App Key.
+- After replacing the GEDCOM and re-running the pipeline, do a hard refresh in the browser so it does not keep a cached JSON file.
+- Map tiles come from OpenStreetMap (Esri street tiles when opened as a `file://` page) and require a network connection in the browser, even when geocoding was done offline.
+- Place spellings in a GEDCOM are often incomplete or historical; a few points may land on the wrong locality or remain ungeocoded. Check `data/geocode_cache.json` and the `ungeocodedPlaces` list in `web/data/ancestry_map_data.json` if something looks off.

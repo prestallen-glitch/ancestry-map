@@ -1,0 +1,26 @@
+# Personal data and local-only files never go into the image
+data/familysearch_extracted.json
+data/person_cache.json
+data/cache_*.json
+data/parsed_tree.json
+data/parsed_example.json
+data/example_map.json
+data/example_geocode_cache.json
+config.json
+session.json
+.ancestry-map
+release
+build-notes
+serve_map.log
+*.log
+ancestry_map_standalone.html
+web/data/ancestry_map_data.json
+map_preview.png
+# Tooling
+.git
+.gitignore
+__pycache__
+*.pyc
+.venv
+.DS_Store
+data/*.lock

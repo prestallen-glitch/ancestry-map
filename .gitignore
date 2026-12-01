@@ -1,0 +1,31 @@
+# --- secrets / sign-in ---
+config.json
+session.json
+.ancestry-map/
+*.token
+.env
+
+# --- personal family data & caches (rebuilt on each machine) ---
+data/person_cache.json
+data/cache_*.json
+data/parsed_tree.json
+data/parsed_example.json
+data/example_geocode_cache.json
+data/example_map.json
+data/familysearch_extracted.json
+data/*.json.tmp
+web/data/ancestry_map_data.json
+ancestry_map_standalone.html
+map_preview.png
+
+# --- logs, notes, build output ---
+*.log
+build-notes/
+release/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# geocoder lock files
+data/*.lock

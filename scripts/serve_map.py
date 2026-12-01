@@ -1,0 +1,1063 @@
+#!/usr/bin/env python3
+"""Ancestry Map web app: map UI + build API + FamilySearch sign-in + GEDCOM upload.
+
+Two modes, one file, pure Python 3 standard library:
+
+  Local mode (default)       python3 scripts/serve_map.py --open
+      Binds 127.0.0.1.  One user (you): sign-in is remembered in
+      ~/.ancestry-map/session.json, the map lives in web/data/ancestry_map_data.json,
+      and the signed-in-Chromium developer fallback / App Key form are available.
+
+  Hosted mode                HOSTED_MODE=true PUBLIC_BASE_URL=https://example.com python3 scripts/serve_map.py
+      Binds 0.0.0.0:$PORT.  Every visitor gets a random 256-bit `ancestry_session`
+      cookie (HttpOnly, SameSite=Lax, Secure on https).  Each visitor's sign-in,
+      build progress and generated map are kept server-side in memory, keyed by that
+      cookie, so visitors never see each other's maps or living relatives.  Idle
+      sessions expire after SESSION_TTL_HOURS (default 4).  The App Key comes only
+      from FAMILYSEARCH_CLIENT_ID; the config form and browser fallback are off.
+
+Environment
+    HOSTED_MODE              true/false (default false)
+    PORT                     listen port (default 8000; ANCESTRY_MAP_PORT also works)
+    HOST                     bind address (default 0.0.0.0 hosted, 127.0.0.1 local)
+    PUBLIC_BASE_URL          e.g. https://ancestry.example.com (OAuth redirect + Host check)
+    ALLOWED_HOSTS            extra comma-separated Host values (e.g. the *.onrender.com name)
+    FAMILYSEARCH_CLIENT_ID   App Key; FAMILYSEARCH_ENV = production | beta | integration
+    SESSION_TTL_HOURS        idle session lifetime (default 4)
+    MAX_SESSIONS             cap on concurrent visitor sessions (default 2000)
+    MAX_CONCURRENT_JOBS      builds/geocodes running at once (default 2)
+    ANCESTRY_MAP_MAX_PEOPLE  ancestor cap per uploaded/built map (default 120)
+    MAX_UPLOAD_MB            GEDCOM size limit (default 10)
+
+API
+    GET  /api/health             {"ok": true, "mode": "hosted"|"local"}
+    GET  /api/status             this visitor's build state + dataset summary
+    GET  /api/map-data           this visitor's map JSON (sample map until they make one)
+    GET  /api/map-standalone     this visitor's map as one self-contained HTML download
+    POST /api/build              {"ids": [...], "generations": 4, "refresh": false, "source": "auto|oauth|browser"}
+    POST /api/upload-gedcom      raw body (Content-Type: application/octet-stream + X-Filename header)
+                                 or JSON {"filename", "content", "maxGenerations"}; optional ?generations=N
+    GET  /api/gedcom             uploaded file summary + candidate starting people
+    POST /api/gedcom/root        {"rootId": "@I12@", "generations": 6}  re-map the uploaded file
+    POST /api/sample             show the sample map again (hosted mode)
+    GET  /api/auth/status        {hostedMode, configured, authenticated, user, ...}
+    POST /api/auth/config        local mode only (403 when hosted)
+    GET  /api/auth/login | /api/auth/callback   OAuth 2.0 Authorization Code + PKCE
+    POST /api/auth/logout        {"forgetData": true} also deletes that user's cached records
+
+Access tokens never leave this process except as the Authorization header to
+FamilySearch and as an environment variable for the build subprocess.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import webbrowser
+from datetime import datetime, timezone
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_DIR = Path(__file__).resolve().parent
+WEB_DIR = PROJECT_ROOT / "web"
+sys.path.insert(0, str(SCRIPT_DIR))
+
+import familysearch_oauth as fso  # noqa: E402
+import parse_gedcom  # noqa: E402
+from build_ancestry_map import (  # noqa: E402
+    DATA_DIR, DEFAULT_OUTPUT, EXIT_AUTH, GEOCODE_CACHE_PATH, MAX_GENERATIONS,
+    parse_ids, render_standalone, user_cache_path, write_standalone,
+)
+from cdp_client import browser_available  # noqa: E402
+
+
+def _env_bool(name: str) -> bool:
+    return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name) or default)
+    except ValueError:
+        return default
+
+
+DATA_PATH = DEFAULT_OUTPUT  # local mode map file
+EXAMPLE_MAP_PATH = Path(os.environ.get("ANCESTRY_MAP_EXAMPLE_MAP") or DATA_DIR / "example_map.json")
+COOKIE_NAME = "ancestry_session"
+SID_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # secrets.token_urlsafe(32) = 256 bits
+
+SERVER: dict[str, Any] = {
+    "hosted": False,
+    "port": 8000,
+    "host": "127.0.0.1",
+    "public_base": "",
+    "session_ttl": 4 * 3600,
+    "max_sessions": 2000,
+    "max_people": 120,
+    "max_upload": 10 * 1024 * 1024,
+    "geocode_cap": 150,
+}
+JOB_SLOTS = threading.BoundedSemaphore(2)
+_browser_cache: dict[str, Any] = {"value": None, "checked": 0.0}
+_example_cache: dict[str, Any] = {"data": None}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def hosted() -> bool:
+    return bool(SERVER["hosted"])
+
+
+def browser_fallback() -> bool:
+    if hosted():
+        return False
+    if time.time() - _browser_cache["checked"] > 15:
+        _browser_cache["value"] = browser_available()
+        _browser_cache["checked"] = time.time()
+    return bool(_browser_cache["value"])
+
+
+# ---------------------------------------------------------------- visitors
+
+
+def _idle_job() -> dict[str, Any]:
+    return {
+        "state": "idle", "message": "Ready.", "kind": None, "ids": [], "generations": None,
+        "refresh": False, "source": None, "authRequired": False, "updatedAt": None,
+        "startedAt": None, "progress": [],
+    }
+
+
+class Visitor:
+    """Everything that belongs to one browser: sign-in, job, map, uploaded GEDCOM."""
+
+    def __init__(self, sid: str, persist_auth: bool = False) -> None:
+        self.id = sid
+        self.created = self.last_seen = time.time()
+        self.lock = threading.RLock()
+        self.pending = fso.PendingLogins()
+        self.auth = fso.SessionStore(persist=persist_auth)
+        self.job = _idle_job()
+        self.map_data: dict[str, Any] | None = None  # hosted mode only
+        self.gedcom: dict[str, Any] | None = None  # {"path", "filename", "rootId", "candidates", ...}
+        self.workdir: Path | None = None
+
+    def touch(self) -> None:
+        self.last_seen = time.time()
+
+    def busy(self) -> bool:
+        return self.job["state"] == "running"
+
+    def ensure_workdir(self) -> Path:
+        with self.lock:
+            if not self.workdir or not self.workdir.exists():
+                self.workdir = Path(tempfile.mkdtemp(prefix="ancestry-visitor-"))
+            return self.workdir
+
+    def set_job(self, **changes: Any) -> None:
+        with self.lock:
+            self.job.update(changes)
+            self.job["updatedAt"] = now()
+
+    def add_progress(self, text: str) -> None:
+        with self.lock:
+            self.job["progress"].append(text)
+            self.job["progress"] = self.job["progress"][-40:]
+            self.job["message"] = text
+            self.job["updatedAt"] = now()
+
+    def forget_gedcom(self) -> None:
+        with self.lock:
+            if self.gedcom:
+                try:
+                    Path(self.gedcom["path"]).unlink()
+                except OSError:
+                    pass
+            self.gedcom = None
+
+    def destroy(self) -> None:
+        with self.lock:
+            self.auth.clear()
+            self.map_data = None
+            self.gedcom = None
+            if self.workdir:
+                shutil.rmtree(self.workdir, ignore_errors=True)
+                self.workdir = None
+
+
+class VisitorStore:
+    """Thread-safe server-side session store keyed by the random cookie value."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[str, Visitor] = {}
+        self._last_sweep = 0.0
+
+    def get(self, sid: str | None) -> Visitor | None:
+        if not sid or not SID_RE.match(sid):
+            return None
+        with self._lock:
+            v = self._items.get(sid)
+            if v and time.time() - v.last_seen > SERVER["session_ttl"] and not v.busy():
+                self._items.pop(sid, None)
+                v.destroy()
+                return None
+            if v:
+                v.touch()
+            return v
+
+    def create(self) -> Visitor:
+        self.sweep()
+        v = Visitor(secrets.token_urlsafe(32))
+        evicted: list[Visitor] = []
+        with self._lock:
+            while len(self._items) >= SERVER["max_sessions"]:
+                idle = [x for x in self._items.values() if not x.busy()] or list(self._items.values())
+                oldest = min(idle, key=lambda x: x.last_seen)
+                evicted.append(self._items.pop(oldest.id))
+            self._items[v.id] = v
+        for old in evicted:
+            old.destroy()
+        return v
+
+    def sweep(self, force: bool = False) -> int:
+        if not force and time.time() - self._last_sweep < 60:
+            return 0
+        self._last_sweep = time.time()
+        cutoff = time.time() - SERVER["session_ttl"]
+        with self._lock:
+            dead = [v for v in self._items.values() if v.last_seen < cutoff and not v.busy()]
+            for v in dead:
+                self._items.pop(v.id, None)
+        for v in dead:
+            v.destroy()
+        return len(dead)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._items)
+
+
+VISITORS = VisitorStore()
+LOCAL: Visitor | None = None  # the single local-mode visitor
+
+
+def _sweeper() -> None:
+    while True:
+        time.sleep(300)
+        try:
+            VISITORS.sweep(force=True)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ------------------------------------------------------------------- maps
+
+
+def example_map() -> dict[str, Any] | None:
+    if _example_cache["data"] is None:
+        try:
+            _example_cache["data"] = json.loads(EXAMPLE_MAP_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    return _example_cache["data"]
+
+
+def get_map(v: Visitor) -> dict[str, Any] | None:
+    if hosted():
+        return v.map_data or example_map()
+    try:
+        return json.loads(DATA_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return example_map()
+
+
+def store_map(v: Visitor, data: dict[str, Any]) -> None:
+    if hosted():
+        with v.lock:
+            v.map_data = data
+        return
+    DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = DATA_PATH.with_name(DATA_PATH.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, DATA_PATH)
+    try:
+        write_standalone(data)
+    except OSError:
+        pass
+
+
+def dataset_summary(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not data:
+        return None
+    meta = data.get("meta", {})
+    return {
+        "startIds": meta.get("startIds") or meta.get("rootIds") or [],
+        "rootNames": meta.get("rootNames") or [],
+        "generations": meta.get("generationsRequested") or meta.get("maxGenerations"),
+        "personCount": meta.get("personCount"),
+        "generationScheme": meta.get("generationScheme"),
+        "dataSource": meta.get("dataSource") or ("gedcom" if meta.get("sourceName") else None),
+        "sourceName": meta.get("sourceName"),
+        "isExampleData": bool(data.get("isExampleData")),
+        "builtAt": meta.get("mapGeneratedAt"),
+    }
+
+
+def snapshot(v: Visitor) -> dict[str, Any]:
+    with v.lock:
+        out = dict(v.job)
+        out["progress"] = list(v.job["progress"])[-12:]
+        gedcom = dict(v.gedcom) if v.gedcom else None
+    out["dataset"] = dataset_summary(get_map(v))
+    out["hostedMode"] = hosted()
+    out["gedcom"] = {k: gedcom.get(k) for k in ("filename", "rootId", "totalPeople", "generations")} if gedcom else None
+    return out
+
+
+# -------------------------------------------------------------------- jobs
+
+
+def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callable[[], str],
+            cleanup: Callable[[], None] | None = None, oauth: bool = False) -> None:
+    """Run a build/geocode subprocess for one visitor, streaming progress into its state."""
+    error_lines: list[str] = []
+    code = -1
+    try:
+        if not JOB_SLOTS.acquire(blocking=False):
+            v.add_progress("Waiting for a free slot (other maps are being built)…")
+            JOB_SLOTS.acquire()
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=str(PROJECT_ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, bufsize=1, env=env,
+            )
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip()
+                if not line:
+                    continue
+                if line.startswith("PROGRESS: "):
+                    v.add_progress(line[len("PROGRESS: "):])
+                elif line.startswith("  Querying Nominatim: "):
+                    v.set_job(message="Finding places on the map: " + line.split(": ", 1)[1])
+                elif line.startswith("ERROR") or "Traceback" in line or "Error" in line:
+                    error_lines.append(line)
+            code = proc.wait()
+        finally:
+            JOB_SLOTS.release()
+        if code == 0:
+            message = on_success()
+            v.set_job(state="done", authRequired=False, message=message)
+            return
+        detail = error_lines[-1] if error_lines else f"build exited with code {code}"
+        detail = detail.replace("ERROR: ", "").replace("AUTH_REQUIRED: ", "")
+        if code == EXIT_AUTH:
+            if oauth:
+                v.auth.clear()  # token rejected: sign in again
+            v.set_job(state="error", authRequired=True, message=detail)
+        else:
+            v.set_job(state="error", message=detail)
+    except Exception as exc:  # noqa: BLE001
+        v.set_job(state="error", message=f"Map build failed: {exc}")
+    finally:
+        if cleanup:
+            cleanup()
+
+
+def child_env() -> dict[str, str]:
+    env = dict(os.environ)
+    for key in ("FAMILYSEARCH_ACCESS_TOKEN", "ANCESTRY_MAP_USER_KEY"):
+        env.pop(key, None)
+    if hosted():
+        env["ANCESTRY_MAP_DISABLE_BROWSER"] = "1"
+        env["ANCESTRY_MAP_GEOCODE_CACHE"] = str(GEOCODE_CACHE_PATH)  # shared, public place names only
+        env.setdefault("ANCESTRY_MAP_MAX_GEOCODE_QUERIES", str(SERVER["geocode_cap"]))
+    return env
+
+
+def try_start(v: Visitor, **job: Any) -> bool:
+    with v.lock:
+        if v.busy():
+            return False
+        v.job = _idle_job()
+        v.job.update(state="running", startedAt=now(), updatedAt=now(), **job)
+        return True
+
+
+def start_build(v: Visitor, ids: list[str], generations: int, refresh: bool, mode: str,
+                session: dict[str, Any] | None) -> None:
+    cmd = [sys.executable, "-u", str(SCRIPT_DIR / "build_ancestry_map.py"),
+           "--ids", ",".join(ids), "--generations", str(generations), "--source", mode]
+    if refresh:
+        cmd.append("--refresh")
+    env = child_env()
+    if mode == "oauth" and session:
+        # Token goes to the child through its environment only - never argv, logs or files.
+        env["FAMILYSEARCH_ACCESS_TOKEN"] = session["access_token"]
+        env["ANCESTRY_MAP_USER_KEY"] = session["cacheKey"]
+        env["FAMILYSEARCH_API_BASE"] = session["api_base"]
+
+    if hosted():
+        # Private per-build scratch dir: person cache + output vanish when the build ends.
+        tmp = Path(tempfile.mkdtemp(prefix="ancestry-build-"))
+        out = tmp / "map.json"
+        env.update(ANCESTRY_MAP_DATA_DIR=str(tmp), ANCESTRY_MAP_OUTPUT=str(out),
+                   ANCESTRY_MAP_STANDALONE=str(tmp / "standalone.html"))
+
+        def ok() -> str:
+            data = json.loads(out.read_text(encoding="utf-8"))
+            store_map(v, data)
+            return f"Map ready: {data.get('meta', {}).get('personCount', '?')} ancestors."
+
+        def cleanup() -> None:
+            shutil.rmtree(tmp, ignore_errors=True)
+    else:
+        cmd.append("--standalone")
+
+        def ok() -> str:
+            info = dataset_summary(get_map(v)) or {}
+            return f"Map ready: {info.get('personCount', '?')} ancestors for {', '.join(info.get('rootNames') or ids)}."
+
+        cleanup = None  # type: ignore[assignment]
+
+    threading.Thread(target=run_job, args=(v, cmd, env, ok, cleanup, mode == "oauth"), daemon=True).start()
+
+
+def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
+    """Geocode a parsed GEDCOM tree in the background and store the map for this visitor."""
+    tmp = Path(tempfile.mkdtemp(prefix="ancestry-gedcom-"))
+    parsed, out = tmp / "parsed.json", tmp / "map.json"
+    tree = {k: val for k, val in tree.items() if k != "candidates"}
+    parsed.write_text(json.dumps(tree, ensure_ascii=False), encoding="utf-8")
+    cmd = [sys.executable, "-u", str(SCRIPT_DIR / "geocode_places.py"),
+           "--input", str(parsed), "--output", str(out), "--cache", str(GEOCODE_CACHE_PATH)]
+    if _env_bool("ANCESTRY_MAP_GEOCODE_OFFLINE"):
+        cmd.append("--no-network")
+
+    def ok() -> str:
+        data = json.loads(out.read_text(encoding="utf-8"))
+        data["isExampleData"] = False
+        meta = data.setdefault("meta", {})
+        for key in ("rootIds", "rootNames", "generationsRequested", "generationScheme", "sourceName",
+                    "truncatedToMaxPeople", "totalPeopleInFile"):
+            if tree["meta"].get(key) is not None:
+                meta[key] = tree["meta"][key]
+        meta["startIds"] = tree["meta"].get("rootIds") or []
+        meta["dataSource"] = "gedcom"
+        meta["mapGeneratedAt"] = now()
+        store_map(v, data)
+        note = ""
+        if meta.get("truncatedToMaxPeople"):
+            note = f" (limited to {meta['truncatedToMaxPeople']} people)"
+        return f"Map ready: {meta.get('personCount', len(data.get('people', [])))} people from {meta.get('sourceName')}{note}."
+
+    env = child_env()
+    threading.Thread(
+        target=run_job, args=(v, cmd, env, ok, lambda: shutil.rmtree(tmp, ignore_errors=True)), daemon=True,
+    ).start()
+
+
+def decode_upload(raw: bytes) -> str:
+    text = parse_gedcom.decode_gedcom_bytes(raw)
+    if "0 HEAD" not in text[:2000] and " INDI" not in text:
+        raise ValueError("That doesn't look like a GEDCOM file. Export a .ged file from FamilySearch, "
+                         "Ancestry, MyHeritage, RootsMagic, Gramps or similar.")
+    return text
+
+
+def clean_filename(name: str) -> str:
+    base = os.path.basename(urllib.parse.unquote(name or "")).strip() or "family-tree.ged"
+    base = re.sub(r"[^\w.\- ()]+", "_", base)[:80]
+    return base
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def page(title: str, body: str) -> bytes:
+    return (
+        "<!doctype html><meta charset='utf-8'><title>" + html.escape(title) + "</title>"
+        "<body style='font-family:system-ui;background:#12100e;color:#f3ead8;padding:40px'>"
+        "<h2>" + html.escape(title) + "</h2><p>" + body + "</p></body>"
+    ).encode()
+
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    server_version = "AncestryMap/3"
+    sys_version = ""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._cookie_out: str | None = None
+        self._visitor: Visitor | None = None
+        super().__init__(*args, directory=str(WEB_DIR), **kwargs)
+
+    # ---- low level
+    def end_headers(self) -> None:
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")  # OSM tiles need a Referer
+        self.send_header("X-Frame-Options", "DENY")
+        if self._cookie_out:
+            self.send_header("Set-Cookie", self._cookie_out)
+            self._cookie_out = None
+        super().end_headers()
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        msg = fmt % args
+        if "/api/auth/callback" in msg:  # never log the one-time code
+            msg = msg.split("?", 1)[0] + " [redacted]"
+        sys.stderr.write("%s - %s\n" % (self.address_string(), msg))
+
+    def _send_json(self, payload: Any, status: int = 200) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_bytes(self, body: bytes, ctype: str, status: int = 200, extra: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, val in (extra or {}).items():
+            self.send_header(k, val)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _redirect(self, location: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # ---- origin / scheme
+    def _https(self) -> bool:
+        if SERVER["public_base"].startswith("https://"):
+            return True
+        proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        return proto == "https"
+
+    def _public_base(self) -> str:
+        if SERVER["public_base"]:
+            return SERVER["public_base"]
+        if hosted():
+            host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or f"localhost:{SERVER['port']}"
+            return f"{'https' if self._https() else 'http'}://{host.split(',')[0].strip()}"
+        return ""
+
+    def _allowed_hosts(self) -> set[str]:
+        port = SERVER["port"]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        if SERVER["public_base"]:
+            netloc = urllib.parse.urlparse(SERVER["public_base"]).netloc
+            hosts.add(netloc)
+            hosts.add(netloc.split(":")[0] if not netloc.startswith("[") else netloc)
+        for extra in (os.environ.get("ALLOWED_HOSTS") or "").split(","):
+            if extra.strip():
+                hosts.add(extra.strip().lower())
+        return hosts
+
+    def _host_ok(self) -> bool:
+        """DNS-rebinding guard: loopback binds and PUBLIC_BASE_URL deployments pin the Host."""
+        host = (self.headers.get("Host") or "")
+        if SERVER["public_base"] or (SERVER["host"] in LOOPBACK and not hosted()):
+            return host in self._allowed_hosts()
+        return True  # hosted behind a proxy without PUBLIC_BASE_URL: any Host
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True  # same-origin fetch from older browsers / curl; CSRF also blocked by content type
+        netloc = urllib.parse.urlparse(origin).netloc
+        return netloc == (self.headers.get("Host") or "") or netloc in self._allowed_hosts()
+
+    def _cfg(self) -> dict[str, Any]:
+        cfg = fso.load_config(SERVER["port"], use_file=not hosted())
+        if hosted() and not os.environ.get("FAMILYSEARCH_REDIRECT_URI"):
+            cfg["redirect_uri"] = self._public_base() + "/api/auth/callback"
+        return cfg
+
+    # ---- sessions
+    def _cookie_sid(self) -> str | None:
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE_NAME:
+                return value.strip()
+        return None
+
+    def visitor(self) -> Visitor:
+        if self._visitor:
+            return self._visitor
+        if not hosted():
+            assert LOCAL is not None
+            self._visitor = LOCAL
+            return LOCAL
+        v = VISITORS.get(self._cookie_sid())
+        if v is None:
+            v = VISITORS.create()
+        attrs = [f"{COOKIE_NAME}={v.id}", "Path=/", "HttpOnly", "SameSite=Lax",
+                 f"Max-Age={int(SERVER['session_ttl'])}"]
+        if self._https():
+            attrs.append("Secure")
+        self._cookie_out = "; ".join(attrs)  # (re)sent each API call -> sliding expiry
+        self._visitor = v
+        return v
+
+    def auth_status(self) -> dict[str, Any]:
+        v = self.visitor()
+        cfg = self._cfg()
+        public = v.auth.public()
+        out = {
+            "hostedMode": hosted(),
+            "configured": bool(cfg["client_id"]),
+            "signInAvailable": bool(cfg["client_id"]),
+            "env": cfg["env"],
+            "authenticated": bool(public),
+            "user": {"displayName": public["displayName"], "personId": public["personId"]} if public else None,
+            "sessionEnv": public["env"] if public else None,
+            "browserFallbackAvailable": browser_fallback(),
+            "redirectUri": cfg["redirect_uri"],
+            "maxUploadMb": SERVER["max_upload"] // (1024 * 1024),
+            "maxPeople": SERVER["max_people"],
+        }
+        if not hosted():
+            out["clientIdSource"] = cfg["client_id_source"]
+        return out
+
+    # ---- GET
+    def do_GET(self) -> None:  # noqa: N802
+        path, _, query = self.path.partition("?")
+        if path == "/api/health":
+            self._send_json({"ok": True, "mode": "hosted" if hosted() else "local"})
+            return
+        if not self._host_ok():
+            self._send_json({"ok": False, "error": "Unexpected Host header."}, 421)
+            return
+        if path == "/api/status":
+            self._send_json(snapshot(self.visitor()))
+        elif path == "/api/map-data" or (path == "/data/ancestry_map_data.json" and hosted()):
+            data = get_map(self.visitor())
+            if data is None:
+                self._send_json({"ok": False, "error": "No map yet."}, 404)
+            else:
+                self._send_json(data)
+        elif path == "/api/map-standalone":
+            data = get_map(self.visitor())
+            if data is None:
+                self._send_json({"ok": False, "error": "No map yet."}, 404)
+                return
+            names = (data.get("meta", {}).get("rootNames") or ["ancestry"])[0] or "ancestry"
+            slug = re.sub(r"[^A-Za-z0-9]+", "-", names).strip("-").lower() or "ancestry"
+            self._send_bytes(render_standalone(data).encode("utf-8"), "text/html; charset=utf-8",
+                             extra={"Content-Disposition": f'attachment; filename="{slug}-ancestry-map.html"'})
+        elif path == "/api/gedcom":
+            v = self.visitor()
+            with v.lock:
+                g = dict(v.gedcom) if v.gedcom else None
+            if not g:
+                self._send_json({"ok": False, "error": "No GEDCOM uploaded in this session."}, 404)
+            else:
+                g.pop("path", None)
+                self._send_json({"ok": True, **g})
+        elif path == "/api/auth/status":
+            self._send_json(self.auth_status())
+        elif path == "/api/auth/login":
+            self._auth_login()
+        elif path == "/api/auth/callback":
+            self._auth_callback(urllib.parse.parse_qs(query))
+        elif path.startswith("/api/"):
+            self._send_json({"ok": False, "error": "Not found"}, 404)
+        elif path == "/data/ancestry_map_data.json":
+            data = get_map(self.visitor())
+            if data is None:
+                self.send_error(404)
+            else:
+                self._send_bytes(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+        elif path.startswith("/data/"):
+            self.send_error(404)  # only the map JSON route above is public
+        else:
+            super().do_GET()
+
+    def _auth_login(self) -> None:
+        v = self.visitor()
+        cfg = self._cfg()
+        if not cfg["client_id"]:
+            msg = ("FamilySearch sign-in isn't available on this site yet." if hosted()
+                   else "Add your FamilySearch App Key first (App Key Setup).")
+            self._redirect("/?auth_error=" + urllib.parse.quote(msg))
+            return
+        with v.lock:
+            url, _state = v.pending.create(cfg)
+        self._redirect(url)
+
+    def _auth_callback(self, params: dict[str, list[str]]) -> None:
+        v = self.visitor()
+        get = lambda k: (params.get(k) or [None])[0]  # noqa: E731
+        with v.lock:
+            pending = v.pending.pop(get("state"))
+        if get("error"):
+            reason = get("error_description") or get("error")
+            self._redirect("/?auth_error=" + urllib.parse.quote(f"FamilySearch sign-in was not completed: {reason}"))
+            return
+        if not pending:
+            self._redirect("/?auth_error=" + urllib.parse.quote(
+                "Sign-in expired or the security check failed (cookies must be enabled). Please try again."))
+            return
+        code = get("code")
+        if not code:
+            self._redirect("/?auth_error=" + urllib.parse.quote("FamilySearch did not return an authorization code."))
+            return
+        cfg = pending["cfg"]
+        try:
+            tokens = fso.exchange_code(cfg, code, pending["verifier"])
+            user = fso.fetch_current_user(tokens["access_token"], cfg["api_base"])
+        except fso.FamilySearchAPIError as exc:
+            self._redirect("/?auth_error=" + urllib.parse.quote(str(exc)))
+            return
+        with v.lock:
+            v.auth.set(tokens["access_token"], user, cfg)
+        self._redirect("/?auth=ok")
+
+    # ---- POST
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            self._send_json({"ok": False, "error": "Unexpected Host header."}, 421)
+            return
+        if not self._origin_ok():
+            self._send_json({"ok": False, "error": "Cross-origin request rejected."}, 403)
+            return
+        path, _, query = self.path.partition("?")
+        if path == "/api/upload-gedcom":
+            self._upload_gedcom(urllib.parse.parse_qs(query))
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._send_json({"ok": False, "error": "POST requests must use Content-Type: application/json."}, 403)
+            return
+        try:
+            payload = self._json_body(64 * 1024)
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        v = self.visitor()
+        if path == "/api/build":
+            self._build(v, payload)
+        elif path == "/api/gedcom/root":
+            self._gedcom_root(v, payload)
+        elif path == "/api/sample":
+            if not hosted():
+                self._send_json({"ok": False, "error": "The sample map is only offered in hosted mode."}, 400)
+                return
+            if v.busy():
+                self._send_json({"ok": False, "error": "Wait for the current map to finish."}, 409)
+                return
+            with v.lock:
+                v.map_data = None
+                v.job = _idle_job()
+            self._send_json({"ok": True, **snapshot(v)})
+        elif path == "/api/auth/config":
+            if hosted():
+                self._send_json({"ok": False, "error": "The App Key is set by the site operator "
+                                 "(FAMILYSEARCH_CLIENT_ID) in hosted mode."}, 403)
+                return
+            try:
+                fso.save_config(str(payload.get("client_id") or ""), str(payload.get("env") or "beta"))
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+                return
+            current = v.auth.get()
+            if current and current.get("env") != self._cfg()["env"]:
+                v.auth.clear()
+            self._send_json({"ok": True, **self.auth_status()})
+        elif path == "/api/auth/logout":
+            session = v.auth.get()
+            forgot = False
+            if payload.get("forgetData") and session and not hosted():
+                try:
+                    user_cache_path(session["cacheKey"]).unlink()
+                    forgot = True
+                except FileNotFoundError:
+                    pass
+            v.auth.clear()
+            if hosted():
+                # Signing out on a shared computer should leave nothing private behind.
+                with v.lock:
+                    v.map_data = None
+                    v.forget_gedcom()
+                    if not v.busy():
+                        v.job = _idle_job()
+                forgot = True
+            self._send_json({"ok": True, "forgotData": forgot, **self.auth_status()})
+        else:
+            self._send_json({"ok": False, "error": "Not found"}, 404)
+
+    def _json_body(self, limit: int) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > limit:
+            raise ValueError("Request body is too large.")
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError as exc:
+            raise ValueError('Request body must be valid JSON, e.g. {"ids": ["KWZX-DPL"], "generations": 4}.') from exc
+        if not isinstance(payload, dict):
+            raise ValueError("Request body must be a JSON object.")
+        return payload
+
+    def _build(self, v: Visitor, payload: dict[str, Any]) -> None:
+        try:
+            ids = parse_ids(payload.get("ids") if payload.get("ids") is not None else payload.get("id", ""))
+            generations = int(payload.get("generations", 4))
+            if not 1 <= generations <= MAX_GENERATIONS:
+                raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
+            if hosted() and len(ids) > 4:
+                raise ValueError("Enter up to 4 FamilySearch IDs at a time.")
+            refresh = bool(payload.get("refresh", False))
+            source = str(payload.get("source") or "auto").lower()
+            if source not in ("auto", "oauth", "browser"):
+                raise ValueError("source must be auto, oauth or browser.")
+        except (ValueError, TypeError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        session = v.auth.get()
+        if hosted() and source == "browser":
+            self._send_json({"ok": False, "error": "Browser mode isn't available on the hosted site."}, 400)
+            return
+        if source == "oauth" or (source == "auto" and session) or hosted():
+            if not session:
+                self._send_json({"ok": False, "authRequired": True,
+                                 "error": "Connect your FamilySearch account first (or upload a GEDCOM file)."}, 401)
+                return
+            mode = "oauth"
+        elif source == "browser" or browser_fallback():
+            if not browser_fallback():
+                self._send_json({"ok": False, "error": "Local browser mode isn't available on this computer."}, 400)
+                return
+            mode = "browser"
+        else:
+            self._send_json({"ok": False, "authRequired": True,
+                             "error": "Not signed in. Click 'Connect FamilySearch Account' to use your FamilySearch account."}, 401)
+            return
+        if not try_start(v, kind="build", message="Starting build…", ids=ids, generations=generations,
+                         refresh=refresh, source=mode):
+            self._send_json({"ok": False, "error": "A build is already running.", **snapshot(v)}, 409)
+            return
+        start_build(v, ids, generations, refresh, mode, session)
+        self._send_json({"ok": True, **snapshot(v)}, 202)
+
+    # ---- GEDCOM
+    def _upload_gedcom(self, query: dict[str, list[str]]) -> None:
+        limit = SERVER["max_upload"]
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            self._send_json({"ok": False, "error": "Choose a .ged file to upload."}, 400)
+            return
+        json_limit = limit * 2 + 64 * 1024  # JSON-escaped text can be larger than the file
+        if length > (json_limit if ctype == "application/json" else limit):
+            self.close_connection = True
+            self._send_json({"ok": False, "error": f"That file is larger than {limit // (1024 * 1024)} MB."}, 413)
+            return
+        generations_q = (query.get("generations") or [None])[0]
+        root_id = (query.get("rootId") or [None])[0]
+        if ctype == "application/json":
+            try:
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(payload, dict) or not isinstance(payload.get("content"), str):
+                    raise ValueError
+            except ValueError:
+                self._send_json({"ok": False, "error": 'Send JSON like {"filename": "tree.ged", "content": "0 HEAD…"}.'}, 400)
+                return
+            raw = payload["content"].encode("utf-8")
+            if len(raw) > limit:
+                self._send_json({"ok": False, "error": f"That file is larger than {limit // (1024 * 1024)} MB."}, 413)
+                return
+            filename = clean_filename(str(payload.get("filename") or ""))
+            generations_q = payload.get("maxGenerations") or payload.get("generations") or generations_q
+            root_id = payload.get("rootId") or root_id
+        elif ctype in ("application/octet-stream", "text/plain", "application/x-gedcom", "text/x-gedcom"):
+            if not self.headers.get("X-Filename"):
+                # A custom header can't be sent cross-site without a CORS preflight (CSRF guard).
+                self._send_json({"ok": False, "error": "Raw uploads need an X-Filename header."}, 400)
+                return
+            raw = self.rfile.read(length)
+            filename = clean_filename(self.headers.get("X-Filename") or "")
+        else:
+            self._send_json({"ok": False, "error": "Upload the file as application/octet-stream (with X-Filename) or JSON."}, 415)
+            return
+        v = self.visitor()
+        try:
+            generations = int(generations_q or 6)
+            if not 1 <= generations <= MAX_GENERATIONS:
+                raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
+            text = decode_upload(raw)
+            tree = parse_gedcom.parse_gedcom_text(text, filename, root_id or None, generations - 1, SERVER["max_people"])
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        if not try_start(v, kind="gedcom", message=f"Reading {filename}…", generations=generations, source="gedcom"):
+            self._send_json({"ok": False, "error": "A map is already being built - try again in a moment."}, 409)
+            return
+        # Keep the file (0600, private temp dir) so the visitor can pick another starting person.
+        work = v.ensure_workdir()
+        ged_path = work / "upload.ged"
+        fd = os.open(str(ged_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        meta = tree["meta"]
+        with v.lock:
+            v.gedcom = {
+                "path": str(ged_path), "filename": filename, "rootId": meta["rootId"],
+                "rootName": (meta.get("rootNames") or [None])[0], "totalPeople": meta["totalPeopleInFile"],
+                "generations": generations, "candidates": tree["candidates"],
+            }
+        v.add_progress(f"Found {meta['totalPeopleInFile']} people; mapping {meta['personCount']} starting from "
+                       f"{(meta.get('rootNames') or ['?'])[0]}…")
+        start_gedcom_map(v, tree)
+        self._send_json({
+            "ok": True, "filename": filename, "rootId": meta["rootId"],
+            "rootName": (meta.get("rootNames") or [None])[0], "personCount": meta["personCount"],
+            "totalPeople": meta["totalPeopleInFile"], "truncatedToMaxPeople": meta.get("truncatedToMaxPeople"),
+            "generations": generations, "candidates": tree["candidates"], **snapshot(v),
+        }, 202)
+
+    def _gedcom_root(self, v: Visitor, payload: dict[str, Any]) -> None:
+        with v.lock:
+            g = dict(v.gedcom) if v.gedcom else None
+        if not g:
+            self._send_json({"ok": False, "error": "Upload a GEDCOM file first."}, 404)
+            return
+        try:
+            generations = int(payload.get("generations") or g.get("generations") or 6)
+            if not 1 <= generations <= MAX_GENERATIONS:
+                raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
+            text = Path(g["path"]).read_text(encoding="utf-8")
+            tree = parse_gedcom.parse_gedcom_text(text, g["filename"], str(payload.get("rootId") or "") or None,
+                                                  generations - 1, SERVER["max_people"])
+        except (ValueError, OSError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        if not try_start(v, kind="gedcom", message="Re-mapping…", generations=generations, source="gedcom"):
+            self._send_json({"ok": False, "error": "A map is already being built."}, 409)
+            return
+        meta = tree["meta"]
+        with v.lock:
+            if v.gedcom:
+                v.gedcom.update(rootId=meta["rootId"], rootName=(meta.get("rootNames") or [None])[0],
+                                generations=generations)
+        start_gedcom_map(v, tree)
+        self._send_json({"ok": True, "rootId": meta["rootId"], "personCount": meta["personCount"],
+                         "truncatedToMaxPeople": meta.get("truncatedToMaxPeople"), **snapshot(v)}, 202)
+
+
+# ---------------------------------------------------------------- startup
+
+
+def ensure_example_map() -> None:
+    """Build the bundled sample map (data/sample_ancestry.ged, offline geocodes) once."""
+    if EXAMPLE_MAP_PATH.exists():
+        return
+    print("Building the sample map…", flush=True)
+    EXAMPLE_MAP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    parsed = EXAMPLE_MAP_PATH.with_name("parsed_example.json")
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "parse_gedcom.py"),
+         "--input", str(PROJECT_ROOT / "data" / "sample_ancestry.ged"), "--output", str(parsed)],
+        cwd=str(PROJECT_ROOT), check=False, stdout=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / "geocode_places.py"), "--no-network", "--input", str(parsed),
+         "--output", str(EXAMPLE_MAP_PATH), "--cache", str(EXAMPLE_MAP_PATH.with_name("example_geocode_cache.json"))],
+        cwd=str(PROJECT_ROOT), check=False, stdout=subprocess.DEVNULL,
+    )
+
+
+def ensure_local_dataset() -> None:
+    """Fresh downloads ship without personal data: start local mode on the sample map."""
+    if DATA_PATH.exists() or not EXAMPLE_MAP_PATH.exists():
+        return
+    DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(EXAMPLE_MAP_PATH, DATA_PATH)
+
+
+def main() -> int:
+    global LOCAL, JOB_SLOTS
+    is_hosted = _env_bool("HOSTED_MODE")
+    parser = argparse.ArgumentParser(description="Ancestry Map web app (local or hosted).")
+    parser.add_argument("--port", type=int,
+                        default=int(os.environ.get("PORT") or os.environ.get("ANCESTRY_MAP_PORT") or 8000))
+    parser.add_argument("--host", default=os.environ.get("HOST") or ("0.0.0.0" if is_hosted else "127.0.0.1"),
+                        help="Bind address (default 127.0.0.1 local, 0.0.0.0 hosted).")
+    parser.add_argument("--hosted", action="store_true", help="Same as HOSTED_MODE=true.")
+    parser.add_argument("--open", action="store_true", help="Open the map in your default browser.")
+    parser.add_argument("--no-session-file", action="store_true",
+                        help="Local mode: keep the FamilySearch sign-in in memory only.")
+    args = parser.parse_args()
+    if args.hosted and not is_hosted:
+        is_hosted = True
+        if not os.environ.get("HOST") and args.host == "127.0.0.1":
+            args.host = "0.0.0.0"
+
+    SERVER.update(
+        hosted=is_hosted, port=args.port, host=args.host,
+        public_base=(os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/"),
+        session_ttl=float(os.environ.get("SESSION_TTL_HOURS") or 4) * 3600,
+        max_sessions=_env_int("MAX_SESSIONS", 2000),
+        max_people=_env_int("ANCESTRY_MAP_MAX_PEOPLE", 120),
+        max_upload=_env_int("MAX_UPLOAD_MB", 10) * 1024 * 1024,
+        geocode_cap=_env_int("ANCESTRY_MAP_MAX_GEOCODE_QUERIES", 150),
+    )
+    JOB_SLOTS = threading.BoundedSemaphore(max(1, _env_int("MAX_CONCURRENT_JOBS", 2)))
+    ensure_example_map()
+    if is_hosted:
+        threading.Thread(target=_sweeper, daemon=True).start()
+    else:
+        persist = not args.no_session_file and fso.load_config(args.port)["remember_session"]
+        LOCAL = Visitor("local", persist_auth=persist)
+        ensure_local_dataset()
+
+    ThreadingHTTPServer.daemon_threads = True
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    if is_hosted:
+        where = SERVER["public_base"] or f"http://{args.host}:{args.port}"
+        print(f"Ancestry Map (hosted mode) listening on {args.host}:{args.port} - public URL {where}", flush=True)
+        if not os.environ.get("FAMILYSEARCH_CLIENT_ID"):
+            print("  FAMILYSEARCH_CLIENT_ID not set: GEDCOM upload works; FamilySearch sign-in shows 'coming soon'.", flush=True)
+    else:
+        url = f"http://127.0.0.1:{args.port}" if args.host in ("127.0.0.1", "0.0.0.0", "localhost") else f"http://{args.host}:{args.port}"
+        print(f"Ancestry Map running at {url}  (Ctrl+C to stop)", flush=True)
+        if args.open:
+            threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,624 @@
+0 HEAD
+1 SOUR AncestryMap
+2 NAME Ancestry Map Sample
+2 VERS 1.0
+1 DEST AncestryMap
+1 DATE 1 DEC 2026
+1 SUBM @SUBM1@
+1 FILE sample_ancestry.ged
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+1 NOTE Fictional example family for the Ancestry Map prototype.
+2 CONT Europe to the East Coast to the Midwest to Utah.
+0 @SUBM1@ SUBM
+1 NAME Ancestry Map Example
+0 @I1@ INDI
+1 NAME Elena Marie /Example/
+2 GIVN Elena Marie
+2 SURN Example
+1 SEX F
+1 BIRT
+2 DATE 12 JUL 1985
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+1 _FSFTID EXAM-ELENA
+1 FAMC @F1@
+1 NOTE Living starting person for the example pedigree.
+0 @I2@ INDI
+1 NAME David James /Example/
+2 GIVN David James
+2 SURN Example
+1 SEX M
+1 BIRT
+2 DATE 3 APR 1958
+2 PLAC Provo, Utah, Utah, United States
+1 DEAT
+2 DATE 18 NOV 2022
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+1 BURI
+2 DATE 22 NOV 2022
+2 PLAC Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States
+1 _FSFTID EXAM-DAVID
+1 FAMS @F1@
+1 FAMC @F2@
+0 @I3@ INDI
+1 NAME Mary Ann /Hansen/
+2 GIVN Mary Ann
+2 SURN Hansen
+1 SEX F
+1 BIRT
+2 DATE 21 SEP 1960
+2 PLAC Ogden, Weber, Utah, United States
+1 _FSFTID EXAM-MARY
+1 FAMS @F1@
+1 FAMC @F3@
+1 NOTE Living as of the example export.
+0 @I4@ INDI
+1 NAME Robert Thomas /Example/
+2 GIVN Robert Thomas
+2 SURN Example
+1 SEX M
+1 BIRT
+2 DATE 14 MAR 1928
+2 PLAC Des Moines, Polk, Iowa, United States
+1 DEAT
+2 DATE 9 AUG 2005
+2 PLAC Provo, Utah, Utah, United States
+1 BURI
+2 DATE 13 AUG 2005
+2 PLAC Provo City Cemetery, Provo, Utah, United States
+1 _FSFTID EXAM-ROBERT
+1 FAMS @F2@
+1 FAMC @F4@
+0 @I5@ INDI
+1 NAME Helen Louise /Brooks/
+2 GIVN Helen Louise
+2 SURN Brooks
+1 SEX F
+1 BIRT
+2 DATE ABT 15 JUN 1931
+2 PLAC Chicago, Cook, Illinois, United States
+1 DEAT
+2 DATE 2 JAN 2018
+2 PLAC Provo, Utah, Utah, United States
+1 BURI
+2 DATE 8 JAN 2018
+2 PLAC Provo City Cemetery, Provo, Utah, United States
+1 _FSFTID EXAM-HELEN
+1 FAMS @F2@
+1 FAMC @F5@
+0 @I6@ INDI
+1 NAME Carl Nels /Hansen/
+2 GIVN Carl Nels
+2 SURN Hansen
+1 SEX M
+1 BIRT
+2 DATE 4 FEB 1933
+2 PLAC Logan, Cache, Utah, United States
+1 DEAT
+2 DATE 11 MAY 2010
+2 PLAC Ogden, Weber, Utah, United States
+1 BURI
+2 DATE 15 MAY 2010
+2 PLAC Ogden City Cemetery, Ogden, Weber, Utah, United States
+1 _FSFTID EXAM-CARL
+1 FAMS @F3@
+1 FAMC @F6@
+0 @I7@ INDI
+1 NAME Ruth Elaine /Miller/
+2 GIVN Ruth Elaine
+2 SURN Miller
+1 SEX F
+1 BIRT
+2 DATE 28 OCT 1935
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+1 DEAT
+2 DATE 7 DEC 2015
+2 PLAC Ogden, Weber, Utah, United States
+1 BURI
+2 DATE 11 DEC 2015
+2 PLAC Ogden City Cemetery, Ogden, Weber, Utah, United States
+1 _FSFTID EXAM-RUTH
+1 FAMS @F3@
+1 FAMC @F7@
+0 @I8@ INDI
+1 NAME Thomas James /Example/
+2 GIVN Thomas James
+2 SURN Example
+1 SEX M
+1 BIRT
+2 DATE 9 MAY 1898
+2 PLAC Philadelphia, Philadelphia, Pennsylvania, United States
+1 DEAT
+2 DATE 3 MAR 1972
+2 PLAC Des Moines, Polk, Iowa, United States
+1 BURI
+2 DATE 6 MAR 1972
+2 PLAC Woodland Cemetery, Des Moines, Polk, Iowa, United States
+1 _FSFTID EXAM-THOMAS
+1 FAMS @F4@
+1 FAMC @F8@
+0 @I9@ INDI
+1 NAME Margaret Rose /O'Connor/
+2 GIVN Margaret Rose
+2 SURN O'Connor
+1 SEX F
+1 BIRT
+2 DATE 22 AUG 1902
+2 PLAC Boston, Suffolk, Massachusetts, United States
+1 DEAT
+2 DATE 19 JUL 1978
+2 PLAC Des Moines, Polk, Iowa, United States
+1 BURI
+2 DATE 22 JUL 1978
+2 PLAC Woodland Cemetery, Des Moines, Polk, Iowa, United States
+1 _FSFTID EXAM-MARGARET
+1 FAMS @F4@
+1 FAMC @F9@
+0 @I10@ INDI
+1 NAME William Henry /Brooks/
+2 GIVN William Henry
+2 SURN Brooks
+1 SEX M
+1 BIRT
+2 DATE 30 JAN 1900
+2 PLAC Cleveland, Cuyahoga, Ohio, United States
+1 DEAT
+2 DATE 14 SEP 1965
+2 PLAC Chicago, Cook, Illinois, United States
+1 BURI
+2 DATE 17 SEP 1965
+2 PLAC Chicago, Cook, Illinois, United States
+1 _FSFTID EXAM-WILLIAM
+1 FAMS @F5@
+1 FAMC @F10@
+0 @I11@ INDI
+1 NAME Alice Marie /Schmidt/
+2 GIVN Alice Marie
+2 SURN Schmidt
+1 SEX F
+1 BIRT
+2 DATE ABT 1904
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+1 DEAT
+2 DATE 16 NOV 1980
+2 PLAC Chicago, Cook, Illinois, United States
+1 BURI
+2 DATE 19 NOV 1980
+2 PLAC Chicago, Cook, Illinois, United States
+1 _FSFTID EXAM-ALICE
+1 FAMS @F5@
+1 FAMC @F11@
+0 @I12@ INDI
+1 NAME Nels Peter /Hansen/
+2 GIVN Nels Peter
+2 SURN Hansen
+1 SEX M
+1 BIRT
+2 DATE 17 APR 1905
+2 PLAC Omaha, Douglas, Nebraska, United States
+1 DEAT
+2 DATE 8 JUN 1985
+2 PLAC Logan, Cache, Utah, United States
+1 BURI
+2 DATE 12 JUN 1985
+2 PLAC Logan, Cache, Utah, United States
+1 _FSFTID EXAM-NELS
+1 FAMS @F6@
+1 FAMC @F12@
+0 @I13@ INDI
+1 NAME Ingrid Sofia /Larson/
+2 GIVN Ingrid Sofia
+2 SURN Larson
+1 SEX F
+1 BIRT
+2 DATE 2 DEC 1908
+2 PLAC Minneapolis, Hennepin, Minnesota, United States
+1 DEAT
+2 DATE 21 FEB 1990
+2 PLAC Logan, Cache, Utah, United States
+1 BURI
+2 DATE 25 FEB 1990
+2 PLAC Logan, Cache, Utah, United States
+1 _FSFTID EXAM-INGRID
+1 FAMS @F6@
+1 FAMC @F13@
+0 @I14@ INDI
+1 NAME Frank Edward /Miller/
+2 GIVN Frank Edward
+2 SURN Miller
+1 SEX M
+1 BIRT
+2 DATE 5 JUL 1901
+2 PLAC Denver, Denver, Colorado, United States
+1 DEAT
+2 DATE 29 OCT 1975
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+1 BURI
+2 DATE 1 NOV 1975
+2 PLAC Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States
+1 _FSFTID EXAM-FRANK
+1 FAMS @F7@
+1 FAMC @F14@
+0 @I15@ INDI
+1 NAME Grace Harriet /Whitfield/
+2 GIVN Grace Harriet
+2 SURN Whitfield
+1 SEX F
+1 BIRT
+2 DATE 11 MAR 1906
+2 PLAC Kansas City, Jackson, Missouri, United States
+1 DEAT
+2 DATE 3 APR 1982
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+1 BURI
+2 DATE 7 APR 1982
+2 PLAC Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States
+1 _FSFTID EXAM-GRACE
+1 FAMS @F7@
+1 FAMC @F15@
+0 @I16@ INDI
+1 NAME James /Example/
+2 GIVN James
+2 SURN Example
+1 SEX M
+1 BIRT
+2 DATE BET 1869 AND 1871
+2 PLAC Manchester, Lancashire, England
+1 DEAT
+2 DATE 12 FEB 1940
+2 PLAC Philadelphia, Philadelphia, Pennsylvania, United States
+1 BURI
+2 DATE 15 FEB 1940
+2 PLAC Laurel Hill Cemetery, Philadelphia, Philadelphia, Pennsylvania, United States
+1 _FSFTID EXAM-JAMES
+1 FAMS @F8@
+1 NOTE Birth recorded as a range in the parish register.
+0 @I17@ INDI
+1 NAME Bridget /Murphy/
+2 GIVN Bridget
+2 SURN Murphy
+1 SEX F
+1 BIRT
+2 DATE 1874
+2 PLAC Cork, County Cork, Ireland
+1 DEAT
+2 DATE 5 SEP 1945
+2 PLAC Philadelphia, Philadelphia, Pennsylvania, United States
+1 BURI
+2 DATE 8 SEP 1945
+2 PLAC Laurel Hill Cemetery, Philadelphia, Philadelphia, Pennsylvania, United States
+1 _FSFTID EXAM-BRIDGET
+1 FAMS @F8@
+0 @I18@ INDI
+1 NAME Patrick /O'Connor/
+2 GIVN Patrick
+2 SURN O'Connor
+1 SEX M
+1 BIRT
+2 DATE 8 JUN 1872
+2 PLAC Dublin, Ireland
+1 DEAT
+2 DATE 22 JAN 1938
+2 PLAC Boston, Suffolk, Massachusetts, United States
+1 BURI
+2 DATE 25 JAN 1938
+2 PLAC Boston, Suffolk, Massachusetts, United States
+1 _FSFTID EXAM-PATRICK
+1 FAMS @F9@
+0 @I19@ INDI
+1 NAME Catherine /Kelly/
+2 GIVN Catherine
+2 SURN Kelly
+1 SEX F
+1 BIRT
+2 DATE ABT 1876
+2 PLAC Galway, County Galway, Ireland
+1 DEAT
+2 DATE 14 OCT 1942
+2 PLAC Boston, Suffolk, Massachusetts, United States
+1 BURI
+2 DATE 17 OCT 1942
+2 PLAC Boston, Suffolk, Massachusetts, United States
+1 _FSFTID EXAM-CATHERINE
+1 FAMS @F9@
+0 @I20@ INDI
+1 NAME George /Brooks/
+2 GIVN George
+2 SURN Brooks
+1 SEX M
+1 BIRT
+2 DATE 3 NOV 1868
+2 PLAC London, England
+1 DEAT
+2 DATE 19 MAY 1935
+2 PLAC Cleveland, Cuyahoga, Ohio, United States
+1 BURI
+2 DATE 22 MAY 1935
+2 PLAC Cleveland, Cuyahoga, Ohio, United States
+1 _FSFTID EXAM-GEORGE
+1 FAMS @F10@
+0 @I21@ INDI
+1 NAME Edith /Clarke/
+2 GIVN Edith
+2 SURN Clarke
+1 SEX F
+1 BIRT
+2 DATE 27 APR 1871
+2 PLAC York, Yorkshire, England
+1 DEAT
+2 DATE 8 AUG 1940
+2 PLAC Cleveland, Cuyahoga, Ohio, United States
+1 BURI
+2 DATE 11 AUG 1940
+2 PLAC Cleveland, Cuyahoga, Ohio, United States
+1 _FSFTID EXAM-EDITH
+1 FAMS @F10@
+0 @I22@ INDI
+1 NAME Heinrich /Schmidt/
+2 GIVN Heinrich
+2 SURN Schmidt
+1 SEX M
+1 BIRT
+2 DATE 14 FEB 1875
+2 PLAC Hamburg, Germany
+1 DEAT
+2 DATE 2 DEC 1948
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+1 BURI
+2 DATE 6 DEC 1948
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+1 _FSFTID EXAM-HEINRICH
+1 FAMS @F11@
+0 @I23@ INDI
+1 NAME Anna /Weber/
+2 GIVN Anna
+2 SURN Weber
+1 SEX F
+1 BIRT
+2 DATE 9 SEP 1878
+2 PLAC Stuttgart, Württemberg, Germany
+1 DEAT
+2 DATE 18 MAR 1952
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+1 BURI
+2 DATE 21 MAR 1952
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+1 _FSFTID EXAM-ANNA
+1 FAMS @F11@
+0 @I24@ INDI
+1 NAME Lars /Hansen/
+2 GIVN Lars
+2 SURN Hansen
+1 SEX M
+1 BIRT
+2 DATE 21 JUN 1873
+2 PLAC Oslo, Norway
+1 DEAT
+2 DATE 30 APR 1942
+2 PLAC Omaha, Douglas, Nebraska, United States
+1 BURI
+2 DATE 4 MAY 1942
+2 PLAC Omaha, Douglas, Nebraska, United States
+1 _FSFTID EXAM-LARS
+1 FAMS @F12@
+0 @I25@ INDI
+1 NAME Marta /Johansen/
+2 GIVN Marta
+2 SURN Johansen
+1 SEX F
+1 BIRT
+2 DATE 4 JAN 1876
+2 PLAC Bergen, Norway
+1 DEAT
+2 DATE 16 AUG 1948
+2 PLAC Omaha, Douglas, Nebraska, United States
+1 BURI
+2 DATE 19 AUG 1948
+2 PLAC Omaha, Douglas, Nebraska, United States
+1 _FSFTID EXAM-MARTA
+1 FAMS @F12@
+0 @I26@ INDI
+1 NAME Sven /Larson/
+2 GIVN Sven
+2 SURN Larson
+1 SEX M
+1 BIRT
+2 DATE 19 OCT 1874
+2 PLAC Stockholm, Sweden
+1 DEAT
+2 DATE 7 JUL 1944
+2 PLAC Minneapolis, Hennepin, Minnesota, United States
+1 BURI
+2 DATE 10 JUL 1944
+2 PLAC Minneapolis, Hennepin, Minnesota, United States
+1 _FSFTID EXAM-SVEN
+1 FAMS @F13@
+0 @I27@ INDI
+1 NAME Elsa /Lindqvist/
+2 GIVN Elsa
+2 SURN Lindqvist
+1 SEX F
+1 BIRT
+2 DATE 12 MAY 1878
+2 PLAC Gothenburg, Sweden
+1 DEAT
+2 DATE 25 NOV 1950
+2 PLAC Minneapolis, Hennepin, Minnesota, United States
+1 BURI
+2 DATE 29 NOV 1950
+2 PLAC Minneapolis, Hennepin, Minnesota, United States
+1 _FSFTID EXAM-ELSA
+1 FAMS @F13@
+0 @I28@ INDI
+1 NAME Henry /Miller/
+2 GIVN Henry
+2 SURN Miller
+1 SEX M
+1 BIRT
+2 DATE 8 AUG 1869
+2 PLAC Springfield, Sangamon, Illinois, United States
+1 DEAT
+2 DATE 3 FEB 1936
+2 PLAC Denver, Denver, Colorado, United States
+1 BURI
+2 DATE 6 FEB 1936
+2 PLAC Denver, Denver, Colorado, United States
+1 _FSFTID EXAM-HENRY
+1 FAMS @F14@
+0 @I29@ INDI
+1 NAME Martha /Boone/
+2 GIVN Martha
+2 SURN Boone
+1 SEX F
+1 BIRT
+2 DATE 16 DEC 1872
+2 PLAC St. Louis, Missouri, United States
+1 DEAT
+2 DATE 21 SEP 1941
+2 PLAC Denver, Denver, Colorado, United States
+1 BURI
+2 DATE 24 SEP 1941
+2 PLAC Denver, Denver, Colorado, United States
+1 _FSFTID EXAM-MARTHA
+1 FAMS @F14@
+0 @I30@ INDI
+1 NAME Samuel /Whitfield/
+2 GIVN Samuel
+2 SURN Whitfield
+1 SEX M
+1 BIRT
+2 DATE 2 MAR 1870
+2 PLAC Cincinnati, Hamilton, Ohio, United States
+1 DEAT
+2 DATE 11 NOV 1939
+2 PLAC Kansas City, Jackson, Missouri, United States
+1 BURI
+2 DATE 14 NOV 1939
+2 PLAC Kansas City, Jackson, Missouri, United States
+1 _FSFTID EXAM-SAMUEL
+1 FAMS @F15@
+0 @I31@ INDI
+1 NAME Harriet /Chase/
+2 GIVN Harriet
+2 SURN Chase
+1 SEX F
+1 BIRT
+2 DATE 29 JUL 1874
+2 PLAC Indianapolis, Marion, Indiana, United States
+1 DEAT
+2 DATE BEF 1947
+2 PLAC Kansas City, Jackson, Missouri, United States
+1 BURI
+2 DATE 6 JUN 1946
+2 PLAC Kansas City, Jackson, Missouri, United States
+1 _FSFTID EXAM-HARRIET
+1 FAMS @F15@
+1 NOTE Death recorded as before 1947; burial date is known.
+0 @F1@ FAM
+1 HUSB @I2@
+1 WIFE @I3@
+1 CHIL @I1@
+1 MARR
+2 DATE 14 JUN 1983
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+0 @F2@ FAM
+1 HUSB @I4@
+1 WIFE @I5@
+1 CHIL @I2@
+1 MARR
+2 DATE 12 JUN 1954
+2 PLAC Chicago, Cook, Illinois, United States
+0 @F3@ FAM
+1 HUSB @I6@
+1 WIFE @I7@
+1 CHIL @I3@
+1 MARR
+2 DATE 8 SEP 1956
+2 PLAC Ogden, Weber, Utah, United States
+0 @F4@ FAM
+1 HUSB @I8@
+1 WIFE @I9@
+1 CHIL @I4@
+1 MARR
+2 DATE 4 JUN 1924
+2 PLAC Des Moines, Polk, Iowa, United States
+0 @F5@ FAM
+1 HUSB @I10@
+1 WIFE @I11@
+1 CHIL @I5@
+1 MARR
+2 DATE 18 AUG 1927
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+0 @F6@ FAM
+1 HUSB @I12@
+1 WIFE @I13@
+1 CHIL @I6@
+1 MARR
+2 DATE 20 MAY 1929
+2 PLAC Omaha, Douglas, Nebraska, United States
+0 @F7@ FAM
+1 HUSB @I14@
+1 WIFE @I15@
+1 CHIL @I7@
+1 MARR
+2 DATE 3 SEP 1932
+2 PLAC Salt Lake City, Salt Lake, Utah, United States
+0 @F8@ FAM
+1 HUSB @I16@
+1 WIFE @I17@
+1 CHIL @I8@
+1 MARR
+2 DATE ABT 1896
+2 PLAC Philadelphia, Philadelphia, Pennsylvania, United States
+0 @F9@ FAM
+1 HUSB @I18@
+1 WIFE @I19@
+1 CHIL @I9@
+1 MARR
+2 DATE 11 OCT 1900
+2 PLAC Boston, Suffolk, Massachusetts, United States
+0 @F10@ FAM
+1 HUSB @I20@
+1 WIFE @I21@
+1 CHIL @I10@
+1 MARR
+2 DATE 7 MAY 1894
+2 PLAC Cleveland, Cuyahoga, Ohio, United States
+0 @F11@ FAM
+1 HUSB @I22@
+1 WIFE @I23@
+1 CHIL @I11@
+1 MARR
+2 DATE 22 JUN 1901
+2 PLAC Milwaukee, Milwaukee, Wisconsin, United States
+0 @F12@ FAM
+1 HUSB @I24@
+1 WIFE @I25@
+1 CHIL @I12@
+1 MARR
+2 DATE 14 APR 1903
+2 PLAC Omaha, Douglas, Nebraska, United States
+0 @F13@ FAM
+1 HUSB @I26@
+1 WIFE @I27@
+1 CHIL @I13@
+1 MARR
+2 DATE 9 SEP 1906
+2 PLAC Minneapolis, Hennepin, Minnesota, United States
+0 @F14@ FAM
+1 HUSB @I28@
+1 WIFE @I29@
+1 CHIL @I14@
+1 MARR
+2 DATE 16 NOV 1897
+2 PLAC Denver, Denver, Colorado, United States
+0 @F15@ FAM
+1 HUSB @I30@
+1 WIFE @I31@
+1 CHIL @I15@
+1 MARR
+2 DATE 5 JUN 1899
+2 PLAC Kansas City, Jackson, Missouri, United States
+0 TRLR

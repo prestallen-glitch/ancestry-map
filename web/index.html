@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ancestry Map</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top-bar">
+      <div class="brand">
+        <p class="eyebrow">Family atlas</p>
+        <h1>Ancestry Map</h1>
+      </div>
+      <p class="tagline">Burial places, birthplaces, and the paths that connect them — traveling backward through time.</p>
+    </header>
+
+    <div id="example-banner" class="example-banner" hidden>
+      Example data shown. Load your FamilySearch GEDCOM to see your own family tree.
+    </div>
+
+    <aside id="start-panel" class="start-panel" aria-label="Starting person">
+      <button type="button" id="start-toggle" class="start-toggle" aria-expanded="true" aria-controls="start-body">
+        <span id="start-title" class="start-toggle-title">Starting person</span>
+        <span id="start-current" class="start-current">—</span>
+        <span class="start-chevron" aria-hidden="true"></span>
+      </button>
+      <div id="start-body" class="start-body">
+        <p id="hosted-intro" class="hosted-intro" hidden>See where your ancestors were born and buried, and how the family moved over time. Start with your FamilySearch tree or a GEDCOM file.</p>
+        <section id="acct" class="acct" aria-label="FamilySearch account" hidden>
+          <div id="acct-in" class="acct-row" hidden>
+            <p class="acct-line">Signed in as <strong id="acct-name">—</strong> <span id="acct-env" class="acct-env"></span></p>
+            <div class="acct-actions">
+              <button type="button" id="acct-map-mine" class="ctrl-btn acct-map-mine">Map My Tree</button>
+              <button type="button" id="acct-use-my-id" class="acct-btn">Use my ID</button>
+              <button type="button" id="acct-logout" class="acct-btn ghost">Sign out</button>
+            </div>
+          </div>
+          <div id="acct-out" class="acct-row" hidden>
+            <button type="button" id="acct-connect" class="ctrl-btn acct-connect">Connect FamilySearch Account</button>
+            <p id="acct-hint" class="acct-hint"></p>
+            <p id="acct-soon" class="acct-soon" hidden>FamilySearch sign-in coming soon. Meanwhile, upload a GEDCOM file below. No account needed.</p>
+            <details id="acct-setup" class="acct-setup">
+              <summary>App Key Setup</summary>
+              <form id="acct-config" class="acct-config" autocomplete="off">
+                <label class="start-label" for="acct-client-id">FamilySearch App Key (client_id)</label>
+                <input id="acct-client-id" class="start-input" type="text" spellcheck="false" placeholder="e.g. a02f100000XXXXXXXX">
+                <div class="acct-env-toggle" role="radiogroup" aria-label="FamilySearch environment">
+                  <label><input type="radio" name="acct-env" value="beta" checked> Beta</label>
+                  <label><input type="radio" name="acct-env" value="production"> Production</label>
+                  <button type="submit" class="acct-btn">Save</button>
+                </div>
+                <p class="acct-hint">Register this redirect URI for your key: <code id="acct-redirect">http://127.0.0.1:8000/api/auth/callback</code></p>
+              </form>
+            </details>
+          </div>
+          <p id="acct-browser" class="acct-browser" hidden>Local browser mode is available: builds use this computer’s signed-in FamilySearch browser until you connect an account.</p>
+        </section>
+        <form id="start-form" class="start-form" autocomplete="off">
+          <label class="start-label" for="start-ids">FamilySearch person ID <small>(or several, comma-separated)</small></label>
+          <div class="start-row">
+            <input id="start-ids" class="start-input" type="text" name="ids" placeholder="e.g. KWZX-DPL" spellcheck="false" autocapitalize="characters">
+            <select id="start-generations" class="start-select" aria-label="Generation depth">
+              <option value="2">2 gens</option>
+              <option value="3">3 gens</option>
+              <option value="4" selected>4 gens</option>
+              <option value="5">5 gens</option>
+              <option value="6">6 gens</option>
+              <option value="7">7 gens</option>
+              <option value="8">8 gens</option>
+            </select>
+          </div>
+          <div class="start-row start-row-actions">
+            <button type="submit" id="start-build" class="ctrl-btn start-build">Build Map</button>
+            <label class="start-refresh" title="Re-fetch every person from FamilySearch instead of using saved records">
+              <input type="checkbox" id="start-refresh"> Refresh from FamilySearch
+            </label>
+          </div>
+        </form>
+        <div id="quick-picks-wrap">
+        <p class="start-label start-label-quick">Quick picks</p>
+        <div class="quick-picks">
+          <button type="button" class="quick-pick" data-ids="KWZX-DPL" title="KWZX-DPL">Rolland Christensen</button>
+          <button type="button" class="quick-pick" data-ids="KWZX-DP5" title="KWZX-DP5">Iris White</button>
+          <button type="button" class="quick-pick" data-ids="KWZW-543" title="KWZW-543">Robert Allen</button>
+          <button type="button" class="quick-pick" data-ids="KWZW-547" title="KWZW-547">Eula Pendleton</button>
+          <button type="button" class="quick-pick quick-pick-all" data-ids="KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547">All 4 Grandparents</button>
+        </div>
+        </div>
+        <section id="gedcom" class="gedcom" aria-label="Upload a GEDCOM file" hidden>
+          <p class="start-label"><span id="gedcom-or">Or upload</span> a family tree file <small>(.ged, up to <span id="gedcom-max">10</span> MB, no account needed)</small></p>
+          <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-help">
+            <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED" hidden>
+            <span class="gedcom-drop-title">Drop a GEDCOM file here</span>
+            <span class="gedcom-drop-sub">or click to choose one</span>
+          </label>
+          <div id="gedcom-root" class="gedcom-root" hidden>
+            <label class="start-label" for="gedcom-root-select">Start the map from</label>
+            <div class="start-row">
+              <select id="gedcom-root-select" class="start-select gedcom-root-select"></select>
+              <button type="button" id="gedcom-root-go" class="acct-btn">Re-map</button>
+            </div>
+          </div>
+          <p id="gedcom-help" class="gedcom-help">Export one from FamilySearch, Ancestry, MyHeritage, RootsMagic, Gramps and similar apps. The file is only used to draw your map. It is never shared and is deleted when you sign out or leave for a few hours.</p>
+        </section>
+        <div id="start-extra" class="start-extra" hidden>
+          <button type="button" id="sample-btn" class="acct-btn ghost" hidden>Show sample map</button>
+          <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download>Download this map (HTML)</a>
+        </div>
+        <div class="start-progress" aria-hidden="true"><span></span></div>
+        <p id="start-status" class="start-status" role="status" aria-live="polite"></p>
+      </div>
+    </aside>
+
+    <div id="map" role="application" aria-label="Ancestor location map"></div>
+
+    <aside class="side-panel" aria-label="Map layers and legend">
+      <section>
+        <h2>Layers</h2>
+        <label class="check">
+          <input type="checkbox" id="toggle-burial" checked>
+          <span class="swatch swatch-burial" aria-hidden="true"></span>
+          Burial places
+        </label>
+        <label class="check">
+          <input type="checkbox" id="toggle-birth" checked>
+          <span class="swatch swatch-birth" aria-hidden="true"></span>
+          Birth places
+        </label>
+        <label class="check">
+          <input type="checkbox" id="toggle-life" checked>
+          <span class="swatch swatch-life" aria-hidden="true"></span>
+          Life paths
+          <small>burial → birth</small>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="toggle-lineage" checked>
+          <span class="swatch swatch-lineage" aria-hidden="true"></span>
+          Parent lines
+          <small>birth → parent’s birth</small>
+        </label>
+      </section>
+      <section>
+        <h2>Generations</h2>
+        <ul id="generation-legend" class="legend"></ul>
+      </section>
+      <button type="button" id="fit-visible" class="text-btn">Fit visible ancestors</button>
+    </aside>
+
+    <footer class="timeline" aria-label="Reverse chronological timeline">
+      <div class="year-readout">
+        <p class="year-label">Viewing</p>
+        <p id="current-year" class="year-value">—</p>
+        <p id="year-hint" class="year-hint">Present → past</p>
+      </div>
+
+      <div class="timeline-main">
+        <div class="timeline-controls">
+          <button type="button" id="btn-play" class="ctrl-btn" aria-pressed="false">Play</button>
+          <button type="button" id="btn-reset" class="ctrl-btn ghost">Reset</button>
+          <label class="speed">
+            Speed
+            <select id="speed-select" aria-label="Playback speed">
+              <option value="0.5">0.5×</option>
+              <option value="1" selected>1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+            </select>
+          </label>
+          <p id="counts" class="counts">0 ancestors · 0 connections</p>
+        </div>
+
+        <div class="slider-wrap">
+          <span id="label-recent" class="slider-end">Present</span>
+          <input type="range" id="year-slider" min="0" max="100" value="0" step="1" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Timeline, left is the most recent year, sliding right travels backward in time">
+          <span id="label-past" class="slider-end">Past</span>
+        </div>
+        <p class="slider-caption">Slide right or press Play to move backward in time.</p>
+      </div>
+    </footer>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>

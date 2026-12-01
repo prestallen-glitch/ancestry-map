@@ -1,0 +1,247 @@
+{
+  "Salt Lake City, Salt Lake, Utah, United States": {
+    "lat": 40.7608,
+    "lon": -111.891,
+    "display_name": "Salt Lake City, Salt Lake County, Utah, United States",
+    "resolved_query": "Salt Lake City, Salt Lake, Utah, United States",
+    "source": "manual"
+  },
+  "Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States": {
+    "lat": 40.7765,
+    "lon": -111.8594,
+    "display_name": "Salt Lake City Cemetery, Salt Lake City, Utah, United States",
+    "resolved_query": "Salt Lake City Cemetery, Salt Lake City, Salt Lake, Utah, United States",
+    "source": "manual"
+  },
+  "Provo, Utah, Utah, United States": {
+    "lat": 40.2338,
+    "lon": -111.6585,
+    "display_name": "Provo, Utah County, Utah, United States",
+    "resolved_query": "Provo, Utah, Utah, United States",
+    "source": "manual"
+  },
+  "Provo City Cemetery, Provo, Utah, United States": {
+    "lat": 40.2248,
+    "lon": -111.6449,
+    "display_name": "Provo City Cemetery, Provo, Utah, United States",
+    "resolved_query": "Provo City Cemetery, Provo, Utah, United States",
+    "source": "manual"
+  },
+  "Ogden, Weber, Utah, United States": {
+    "lat": 41.223,
+    "lon": -111.9738,
+    "display_name": "Ogden, Weber County, Utah, United States",
+    "resolved_query": "Ogden, Weber, Utah, United States",
+    "source": "manual"
+  },
+  "Ogden City Cemetery, Ogden, Weber, Utah, United States": {
+    "lat": 41.2306,
+    "lon": -111.9612,
+    "display_name": "Ogden City Cemetery, Ogden, Utah, United States",
+    "resolved_query": "Ogden City Cemetery, Ogden, Weber, Utah, United States",
+    "source": "manual"
+  },
+  "Logan, Cache, Utah, United States": {
+    "lat": 41.7369,
+    "lon": -111.8338,
+    "display_name": "Logan, Cache County, Utah, United States",
+    "resolved_query": "Logan, Cache, Utah, United States",
+    "source": "manual"
+  },
+  "Des Moines, Polk, Iowa, United States": {
+    "lat": 41.5868,
+    "lon": -93.625,
+    "display_name": "Des Moines, Polk County, Iowa, United States",
+    "resolved_query": "Des Moines, Polk, Iowa, United States",
+    "source": "manual"
+  },
+  "Woodland Cemetery, Des Moines, Polk, Iowa, United States": {
+    "lat": 41.5894,
+    "lon": -93.6463,
+    "display_name": "Woodland Cemetery, Des Moines, Iowa, United States",
+    "resolved_query": "Woodland Cemetery, Des Moines, Polk, Iowa, United States",
+    "source": "manual"
+  },
+  "Chicago, Cook, Illinois, United States": {
+    "lat": 41.8781,
+    "lon": -87.6298,
+    "display_name": "Chicago, Cook County, Illinois, United States",
+    "resolved_query": "Chicago, Cook, Illinois, United States",
+    "source": "manual"
+  },
+  "Philadelphia, Philadelphia, Pennsylvania, United States": {
+    "lat": 39.9526,
+    "lon": -75.1652,
+    "display_name": "Philadelphia, Philadelphia County, Pennsylvania, United States",
+    "resolved_query": "Philadelphia, Philadelphia, Pennsylvania, United States",
+    "source": "manual"
+  },
+  "Laurel Hill Cemetery, Philadelphia, Philadelphia, Pennsylvania, United States": {
+    "lat": 40.0039,
+    "lon": -75.1872,
+    "display_name": "Laurel Hill Cemetery, Philadelphia, Pennsylvania, United States",
+    "resolved_query": "Laurel Hill Cemetery, Philadelphia, Philadelphia, Pennsylvania, United States",
+    "source": "manual"
+  },
+  "Boston, Suffolk, Massachusetts, United States": {
+    "lat": 42.3601,
+    "lon": -71.0589,
+    "display_name": "Boston, Suffolk County, Massachusetts, United States",
+    "resolved_query": "Boston, Suffolk, Massachusetts, United States",
+    "source": "manual"
+  },
+  "Cleveland, Cuyahoga, Ohio, United States": {
+    "lat": 41.4993,
+    "lon": -81.6944,
+    "display_name": "Cleveland, Cuyahoga County, Ohio, United States",
+    "resolved_query": "Cleveland, Cuyahoga, Ohio, United States",
+    "source": "manual"
+  },
+  "Milwaukee, Milwaukee, Wisconsin, United States": {
+    "lat": 43.0389,
+    "lon": -87.9065,
+    "display_name": "Milwaukee, Milwaukee County, Wisconsin, United States",
+    "resolved_query": "Milwaukee, Milwaukee, Wisconsin, United States",
+    "source": "manual"
+  },
+  "Omaha, Douglas, Nebraska, United States": {
+    "lat": 41.2565,
+    "lon": -95.9345,
+    "display_name": "Omaha, Douglas County, Nebraska, United States",
+    "resolved_query": "Omaha, Douglas, Nebraska, United States",
+    "source": "manual"
+  },
+  "Minneapolis, Hennepin, Minnesota, United States": {
+    "lat": 44.9778,
+    "lon": -93.265,
+    "display_name": "Minneapolis, Hennepin County, Minnesota, United States",
+    "resolved_query": "Minneapolis, Hennepin, Minnesota, United States",
+    "source": "manual"
+  },
+  "Denver, Denver, Colorado, United States": {
+    "lat": 39.7392,
+    "lon": -104.9903,
+    "display_name": "Denver, Colorado, United States",
+    "resolved_query": "Denver, Denver, Colorado, United States",
+    "source": "manual"
+  },
+  "Kansas City, Jackson, Missouri, United States": {
+    "lat": 39.0997,
+    "lon": -94.5783,
+    "display_name": "Kansas City, Jackson County, Missouri, United States",
+    "resolved_query": "Kansas City, Jackson, Missouri, United States",
+    "source": "manual"
+  },
+  "Manchester, Lancashire, England": {
+    "lat": 53.4808,
+    "lon": -2.2426,
+    "display_name": "Manchester, Greater Manchester, England, United Kingdom",
+    "resolved_query": "Manchester, Lancashire, England",
+    "source": "manual"
+  },
+  "Cork, County Cork, Ireland": {
+    "lat": 51.8985,
+    "lon": -8.4756,
+    "display_name": "Cork, County Cork, Ireland",
+    "resolved_query": "Cork, County Cork, Ireland",
+    "source": "manual"
+  },
+  "Dublin, Ireland": {
+    "lat": 53.3498,
+    "lon": -6.2603,
+    "display_name": "Dublin, Ireland",
+    "resolved_query": "Dublin, Ireland",
+    "source": "manual"
+  },
+  "Galway, County Galway, Ireland": {
+    "lat": 53.2707,
+    "lon": -9.0568,
+    "display_name": "Galway, County Galway, Ireland",
+    "resolved_query": "Galway, County Galway, Ireland",
+    "source": "manual"
+  },
+  "London, England": {
+    "lat": 51.5074,
+    "lon": -0.1278,
+    "display_name": "London, England, United Kingdom",
+    "resolved_query": "London, England",
+    "source": "manual"
+  },
+  "York, Yorkshire, England": {
+    "lat": 53.96,
+    "lon": -1.0873,
+    "display_name": "York, Yorkshire, England, United Kingdom",
+    "resolved_query": "York, Yorkshire, England",
+    "source": "manual"
+  },
+  "Hamburg, Germany": {
+    "lat": 53.5511,
+    "lon": 9.9937,
+    "display_name": "Hamburg, Germany",
+    "resolved_query": "Hamburg, Germany",
+    "source": "manual"
+  },
+  "Stuttgart, Württemberg, Germany": {
+    "lat": 48.7758,
+    "lon": 9.1829,
+    "display_name": "Stuttgart, Baden-Württemberg, Germany",
+    "resolved_query": "Stuttgart, Württemberg, Germany",
+    "source": "manual"
+  },
+  "Oslo, Norway": {
+    "lat": 59.9139,
+    "lon": 10.7522,
+    "display_name": "Oslo, Norway",
+    "resolved_query": "Oslo, Norway",
+    "source": "manual"
+  },
+  "Bergen, Norway": {
+    "lat": 60.3913,
+    "lon": 5.3221,
+    "display_name": "Bergen, Norway",
+    "resolved_query": "Bergen, Norway",
+    "source": "manual"
+  },
+  "Stockholm, Sweden": {
+    "lat": 59.3293,
+    "lon": 18.0686,
+    "display_name": "Stockholm, Sweden",
+    "resolved_query": "Stockholm, Sweden",
+    "source": "manual"
+  },
+  "Gothenburg, Sweden": {
+    "lat": 57.7089,
+    "lon": 11.9746,
+    "display_name": "Gothenburg, Sweden",
+    "resolved_query": "Gothenburg, Sweden",
+    "source": "manual"
+  },
+  "Springfield, Sangamon, Illinois, United States": {
+    "lat": 39.7817,
+    "lon": -89.6501,
+    "display_name": "Springfield, Sangamon County, Illinois, United States",
+    "resolved_query": "Springfield, Sangamon, Illinois, United States",
+    "source": "manual"
+  },
+  "St. Louis, Missouri, United States": {
+    "lat": 38.627,
+    "lon": -90.1994,
+    "display_name": "St. Louis, Missouri, United States",
+    "resolved_query": "St. Louis, Missouri, United States",
+    "source": "manual"
+  },
+  "Cincinnati, Hamilton, Ohio, United States": {
+    "lat": 39.1031,
+    "lon": -84.512,
+    "display_name": "Cincinnati, Hamilton County, Ohio, United States",
+    "resolved_query": "Cincinnati, Hamilton, Ohio, United States",
+    "source": "manual"
+  },
+  "Indianapolis, Marion, Indiana, United States": {
+    "lat": 39.7684,
+    "lon": -86.1581,
+    "display_name": "Indianapolis, Marion County, Indiana, United States",
+    "resolved_query": "Indianapolis, Marion, Indiana, United States",
+    "source": "manual"
+  }
+}
