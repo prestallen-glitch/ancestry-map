@@ -240,8 +240,8 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
 ```bash
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (63 checks)
-python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (158 checks)
-python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, .rmtree parser, legal Markdown (103 checks)
+python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (163 checks)
+python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, partial maps, .rmtree parser, legal Markdown (108 checks)
 python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
@@ -359,6 +359,12 @@ python3 scripts/geocode_places.py
 - The control panel starts collapsed (a floating "☰ Controls" pill, or "Upload your tree" on a first hosted visit) and collapses again after every load so it never covers the map; the map refits its bounds.
 - The file picker has no extension filter on Android Chrome, which greys out `.rmtree` / unknown extensions; the type is validated on the server from the file's bytes.
 
+## Speed
+
+- **First map in seconds.** Geocoding runs at Nominatim's 1 request/second policy limit (a cold 94-place tree takes ~2 minutes), so hosted uploads publish a *partial* map every ~6 seconds (nearest generations first) and the page shows it immediately, with "still locating places n/N" until it finishes. Results are cached, so re-rooting or changing generations afterwards takes ~0.3 s.
+- The app shell (`/`, `app.js`, `styles.css`, `tiles.js`) is served gzip-compressed with an `ETag` and `Cache-Control: no-cache`, so repeat visits cost a 304 and a deploy is never served stale; map JSON is gzipped but never cached. The Google Fonts stylesheet loads without blocking first paint.
+- On Render's free plan the service sleeps after ~15 minutes without traffic and the first request after that waits for it to wake (platform behaviour, not app code). A paid instance or an uptime ping keeps it warm.
+
 ## Getting a GEDCOM file
 
 These are the steps the app's guide shows. They were checked against each official help page in December 2026.
@@ -444,7 +450,7 @@ The **Place Health · N** pill opens a drawer with All / Unstandardized / Missin
 
 Every person, marker and line is tagged with `side` (`paternal` / `maternal` / `both` for pedigree collapse / `root`), a primary `branchId` and all their `branchIds`. With one starting person, the lines are the four grandparent lines: **FF** Father's Father, **FM** Father's Mother, **MF** Mother's Father, **MM** Mother's Mother. A side-level `paternal` / `maternal` line stands in when a grandparent is unknown. With several starting people (e.g. four grandparents), each one gets their own line (`line1`…). The map JSON has a summary, `branches: [{id, label, side, surname, color, count}]`. Labels use deceased ancestors' surnames only.
 
-The **Filter lines** panel has **All lines / Paternal / Maternal** pills plus one chip per line with its count. It filters the markers, lines, ancestor/connection counts, Place Health list and timeline playback, including in the standalone HTML. The ★ anchor always stays visible. On phones, the **Lines** button in the timeline opens the panel as a bottom sheet.
+The **Filter lines** panel has just three choices, anchored on you: **All / Paternal / Maternal** (each Paternal/Maternal pill shows its ancestor count; the per-grandparent chips were removed because they pulled focus off the starting person). Pedigree-collapse ancestors (on both sides) and the ★ stay visible on either side. It filters the markers, lines, ancestor/connection counts, Place Health list and timeline playback, including in the standalone HTML. The ★ anchor always stays visible. On phones, the **Lines** button in the timeline opens the panel as a bottom sheet.
 
 ### Timeline
 

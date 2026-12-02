@@ -518,56 +518,17 @@ body {
   outline-offset: 2px;
 }
 
-.line-chips {
-  display: grid;
-  gap: 4px;
+.line-n {
+  margin-left: 3px;
+  opacity: 0.75;
+  font-size: 0.7rem;
 }
 
-.line-chip {
-  display: grid;
-  grid-template-columns: auto auto 1fr auto;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 6px;
-  border-radius: 8px;
-  font-size: 0.84rem;
-  cursor: pointer;
-}
-
-.line-chip:hover {
-  background: rgba(243, 234, 216, 0.05);
-}
-
-.line-chip input {
+.lines-hint {
   margin: 0;
-  accent-color: var(--gold);
-}
-
-.line-chip i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.line-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.line-count {
-  min-width: 22px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: rgba(243, 234, 216, 0.08);
-  color: var(--cream-dim);
+  color: var(--stone);
   font-size: 0.72rem;
-  text-align: center;
-}
-
-.line-chip:has(input:not(:checked)) .line-name,
-.line-chip:has(input:not(:checked)) i {
-  opacity: 0.45;
+  line-height: 1.35;
 }
 
 /* ---------- "You" birthplace anchor ---------- */
@@ -1321,7 +1282,8 @@ body {
   background: var(--panel);
   color: var(--cream);
   border: 1px solid rgba(243, 234, 216, 0.18);
-  border-radius: 999px;
+  border-radius: 22px;
+  width: max-content;
   box-shadow: var(--shadow);
   backdrop-filter: blur(10px);
   font-size: 0.85rem;

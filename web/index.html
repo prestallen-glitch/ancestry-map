@@ -8,7 +8,10 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22 width=%2264%22 height=%2264%22%3E%3Cg class=%22compass-rose%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2229.44%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%221.15%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2225.32%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%220.53%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2210.01%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%220.71%22/%3E%3Cpath d=%22M44.49 19.51L32 32L32 28.17Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 19.51L32 32L35.83 32Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 44.49L32 32L35.83 32Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 44.49L32 32L32 35.83Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 44.49L32 32L32 35.83Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 44.49L32 32L28.17 32Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 19.51L32 32L28.17 32Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 19.51L32 32L32 28.17Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 3.44L32 32L28.46 28.46Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 3.44L32 32L35.54 28.46Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M60.56 32L32 32L35.54 28.46Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M60.56 32L32 32L35.54 35.54Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 60.56L32 32L35.54 35.54Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 60.56L32 32L28.46 35.54Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M3.44 32L32 32L28.46 35.54Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M3.44 32L32 32L28.46 28.46Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%222.21%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <!-- Fonts load without blocking first paint (display=swap shows fallback text immediately). -->
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet"></noscript>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -324,11 +327,11 @@
       <section id="lines-section" class="lines-section" aria-label="Filter family lines" hidden>
         <h2>Filter lines <small id="lines-summary" class="lines-summary"></small></h2>
         <div class="line-pills" role="group" aria-label="Quick line filters">
-          <button type="button" class="line-pill is-active" data-lines="all" aria-pressed="true">All lines</button>
-          <button type="button" class="line-pill" data-lines="paternal" aria-pressed="false">Paternal</button>
-          <button type="button" class="line-pill" data-lines="maternal" aria-pressed="false">Maternal</button>
+          <button type="button" class="line-pill is-active" data-lines="all" aria-pressed="true">All</button>
+          <button type="button" class="line-pill" data-lines="paternal" aria-pressed="false">Paternal <span class="line-n"></span></button>
+          <button type="button" class="line-pill" data-lines="maternal" aria-pressed="false">Maternal <span class="line-n"></span></button>
         </div>
-        <div id="line-chips" class="line-chips"></div>
+        <p class="lines-hint">Everyone traced back from you, or only your father's or mother's side.</p>
       </section>
       <section>
         <h2>Generations</h2>

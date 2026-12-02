@@ -462,6 +462,23 @@ def collect_places(tree: dict[str, Any]) -> list[str]:
     return found
 
 
+PARTIAL_INTERVAL_SECONDS = float(os.environ.get("ANCESTRY_MAP_PARTIAL_SECONDS") or 6)
+
+
+def prioritize_places(tree: dict[str, Any], places: list[str]) -> list[str]:
+    """Order places by the closest generation that uses them (stable), so partial maps show nearest kin first."""
+    best: dict[str, int] = {}
+    for person in tree.get("people", []):
+        gen = person.get("generation")
+        gen = gen if isinstance(gen, int) else 99
+        for key in ("birth", "death", "burial"):
+            text = normalize_place((person.get(key) or {}).get("place"))
+            if text and gen < best.get(text, 100):
+                best[text] = gen
+    order = {place: i for i, place in enumerate(places)}
+    return sorted(places, key=lambda place: (best.get(place, 100), order[place]))
+
+
 def place_candidates(place: str) -> list[str]:
     """Progressively simplify a place, with historic and typo-aware rewrites."""
     candidates: list[str] = []
@@ -1191,6 +1208,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Do not query Nominatim; use only cached / pre-seeded coordinates.",
     )
     parser.add_argument(
+        "--partial-output",
+        dest="partial_output",
+        type=Path,
+        default=None,
+        help="While geocoding, periodically write a partial map here and print 'PARTIAL: n' so the "
+             "caller can show it before every place is located.",
+    )
+    parser.add_argument(
         "--example",
         action="store_true",
         help="Force isExampleData=true in the map dataset.",
@@ -1228,8 +1253,21 @@ def main(argv: list[str] | None = None) -> int:
     # Coordinates the source already holds (RootsMagic PlaceTable Latitude/Longitude) win.
     seeded = {normalize_place(k): v for k, v in (tree.get("placeCoords") or {}).items()
               if isinstance(v, dict) and v.get("lat") is not None and v.get("lon") is not None}
+    places = prioritize_places(tree, places)  # closest generations first, so a partial map is meaningful
+    partial_path = resolve_path(args.partial_output) if args.partial_output else None
+    last_partial = time.monotonic()
+    partial_count = 0
     for index, place in enumerate(places, start=1):
         print(f"PROGRESS: Mapping places ({index} / {total_places})…", flush=True)
+        if partial_path and index > 1 and time.monotonic() - last_partial >= PARTIAL_INTERVAL_SECONDS:
+            partial_count += 1
+            snapshot = build_map_data(tree, dict(lookup), list(ungeocoded), bool(args.example))
+            snapshot.setdefault("meta", {}).update(partial=True, partialPlacesDone=index - 1,
+                                                   partialPlacesTotal=total_places)
+            save_json(partial_path, snapshot)
+            save_cache_merged(cache_path, cache)  # a stopped job still leaves its lookups behind
+            print(f"PARTIAL: {partial_count}", flush=True)
+            last_partial = time.monotonic()
         if place in seeded:
             lookup[place] = {"lat": float(seeded[place]["lat"]), "lon": float(seeded[place]["lon"]),
                              "display_name": place, "source": "rootsmagic"}

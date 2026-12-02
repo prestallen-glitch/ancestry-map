@@ -505,8 +505,9 @@ def main() -> int:
               "file picker + drop zone accept .rmtree; RootsMagic guide offers dropping the .rmtree or exporting a .ged")
         check('id="opt-birthplace"' in home and "Show my birthplace" in home, "'Show my birthplace' toggle is in the page")
         check('id="lines-section"' in home and 'data-lines="all"' in home and 'data-lines="paternal"' in home
-              and 'data-lines="maternal"' in home and 'id="line-chips"' in home and "Filter lines" in home,
-              "Filter lines panel: All lines / Paternal / Maternal pills + line chips")
+              and 'data-lines="maternal"' in home and "Filter lines" in home
+              and len(re.findall(r'class="line-pill[ "]', home)) == 3 and 'id="line-chips"' not in home,
+              "Filter lines panel: ONLY All / Paternal / Maternal (no per-grandparent chips)")
         check('id="range-dual"' in home and 'id="year-start"' in home and 'id="year-end"' in home
               and home.count('type="range"') == 2 and 'class="range-fill"' in home and "Full span" in home
               and 'id="year-slider"' not in home,
@@ -518,8 +519,12 @@ def main() -> int:
             check(r_js.returncode == 0, f"node --check web/app.js web/tiles.js {r_js.stderr.strip()[:200]}")
         app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
         check(all(s in app_js for s in ("rangeStart", "rangeEnd", "function markerVisible", "function lineSegment",
-                                        "function personVisible", "branchIds")),
-              "app.js filters markers/lines by the [start, end] window and the selected family lines")
+                                        "function personVisible", "lineSide", "p.side")),
+              "app.js filters markers/lines by the [start, end] window and the selected side (All/Paternal/Maternal)")
+        check(all(s in app_js for s in ("status.partialVersion", "keepView", "still locating places", "meta.partial")),
+              "app.js shows the partial map while places are located (no re-fit jump, Place Health held back)")
+        check("data-branch" not in app_js and "lineSel" not in app_js and "function sideCounts" in app_js,
+              "app.js has no per-grandparent chip logic left")
 
         import io, zipfile
         buf = io.BytesIO()
@@ -751,6 +756,30 @@ def main() -> int:
         _, _, m8 = dee.get("/api/map-data")
         check(s == 202 and m8["meta"].get("truncatedToMaxPeople") == 120 and m8["meta"].get("personCount") == 58,
               f"8 generations hits the 120-person cap and keeps whole generations ({m8['meta'].get('personCount')})")
+        # compression + revalidation of the app shell and map JSON
+        import gzip
+        def raw_get(path, headers=None):
+            rq = urllib.request.Request(base_d + path, headers=headers or {})
+            try:
+                with urllib.request.urlopen(rq, timeout=20) as resp:
+                    return resp.status, dict(resp.headers), resp.read()
+            except urllib.error.HTTPError as exc:
+                return exc.code, dict(exc.headers), exc.read()
+        web_dir = PROJECT_ROOT / "web"
+        s, hd, body = raw_get("/app.js", {"Accept-Encoding": "gzip"})
+        check(s == 200 and hd.get("Content-Encoding") == "gzip" and gzip.decompress(body) == (web_dir / "app.js").read_bytes()
+              and len(body) < (web_dir / "app.js").stat().st_size * 0.5, f"app.js is gzipped ({len(body)} bytes)")
+        etag = hd.get("ETag")
+        s2, hd2, body2 = raw_get("/app.js", {"Accept-Encoding": "gzip", "If-None-Match": etag or ""})
+        check(etag and s2 == 304 and not body2 and hd2.get("Cache-Control") == "no-cache",
+              "static assets revalidate with ETag -> 304 (no-cache so deploys are never stale)")
+        s, hd, body = raw_get("/", {})
+        check(s == 200 and "Content-Encoding" not in hd and body == (web_dir / "index.html").read_bytes(),
+              "no Accept-Encoding -> identity body, byte-identical to web/index.html")
+        s, hd, body = raw_get("/api/map-data", {"Accept-Encoding": "gzip", "Cookie": f"ancestry_session={dee.cookie}"})
+        parsed_map = json.loads(gzip.decompress(body)) if hd.get("Content-Encoding") == "gzip" else {}
+        check(s == 200 and parsed_map.get("markers") and hd.get("Cache-Control") == "no-store"
+              and len(body) < 0.4 * len(json.dumps(parsed_map)), f"map JSON is gzipped but never cached ({len(body)} bytes)")
         s, _, r = dee.post("/api/session/clear", {})
         check(s == 200 and r.get("cleared"), "deep-fixture session cleared")
         js = Path(__file__).resolve().parent.parent.joinpath("web", "app.js").read_text(encoding="utf-8")

@@ -25,7 +25,7 @@
     rangeStart: null, // timeline window [rangeStart, rangeEnd] (years, inclusive)
     rangeEnd: null,
     playMode: null, // "sweep" (full span: build up from the earliest year) or "slide" (move the window forward)
-    lineSel: null, // null = all family lines, otherwise a Set of branch ids
+    lineSide: null, // null = everyone, otherwise "paternal" or "maternal"
     playing: false,
     speed: 1,
     lastTs: 0,
@@ -323,82 +323,65 @@
 
   /* ---------- Family-line filter ---------- */
 
-  function branchList() {
-    return (state.data && Array.isArray(state.data.branches) && state.data.branches) || [];
+  // Family-line filter: just All / Paternal / Maternal, anchored on the starting person ("you").
+  // Everyone carries a `side` (lineage_branches.py): paternal, maternal, both (pedigree collapse) or root.
+  function sideCounts() {
+    const counts = { paternal: 0, maternal: 0 };
+    ((state.data && state.data.people) || []).forEach(function (p) {
+      if (p.isRootAnchor || p.side === "root") return;
+      if (p.side === "paternal" || p.side === "both") counts.paternal += 1;
+      if (p.side === "maternal" || p.side === "both") counts.maternal += 1;
+    });
+    return counts;
   }
 
   function personVisible(personId) {
-    if (!state.lineSel) return true;
+    if (!state.lineSide) return true;
     const p = personById(personId);
     if (!p) return true;
-    const ids = p.branchIds || [];
-    if (p.isRootAnchor || ids.indexOf("root") !== -1) return true;
-    for (let i = 0; i < ids.length; i += 1) {
-      if (state.lineSel.has(ids[i])) return true;
-    }
-    return false;
+    if (p.isRootAnchor || p.side === "root" || p.side === "both") return true;
+    return p.side === state.lineSide;
   }
 
   function edgeVisibleForLines(edge) {
-    if (!state.lineSel) return true;
+    if (!state.lineSide) return true;
     if (edge.kind === "life") return personVisible(edge.personId);
     return personVisible(edge.parentId) && personVisible(edge.childId);
   }
 
-  function setLineSelection(ids) {
-    const all = branchList().map(function (b) { return b.id; });
-    const sel = ids == null ? null : new Set(ids.filter(function (id) { return all.indexOf(id) !== -1; }));
-    state.lineSel = sel && sel.size < all.length ? sel : null;
+  function setLineSelection(side, refit) {
+    state.lineSide = side === "paternal" || side === "maternal" ? side : null;
     renderLineFilter();
     updateVisibility();
     renderPlaceHealth();
+    if (refit !== false) fitVisible();
   }
 
   function renderLineFilter() {
     const section = document.getElementById("lines-section");
     const toggle = document.getElementById("lines-toggle");
     if (!section) return;
-    const branches = branchList();
-    section.hidden = branches.length < 2;
-    if (toggle) toggle.hidden = branches.length < 2;
-    if (branches.length < 2) {
-      state.lineSel = null;
+    const counts = sideCounts();
+    const usable = counts.paternal > 0 && counts.maternal > 0;
+    section.hidden = !usable;
+    if (toggle) toggle.hidden = !usable;
+    if (!usable) {
+      state.lineSide = null;
       return;
     }
-    const sides = { paternal: [], maternal: [] };
-    branches.forEach(function (b) {
-      if (sides[b.side]) sides[b.side].push(b.id);
-    });
-    const selected = function (id) { return !state.lineSel || state.lineSel.has(id); };
-    const onlySide = function (side) {
-      return !!state.lineSel && sides[side].length > 0 && state.lineSel.size === sides[side].length &&
-        sides[side].every(function (id) { return state.lineSel.has(id); });
-    };
     Array.prototype.forEach.call(document.querySelectorAll(".line-pill"), function (pill) {
       const kind = pill.getAttribute("data-lines");
-      const active = kind === "all" ? !state.lineSel : onlySide(kind);
+      const active = kind === "all" ? !state.lineSide : state.lineSide === kind;
       pill.classList.toggle("is-active", active);
       pill.setAttribute("aria-pressed", active ? "true" : "false");
-      if (kind !== "all") pill.hidden = !sides[kind] || !sides[kind].length;
+      const n = pill.querySelector(".line-n");
+      if (n && kind !== "all") n.textContent = String(counts[kind] || 0);
     });
-    const chips = document.getElementById("line-chips");
-    chips.innerHTML = branches
-      .map(function (b) {
-        const name = b.surname || b.label;
-        return (
-          '<label class="line-chip" title="' + escapeHtml(b.label) + '">' +
-          '<input type="checkbox" data-branch="' + escapeHtml(b.id) + '"' + (selected(b.id) ? " checked" : "") + ">" +
-          '<i style="background:' + escapeHtml(b.color || "#d4b26a") + '"></i>' +
-          '<span class="line-name">' + escapeHtml(name) + "</span>" +
-          '<span class="line-count">' + Number(b.count || 0) + "</span></label>"
-        );
-      })
-      .join("");
     const sum = document.getElementById("lines-summary");
     if (sum) {
-      sum.textContent = !state.lineSel
-        ? "All " + branches.length + " lines"
-        : state.lineSel.size + " of " + branches.length + " lines";
+      sum.textContent = !state.lineSide
+        ? "Everyone"
+        : (state.lineSide === "paternal" ? "Father's side" : "Mother's side") + " only";
     }
   }
 
@@ -409,25 +392,7 @@
       const pill = event.target.closest && event.target.closest(".line-pill");
       if (!pill) return;
       const kind = pill.getAttribute("data-lines");
-      if (kind === "all") {
-        setLineSelection(null);
-        return;
-      }
-      setLineSelection(branchList().filter(function (b) { return b.side === kind; }).map(function (b) { return b.id; }));
-    });
-    section.addEventListener("change", function (event) {
-      const box = event.target;
-      if (!box || !box.getAttribute || !box.getAttribute("data-branch")) return;
-      const ids = Array.prototype.map.call(
-        section.querySelectorAll("input[data-branch]:checked"),
-        function (el) { return el.getAttribute("data-branch"); }
-      );
-      if (!ids.length) {
-        // never leave the map empty: unticking the last line shows that line alone again
-        box.checked = true;
-        return;
-      }
-      setLineSelection(ids);
+      setLineSelection(kind === "all" ? null : kind);
     });
     const toggle = document.getElementById("lines-toggle");
     if (toggle) {
@@ -572,7 +537,9 @@
       allPoints.push([edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon]);
     });
 
-    if (allPoints.length) {
+    if (state.keepView) {
+      // a live "still locating places" refresh: leave the map where the visitor put it
+    } else if (allPoints.length) {
       const pad = fitPadding();
       map.fitBounds(L.latLngBounds(allPoints), {
         paddingTopLeft: pad.paddingTopLeft, paddingBottomRight: pad.paddingBottomRight, maxZoom: 6,
@@ -910,6 +877,7 @@
     const living = Number(meta.livingExcludedCount) || 0;
     if (living) parts.push(living + " living excluded");
     if (meta.truncatedToMaxPeople) parts.push("capped at " + meta.truncatedToMaxPeople + " people");
+    if (meta.partial) parts.push("still locating places " + (meta.partialPlacesDone || 0) + "/" + (meta.partialPlacesTotal || "?"));
     el.textContent = parts.join(" · ");
     el.title = meta.truncatedToMaxPeople
       ? "Your file goes deeper, but a map is limited to " + meta.truncatedToMaxPeople + " ancestors, so the deepest generation was left off."
@@ -1022,8 +990,8 @@
     return response.json();
   }
 
-  async function reloadMapData() {
-    applyData(await fetchMapData());
+  async function reloadMapData(opts) {
+    applyData(await fetchMapData(), opts);
   }
 
   function pollBuild() {
@@ -1037,8 +1005,19 @@
       }
       if (status.state === "running") {
         setPanelStatus(status.message || "Working…", "running");
+        // The server publishes a partial map every few seconds while it locates places (hosted uploads),
+        // so a big tree is usable right away instead of after a minute or two.
+        if (status.partialVersion && status.partialVersion !== panel.partialSeen) {
+          const first = !panel.partialSeen;
+          panel.partialSeen = status.partialVersion;
+          try {
+            await reloadMapData({ keepView: !first });
+            if (first) setPanelCollapsed(true, true);
+          } catch (err) { /* the next poll tries again */ }
+        }
         return;
       }
+      panel.partialSeen = 0;
       window.clearInterval(panel.polling);
       panel.polling = null;
       if (status.state === "done") {
@@ -1691,7 +1670,8 @@
     const ph = phData();
     const pill = document.getElementById("ph-pill");
     if (!pill) return;
-    if (!ph) {
+    if (!ph || (state.data && state.data.meta && state.data.meta.partial)) {
+      // (while places are still being located every missing place would look like an issue)
       pill.hidden = true;
       closePlaceHealth();
       return;
@@ -1699,7 +1679,7 @@
     let counts = ph.counts || {};
     let people = ph.peopleAudited || 0;
     let withIssues = ph.peopleWithIssues || 0;
-    if (state.lineSel) {
+    if (state.lineSide) {
       // Family-line filter: count only the issues of people in the selected lines.
       const issues = (ph.issues || []).filter(function (i) { return !i.personId || personVisible(i.personId); });
       counts = { total: issues.length };
@@ -1797,7 +1777,7 @@
     // Show the full time span and every family line so the pin is on the map.
     stopPlayback();
     setRange(yearBounds().min, yearBounds().max);
-    if (state.lineSel && !personVisible(personId)) setLineSelection(null);
+    if (state.lineSide && !personVisible(personId)) setLineSelection(null, false);
     updateVisibility();
     const target = items.find(function (item) { return map.hasLayer(item.layer); }) || items[0];
     if (!map.hasLayer(target.layer)) target.layer.addTo(map);
@@ -2123,14 +2103,18 @@
 
   /* ---------- Data loading / rendering ---------- */
 
-  function applyData(data) {
+  function applyData(data, opts) {
+    const keep = !!(opts && opts.keepView);
+    const priorSide = state.lineSide;
     stopPlayback();
     state.data = data;
     showExampleBanner(!!data.isExampleData);
     if (!map) initMap();
     clearMapItems();
+    state.keepView = keep;
     renderMapItems();
-    state.lineSel = null;
+    state.keepView = false;
+    state.lineSide = keep ? priorSide : null;
     configureTimeline();
     buildLegend();
     renderLineFilter();

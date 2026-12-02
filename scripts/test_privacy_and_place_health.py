@@ -510,6 +510,61 @@ def test_markdown() -> None:
     check('href="/privacy"' in out and 'href="/terms"' in out and 'href="/"' in out, "page links back to the app and both policies")
 
 
+def test_partial_maps() -> None:
+    print("\n[4b] progressive (partial) maps while places are located", flush=True)
+    import contextlib
+    import io
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="lc-partial-"))
+    fx = rmtree_fixture.make_deep_rmtree(tmp / "deep.rmtree")
+    tree = prm.parse_rmtree(fx, max_generations=6)
+    # keep this test offline: the tree's own coordinates are ignored so every place goes through the fake client
+    tree.pop("placeCoords", None)
+    parsed = tmp / "parsed.json"
+    parsed.write_text(json.dumps(tree), encoding="utf-8")
+    order = gp.prioritize_places(tree, gp.collect_places(tree))
+    gens = {}
+    for person in tree["people"]:
+        for key in ("birth", "death", "burial"):
+            place = gp.normalize_place((person.get(key) or {}).get("place"))
+            if place:
+                gens[place] = min(gens.get(place, 99), person.get("generation") if isinstance(person.get("generation"), int) else 99)
+    check([gens[x] for x in order] == sorted(gens[x] for x in order), "places are geocoded nearest generation first")
+
+    class FakeClient:
+        enabled = True
+        label = "fake"
+        queries = 0
+
+        def __init__(self, *a, **k) -> None:
+            pass
+
+        def search(self, query: str):
+            FakeClient.queries += 1
+            return {"lat": 40.0 + len(query) % 7, "lon": -111.0, "display_name": query, "source": "fake"}
+
+    real_client, real_interval = gp.GeocoderClient, gp.PARTIAL_INTERVAL_SECONDS
+    gp.GeocoderClient, gp.PARTIAL_INTERVAL_SECONDS = FakeClient, 0
+    out, partial = tmp / "map.json", tmp / "partial.json"
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            code = gp.main(["--input", str(parsed), "--output", str(out), "--cache", str(tmp / "cache.json"),
+                            "--sample-cache", str(tmp / "none.json"), "--partial-output", str(partial)])
+    finally:
+        gp.GeocoderClient, gp.PARTIAL_INTERVAL_SECONDS = real_client, real_interval
+    final = json.loads(out.read_text(encoding="utf-8"))
+    part = json.loads(partial.read_text(encoding="utf-8"))
+    check(code == 0 and "PARTIAL: 1" in buf.getvalue(), "geocode_places announces PARTIAL checkpoints on stdout")
+    check(part["meta"].get("partial") is True and 0 < part["meta"]["partialPlacesDone"] < part["meta"]["partialPlacesTotal"],
+          f"partial map is marked partial ({part['meta'].get('partialPlacesDone')}/{part['meta'].get('partialPlacesTotal')})")
+    check(0 < len(part["markers"]) < len(final["markers"]) and not final["meta"].get("partial"),
+          f"partial map holds fewer markers than the final one ({len(part['markers'])} < {len(final['markers'])})")
+    check((tmp / "cache.json").exists(), "lookups are saved to the shared cache at each checkpoint and at the end")
+    import shutil
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> int:
     test_living()
     test_exclusion()
@@ -517,6 +572,7 @@ def main() -> int:
     test_rmtree()
     test_place_health()
     test_geocoders()
+    test_partial_maps()
     test_markdown()
     passed = sum(RESULTS)
     print(f"\n{passed}/{len(RESULTS)} checks passed")

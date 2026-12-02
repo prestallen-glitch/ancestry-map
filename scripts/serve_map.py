@@ -59,6 +59,8 @@ FamilySearch and as an environment variable for the build subprocess.
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
 import html
 import json
 import os
@@ -179,7 +181,7 @@ def _idle_job() -> dict[str, Any]:
     return {
         "state": "idle", "message": "Ready.", "kind": None, "ids": [], "generations": None,
         "refresh": False, "source": None, "authRequired": False, "updatedAt": None,
-        "startedAt": None, "progress": [],
+        "startedAt": None, "progress": [], "partialVersion": 0,
     }
 
 
@@ -393,7 +395,8 @@ def snapshot(v: Visitor) -> dict[str, Any]:
 
 
 def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callable[[], str],
-            cleanup: Callable[[], None] | None = None, oauth: bool = False) -> None:
+            cleanup: Callable[[], None] | None = None, oauth: bool = False,
+            on_partial: Callable[[], None] | None = None) -> None:
     """Run a build/geocode subprocess for one visitor, streaming progress into its state."""
     error_lines: list[str] = []
     code = -1
@@ -413,6 +416,11 @@ def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callabl
                     continue
                 if line.startswith("PROGRESS: "):
                     v.add_progress(line[len("PROGRESS: "):])
+                elif line.startswith("PARTIAL: ") and on_partial:
+                    try:
+                        on_partial()
+                    except Exception as exc:  # noqa: BLE001 - a bad partial must never fail the build
+                        print(f"[partial] skipped: {exc}", file=sys.stderr, flush=True)
                 elif line.startswith(("  Geocoder error", "  Geocoder config error", "  Geocoding cap")):
                     # Operator diagnostics (visible in the host's logs); never contains personal data beyond a place name.
                     print(f"[geocode] {line.strip()}", file=sys.stderr, flush=True)
@@ -512,9 +520,13 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
            "--input", str(parsed), "--output", str(out), "--cache", str(GEOCODE_CACHE_PATH)]
     if _env_bool("ANCESTRY_MAP_GEOCODE_OFFLINE"):
         cmd.append("--no-network")
+    elif hosted():
+        cmd += ["--partial-output", str(tmp / "partial.json")]
 
-    def ok() -> str:
-        data = json.loads(out.read_text(encoding="utf-8"))
+    partial_out = tmp / "partial.json"
+    partial_n = [0]
+
+    def decorate(data: dict[str, Any]) -> dict[str, Any]:
         data["isExampleData"] = False
         meta = data.setdefault("meta", {})
         for key in ("rootIds", "rootNames", "generationsRequested", "generationScheme", "sourceName",
@@ -524,6 +536,20 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         meta["startIds"] = tree["meta"].get("rootIds") or []
         meta["dataSource"] = "gedcom"
         meta["mapGeneratedAt"] = now()
+        return data
+
+    def partial() -> None:
+        """Hosted only: show what's located so far while the rest geocodes (the map stays private to this visitor)."""
+        if not hosted() or not partial_out.exists():
+            return
+        data = decorate(json.loads(partial_out.read_text(encoding="utf-8")))
+        partial_n[0] += 1
+        store_map(v, data)
+        v.set_job(partialVersion=partial_n[0])
+
+    def ok() -> str:
+        data = decorate(json.loads(out.read_text(encoding="utf-8")))
+        meta = data["meta"]
         store_map(v, data)
         note = ""
         if meta.get("truncatedToMaxPeople"):
@@ -538,7 +564,8 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
 
     env = child_env()
     threading.Thread(
-        target=run_job, args=(v, cmd, env, ok, lambda: shutil.rmtree(tmp, ignore_errors=True)), daemon=True,
+        target=run_job, args=(v, cmd, env, ok, lambda: shutil.rmtree(tmp, ignore_errors=True)),
+        kwargs={"on_partial": partial}, daemon=True,
     ).start()
 
 
@@ -659,6 +686,11 @@ def page(title: str, body: str) -> bytes:
 
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
+COMPRESSIBLE_TYPES = {"application/json", "text/html", "text/css", "application/javascript", "text/javascript",
+                      "image/svg+xml", "text/plain"}
+STATIC_ASSETS = {"index.html": "text/html; charset=utf-8", "app.js": "application/javascript; charset=utf-8",
+                 "tiles.js": "application/javascript; charset=utf-8", "styles.css": "text/css; charset=utf-8"}
+_static_cache: dict[str, tuple[int, str, bytes, bytes]] = {}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -672,7 +704,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---- low level
     def end_headers(self) -> None:
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", getattr(self, "_cache_control", "no-store"))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")  # OSM tiles need a Referer
         self.send_header("X-Frame-Options", "DENY")
@@ -687,17 +719,67 @@ class Handler(SimpleHTTPRequestHandler):
             msg = msg.split("?", 1)[0] + " [redacted]"
         sys.stderr.write("%s - %s\n" % (self.address_string(), msg))
 
+    def _wants_gzip(self) -> bool:
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+    def _compressible(self, body: bytes, ctype: str) -> bool:
+        return len(body) > 1024 and ctype.split(";")[0].strip() in COMPRESSIBLE_TYPES and self._wants_gzip()
+
     def _send_json(self, payload: Any, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode()
+        ctype = "application/json; charset=utf-8"
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", ctype)
+        if self._compressible(body, ctype):  # a 6-generation map is ~200 KB of JSON -> ~30 KB
+            body = gzip.compress(body, 5)
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _static(self, path: str) -> bool:
+        """Serve the app shell with ETag revalidation (304s) and gzip. False -> not one of ours."""
+        name = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
+        ctype = STATIC_ASSETS.get(name)
+        if not ctype:
+            return False
+        file = WEB_DIR / name
+        try:
+            mtime = file.stat().st_mtime_ns
+        except OSError:
+            return False
+        cached = _static_cache.get(name)
+        if not cached or cached[0] != mtime:
+            raw = file.read_bytes()
+            cached = (mtime, '"%s"' % hashlib.sha1(raw).hexdigest()[:20], raw, gzip.compress(raw, 9))
+            _static_cache[name] = cached
+        _, etag, raw, gz = cached
+        self._cache_control = "no-cache"  # always revalidate (cheap 304) so a deploy is never served stale
+        if etag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return True
+        body = gz if self._wants_gzip() else raw
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("ETag", etag)
+        self.send_header("Vary", "Accept-Encoding")
+        if body is gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return True
+
     def _send_bytes(self, body: bytes, ctype: str, status: int = 200, extra: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
+        if self._compressible(body, ctype):
+            body = gzip.compress(body, 5)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         for k, val in (extra or {}).items():
             self.send_header(k, val)
@@ -808,6 +890,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---- GET
     def do_GET(self) -> None:  # noqa: N802
+        self._cache_control = "no-store"
         path, _, query = self.path.partition("?")
         if path == "/api/health":
             self._send_json({"ok": True, "mode": "hosted" if hosted() else "local"})
@@ -865,7 +948,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self._send_bytes(json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
         elif path.startswith("/data/"):
             self.send_error(404)  # only the map JSON route above is public
-        else:
+        elif not self._static(path):
             super().do_GET()
 
     def _legal_page(self, path: str) -> None:
