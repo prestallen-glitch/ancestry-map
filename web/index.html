@@ -29,7 +29,26 @@
     </header>
 
     <div id="map-summary" class="map-summary" role="status" aria-live="polite" hidden></div>
+    <button type="button" id="focus-exit" class="focus-pill" hidden><span aria-hidden="true">↺</span> Show full tree</button>
+    <section id="person-card" class="person-card" role="dialog" aria-modal="false" aria-label="Ancestor details" hidden>
+      <button type="button" id="person-card-close" class="pc-close" aria-label="Close and show the full tree">×</button>
+      <div id="person-card-body" class="pc-body" aria-live="polite"></div>
+    </section>
     <!-- @ro-skip-start -->
+    <section id="living-editor" class="living-editor" role="dialog" aria-modal="false" aria-labelledby="living-editor-title" hidden>
+      <button type="button" id="living-close" class="pc-close" aria-label="Close">×</button>
+      <h2 id="living-editor-title">Add living relatives’ birthplaces</h2>
+      <p class="le-why">Genealogy files often hide living people’s details to protect their privacy, so these birthplaces are missing. Add them to connect <strong>You → Parents → Grandparents</strong>. Anything you type stays private to your browser session and is never shared publicly.</p>
+      <form id="living-form" novalidate>
+        <div id="living-rows" class="le-rows"></div>
+        <p id="living-status" class="le-status" role="status" aria-live="polite"></p>
+        <div class="le-actions">
+          <button type="button" id="living-skip" class="ctrl-btn le-skip">Skip &amp; view map now</button>
+          <button type="submit" id="living-save" class="ctrl-btn ghost le-save">Save &amp; update map</button>
+        </div>
+      </form>
+      <p class="le-anytime">You can add or change living relatives’ info anytime.</p>
+    </section>
     <div id="map-toast" class="map-toast" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-toast-text"></span></div>
 
     <div id="example-banner" class="example-banner" hidden>
@@ -170,15 +189,17 @@
             </div>
           </details>
         </section>
-        <label id="opt-birthplace-wrap" class="opt-birthplace" title="Adds a ★ at your own birthplace so your parents' and grandparents' lines start from you. Other living relatives always stay hidden.">
+        <label id="opt-birthplace-wrap" class="opt-birthplace" title="Adds a ★ at your own birthplace so your parents' and grandparents' lines start from you. Living relatives are only ever shown to you, in your private session.">
           <input type="checkbox" id="opt-birthplace" checked>
-          <span><strong>Show my birthplace</strong> <small>A ★ at your own birthplace. Other living relatives stay hidden.</small></span>
+          <span><strong>Show my birthplace</strong> <small>A ★ at your own birthplace. Living parents and grandparents are shown only to you; everyone else living stays hidden.</small></span>
         </label>
         <div id="start-extra" class="start-extra" hidden>
+          <button type="button" id="edit-living" class="acct-btn ghost" hidden>Edit living relatives</button>
           <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another file</button>
           <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download hidden>Download standalone map</a>
           <button type="button" id="clear-data" class="acct-btn ghost" hidden title="Delete your uploaded file and map from this site now">Clear my data</button>
         </div>
+        <p id="private-note" class="private-note" hidden>🔒 Your upload stays private to this browser session and is never shared publicly. Living parents and grandparents are shown only to you; downloads leave them out.</p>
         <div class="start-progress" aria-hidden="true"><span></span></div>
         <p id="start-status" class="start-status" role="status" aria-live="polite"></p>
         <nav class="legal-links panel-legal" aria-label="Legal">
@@ -327,6 +348,7 @@
             <span class="lines-track" aria-hidden="true"></span>
             <span class="lines-text">Show lines</span>
           </label>
+          <span class="line-key" aria-label="Line colours"><span><i class="ln ln-pat"></i>Paternal</span><span><i class="ln ln-mat"></i>Maternal</span></span>
           <p id="counts" class="counts">0 ancestors · 0 connections</p>
           <p id="living-note" class="living-note" hidden></p>
         </div>

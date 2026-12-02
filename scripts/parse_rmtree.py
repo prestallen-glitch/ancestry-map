@@ -327,6 +327,7 @@ def parse_rmtree(
     exclude_living_people: bool = True,
     include_root_birthplace: bool = True,
     source_name: str | None = None,
+    keep_living_generations: int | None = None,
 ) -> dict[str, Any]:
     """Parse a .rmtree file into the parse_gedcom tree dict (meta, people, edges, candidates)."""
     path = Path(path)
@@ -350,6 +351,7 @@ def parse_rmtree(
         people, families, source_name or path.name, root_id, max_generations, max_people,
         exclude_living_people, include_root_birthplace,
         autodetect=lambda ppl: autodetect_rm_root(ppl, info["rootHint"]),
+        keep_living_generations=keep_living_generations,
     )
     tree["meta"]["sourceFormat"] = "rmtree"
     tree["meta"]["familySearchIdCount"] = info["familySearchIds"]

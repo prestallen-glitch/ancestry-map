@@ -41,6 +41,8 @@ API
     GET  /api/gedcom             uploaded file summary + candidate starting people
     POST /api/gedcom/root        {"rootId": "@I12@", "generations": 6}  re-map the uploaded file
     POST /api/sample             show the sample map again (hosted mode)
+    POST /api/session/living-ancestors {"ancestors": [{"id", "birth_place", "birth_year"}]} private upload only:
+                                 add/change living direct ancestors' birthplaces (geocoded, map rebuilt)
     GET  /api/auth/status        {hostedMode, configured, authenticated, user, tileConfig, ...}
     GET  /api/config             {brand, tileConfig, poster}  public client configuration
     GET  /api/poster/status      price, sizes, themes, checkout mode, entitlement for this session's map
@@ -203,6 +205,10 @@ class Visitor:
         self.map_data: dict[str, Any] | None = None  # hosted mode only
         self.gedcom: dict[str, Any] | None = None  # {"path", "filename", "rootId", "candidates", ...}
         self.workdir: Path | None = None
+        # Private uploaded session only: the parsed tree behind the current map (so living relatives'
+        # birthplaces can be added without re-uploading) and the visitor's own edits to them.
+        self.tree: dict[str, Any] | None = None
+        self.living_overrides: dict[str, dict[str, Any]] = {}
 
     def touch(self) -> None:
         self.last_seen = time.time()
@@ -236,6 +242,8 @@ class Visitor:
                 except OSError:
                     pass
             self.gedcom = None
+            self.tree = None
+            self.living_overrides = {}
 
     def destroy(self) -> None:
         POSTERS.revoke_session(self.id)
@@ -243,6 +251,8 @@ class Visitor:
             self.auth.clear()
             self.map_data = None
             self.gedcom = None
+            self.tree = None
+            self.living_overrides = {}
             if self.workdir:
                 shutil.rmtree(self.workdir, ignore_errors=True)
                 self.workdir = None
@@ -424,11 +434,18 @@ def example_map() -> dict[str, Any] | None:
 
 
 def _with_branches(data: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Maps built before family-line filtering get their branch tags on the fly."""
+    """Maps built before family-line filtering get their branch tags on the fly, and maps built
+    before mapSchema 3 (e.g. a DEFAULT_SAMPLE_JSON_GZ_B64 override) get the ancestor-card fields
+    (birth/death, relationship, father_id/mother_id, line/parent_role)."""
     if data is not None and "branches" not in data:
         try:
             lineage_branches.apply_to_map(data)
         except Exception:  # noqa: BLE001 - a map without filters is still a map
+            pass
+    if data is not None and (data.get("meta") or {}).get("mapFields") != 3:
+        try:
+            geocode_places.enrich_map_fields(data)
+        except Exception:  # noqa: BLE001 - an older map still draws without the extra fields
             pass
     return data
 
@@ -476,6 +493,14 @@ def dataset_summary(data: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def private_living(data: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]] | None:
+    """The living-relatives report of a visitor's OWN uploaded map (None for the public example)."""
+    if not data or data.get("isExampleData") or not (data.get("meta") or {}).get("privateSession"):
+        return None
+    report = data.get("livingAncestors") or {}
+    return {"editable": list(report.get("editable") or []), "missing": list(report.get("missing") or [])}
+
+
 def living_note(data: dict[str, Any] | None) -> str:
     n = int(((data or {}).get("meta") or {}).get("livingExcludedCount") or 0)
     return f"; {n} living {'person' if n == 1 else 'people'} excluded for privacy" if n else ""
@@ -486,8 +511,14 @@ def snapshot(v: Visitor) -> dict[str, Any]:
         out = dict(v.job)
         out["progress"] = list(v.job["progress"])[-12:]
         gedcom = dict(v.gedcom) if v.gedcom else None
-    out["dataset"] = dataset_summary(get_map(v))
+    data = get_map(v)
+    out["dataset"] = dataset_summary(data)
     out["hostedMode"] = hosted()
+    living = private_living(data)
+    out["privateSession"] = living is not None
+    if living is not None:
+        out["editable_living_ancestors"] = living["editable"]
+        out["missing_living_ancestors"] = living["missing"]
     out["gedcom"] = {k: gedcom.get(k) for k in ("filename", "rootId", "totalPeople", "generations", "rootBirthplace")} if gedcom else None
     return out
 
@@ -616,6 +647,8 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="ancestry-gedcom-"))
     parsed, out = tmp / "parsed.json", tmp / "map.json"
     tree = {k: val for k, val in tree.items() if k != "candidates"}
+    with v.lock:
+        v.tree = tree  # private, in memory; dropped on a new upload, Clear my data or session expiry
     parsed.write_text(json.dumps(tree, ensure_ascii=False), encoding="utf-8")
     cmd = [sys.executable, "-u", str(SCRIPT_DIR / "geocode_places.py"),
            "--input", str(parsed), "--output", str(out), "--cache", str(GEOCODE_CACHE_PATH)]
@@ -631,7 +664,8 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         data["isExampleData"] = False
         meta = data.setdefault("meta", {})
         for key in ("rootIds", "rootNames", "generationsRequested", "generationScheme", "sourceName",
-                    "truncatedToMaxPeople", "totalPeopleInFile", "livingExcludedCount", "rootIsLiving", "rootAnchor"):
+                    "truncatedToMaxPeople", "totalPeopleInFile", "livingExcludedCount", "rootIsLiving", "rootAnchor",
+                    "privateSession", "livingShownPrivately"):
             if tree["meta"].get(key) is not None:
                 meta[key] = tree["meta"][key]
         meta["startIds"] = tree["meta"].get("rootIds") or []
@@ -658,6 +692,9 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
         living = int(meta.get("livingExcludedCount") or 0)
         if living:
             note += f"; {living} living {'person' if living == 1 else 'people'} excluded for privacy"
+        shown = int(meta.get("livingShownPrivately") or 0)
+        if shown:
+            note += f"; {shown} living direct {'ancestor' if shown == 1 else 'ancestors'} shown privately (only you can see them)"
         missing = len(meta.get("ungeocodedPlaces") or [])
         if missing:
             note += f"; {missing} place{'s' if missing != 1 else ''} couldn't be located"
@@ -754,13 +791,124 @@ def write_private(path: Path, data: bytes | str) -> None:
 
 
 def parse_tree_file(path: Path, fmt: str, filename: str, root_id: str | None, generations: int,
-                    include_root_birthplace: bool) -> dict[str, Any]:
+                    include_root_birthplace: bool,
+                    overrides: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Parse a visitor's OWN uploaded tree. Uploads are private sessions: living direct ancestors
+    (you .. great-grandparents) stay in so the tree connects; everyone else living is excluded.
+    The public example map and frozen /view pages never go through here."""
+    keep = geocode_places.PRIVATE_LIVING_GENERATIONS
     if fmt == "rmtree":
-        return parse_rmtree.parse_rmtree(path, root_id=root_id, max_generations=generations - 1,
+        tree = parse_rmtree.parse_rmtree(path, root_id=root_id, max_generations=generations - 1,
                                          max_people=SERVER["max_people"],
-                                         include_root_birthplace=include_root_birthplace, source_name=filename)
-    return parse_gedcom.parse_gedcom_text(path.read_text(encoding="utf-8"), filename, root_id, generations - 1,
-                                          SERVER["max_people"], include_root_birthplace=include_root_birthplace)
+                                         include_root_birthplace=include_root_birthplace, source_name=filename,
+                                         keep_living_generations=keep)
+    else:
+        tree = parse_gedcom.parse_gedcom_text(path.read_text(encoding="utf-8"), filename, root_id, generations - 1,
+                                              SERVER["max_people"], include_root_birthplace=include_root_birthplace,
+                                              keep_living_generations=keep)
+    apply_living_overrides(tree, overrides or {})
+    return tree
+
+
+MAX_LIVING_EDITS = 15
+
+
+def apply_living_overrides(tree: dict[str, Any], overrides: dict[str, dict[str, Any]]) -> int:
+    """Put the visitor's own birthplace / birth-year edits on living direct ancestors (private session)."""
+    changed = 0
+    for p in tree.get("people") or []:
+        o = overrides.get(p.get("id"))
+        if not o or not p.get("livingPrivate"):
+            continue
+        birth = dict(p.get("birth") or {})
+        if o.get("place"):
+            birth["place"] = o["place"]
+        if "year" in o:
+            birth["year"] = o["year"]
+            if o["year"] is None or str(o["year"]) not in str(birth.get("date") or ""):
+                birth["date"] = str(o["year"]) if o["year"] else None
+        p["birth"] = birth if (birth.get("place") or birth.get("year")) else None
+        changed += 1
+    return changed
+
+
+def _lookup_from_map(data: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
+    """Every place -> coordinates a built map already holds (no geocoder calls needed to rebuild it)."""
+    lookup: dict[str, dict[str, Any] | None] = {}
+    for p in data.get("people") or []:
+        for key in ("birth", "death", "burial"):
+            ev = p.get(key) or {}
+            place = geocode_places.normalize_place(ev.get("place"))
+            if place and ev.get("lat") is not None and ev.get("lon") is not None:
+                lookup[place] = {"lat": ev["lat"], "lon": ev["lon"], "display_name": ev.get("displayName")}
+    for place in (data.get("meta") or {}).get("ungeocodedPlaces") or []:
+        lookup.setdefault(place, None)
+    return lookup
+
+
+def public_safe_map(v: Visitor, data: dict[str, Any]) -> dict[str, Any]:
+    """A private session's map with the usual strict living-person exclusion re-applied, for
+    anything that leaves the browser session (the downloadable standalone HTML). The starting
+    person becomes the anonymous "You (birthplace)" anchor; other living relatives vanish."""
+    if not (data.get("meta") or {}).get("privateSession"):
+        return data
+    with v.lock:
+        tree = json.loads(json.dumps(v.tree)) if v.tree else None
+    if tree is None:  # no tree to re-derive from: drop the living people outright
+        data = json.loads(json.dumps(data))
+        gone = {p["id"] for p in data.get("people") or [] if p.get("living")}
+        data["people"] = [p for p in data.get("people") or [] if p["id"] not in gone]
+        data["markers"] = [m for m in data.get("markers") or [] if m.get("personId") not in gone]
+        data["edges"] = [e for e in data.get("edges") or [] if not gone & {e.get("childId"), e.get("parentId")}]
+        data.pop("livingAncestors", None)
+        data["meta"].pop("privateSession", None)
+        return data
+    meta = tree.setdefault("meta", {})
+    meta.pop("privateSession", None)
+    for p in tree.get("people") or []:
+        if p.pop("livingPrivate", None):
+            p.pop("isRootAnchor", None)
+    parse_gedcom.exclude_living(tree, keep_root_birthplace=bool((v.gedcom or {}).get("rootBirthplace", True)))
+    still_used = set(geocode_places.collect_places(tree))
+    lookup = {k: val for k, val in _lookup_from_map(data).items() if k in still_used}
+    ungeocoded = [p for p in (data.get("meta") or {}).get("ungeocodedPlaces") or [] if p in still_used]
+    safe = geocode_places.build_map_data(tree, lookup, ungeocoded, False)
+    safe["isExampleData"] = False
+    return safe
+
+
+def rebuild_private_map(v: Visitor, data: dict[str, Any], new_places: list[str]) -> tuple[dict[str, Any], dict[str, bool]]:
+    """Rebuild a private map in-process after living-relative edits: reuse every coordinate the
+    current map already holds, geocode only the newly typed places (shared place-name cache)."""
+    lookup = _lookup_from_map(data)
+    offline = _env_bool("ANCESTRY_MAP_GEOCODE_OFFLINE")
+    cache = geocode_places.load_cache([PROJECT_ROOT / "data" / "sample_geocode_cache.json"])
+    for key, value in geocode_places.load_cache([GEOCODE_CACHE_PATH]).items():
+        if geocode_places.cache_hit(value):
+            cache[key] = value
+    client = geocode_places.GeocoderClient(enabled=not offline)
+    found: dict[str, bool] = {}
+    for raw in new_places:
+        place = geocode_places.normalize_place(raw)
+        if not place:
+            continue
+        hit = lookup.get(place) or geocode_places.geocode_place(place, cache, client)
+        lookup[place] = hit
+        found[place] = bool(hit)
+    if client.queries:
+        geocode_places.save_cache_merged(GEOCODE_CACHE_PATH, cache)  # place names + coordinates only
+    with v.lock:
+        tree = v.tree
+    ungeocoded = sorted(p for p, hit in lookup.items() if not hit)
+    rebuilt = geocode_places.build_map_data(tree, lookup, ungeocoded, False)
+    rebuilt["isExampleData"] = False
+    meta = rebuilt.setdefault("meta", {})
+    for key in ("startIds", "dataSource", "sourceName", "rootNames", "generationsRequested", "totalPeopleInFile",
+                "truncatedToMaxPeople"):
+        if (data.get("meta") or {}).get(key) is not None:
+            meta[key] = data["meta"][key]
+    meta["livingEditedAt"] = now()
+    return rebuilt, found
 
 
 def clean_filename(name: str) -> str:
@@ -1059,7 +1207,8 @@ class Handler(SimpleHTTPRequestHandler):
             if data is None:
                 self._send_json({"ok": False, "error": "No map yet."}, 404)
                 return
-            self._send_bytes(render_standalone(data).encode("utf-8"), "text/html; charset=utf-8",
+            # A download can be shared: living relatives are left out again even in a private session.
+            self._send_bytes(render_standalone(public_safe_map(self.visitor(), data)).encode("utf-8"), "text/html; charset=utf-8",
                              extra={"Content-Disposition": f'attachment; filename="{brand.STANDALONE_FILENAME}"'})
         elif path == "/api/gedcom":
             v = self.visitor()
@@ -1174,6 +1323,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._build(v, payload)
         elif path == "/api/gedcom/root":
             self._gedcom_root(v, payload)
+        elif path == "/api/session/living-ancestors":
+            self._living_ancestors(v, payload)
         elif path == "/api/sample":
             if not hosted():
                 self._send_json({"ok": False, "error": "The sample map is only offered in hosted mode."}, 400)
@@ -1183,6 +1334,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             with v.lock:
                 v.map_data = None
+                v.tree = None
                 v.job = _idle_job()
             self._send_json({"ok": True, **snapshot(v)})
         elif path == "/api/auth/config":
@@ -1515,6 +1667,72 @@ class Handler(SimpleHTTPRequestHandler):
             **snapshot(v),
         }, 202)
 
+    def _living_ancestors(self, v: Visitor, payload: dict[str, Any]) -> None:
+        """Private session: add or change living direct ancestors' birthplace / birth year.
+
+        Body: {"ancestors": [{"id": "...", "birth_place": "Boise, Idaho", "birth_year": 1961}, ...]}.
+        Only people the map lists as editable (living direct ancestors, generations 0..3 of the
+        visitor's own upload) can be changed; nothing is stored beyond this browser session."""
+        data = get_map(v)
+        living = private_living(data)
+        with v.lock:
+            has_tree = v.tree is not None
+        if living is None or not has_tree:
+            self._send_json({"ok": False, "error": "Upload your own family tree file first. Living relatives can only "
+                             "be added to your private uploaded map."}, 404)
+            return
+        if v.busy():
+            self._send_json({"ok": False, "error": "Wait for the current map to finish."}, 409)
+            return
+        items = payload.get("ancestors")
+        if not isinstance(items, list) or not items or len(items) > MAX_LIVING_EDITS:
+            self._send_json({"ok": False, "error": f'Send {{"ancestors": [{{"id", "birth_place", "birth_year"}}]}} '
+                             f"(1 to {MAX_LIVING_EDITS} people)."}, 400)
+            return
+        editable = {e["id"] for e in living["editable"]}
+        year_now = datetime.now().year
+        edits: dict[str, dict[str, Any]] = {}
+        for item in items:
+            if not isinstance(item, dict) or item.get("id") not in editable:
+                self._send_json({"ok": False, "error": "Only living direct ancestors in your own map can be edited."}, 400)
+                return
+            place = " ".join(str(item.get("birth_place") or "").split())[:120]
+            raw_year = item.get("birth_year")
+            year: int | None = None
+            if raw_year not in (None, ""):
+                try:
+                    year = int(str(raw_year).strip())
+                except ValueError:
+                    year = -1
+                if not 1850 <= year <= year_now:
+                    self._send_json({"ok": False, "error": f"Birth year must be between 1850 and {year_now}."}, 400)
+                    return
+            edit: dict[str, Any] = {}
+            if place:
+                edit["place"] = place
+            if raw_year not in (None, ""):
+                edit["year"] = year
+            if edit:
+                edits[item["id"]] = edit
+        if not edits:
+            self._send_json({"ok": True, "changed": 0, "geocoded": {}, **snapshot(v)})
+            return
+        with v.lock:
+            for pid, edit in edits.items():
+                v.living_overrides[pid] = {**v.living_overrides.get(pid, {}), **edit}
+            apply_living_overrides(v.tree, v.living_overrides)
+        try:
+            rebuilt, found = rebuild_private_map(v, data, [e["place"] for e in edits.values() if e.get("place")])
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "error": f"Couldn't update the map: {exc}"}, 500)
+            return
+        store_map(v, rebuilt)
+        n_found = sum(1 for ok in found.values() if ok)
+        msg = (f"Updated {len(edits)} living relative{'s' if len(edits) != 1 else ''}"
+               + (f"; located {n_found} of {len(found)} birthplace{'s' if len(found) != 1 else ''}" if found else "") + ".")
+        v.set_job(message=msg)
+        self._send_json({"ok": True, "changed": len(edits), "geocoded": found, "message": msg, **snapshot(v)})
+
     def _gedcom_root(self, v: Visitor, payload: dict[str, Any]) -> None:
         with v.lock:
             g = dict(v.gedcom) if v.gedcom else None
@@ -1526,8 +1744,10 @@ class Handler(SimpleHTTPRequestHandler):
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             root_birthplace = _flag(payload.get("includeRootBirthplace"), g.get("rootBirthplace", True))
+            with v.lock:
+                overrides = dict(v.living_overrides)
             tree = parse_tree_file(Path(g["path"]), g.get("format") or "gedcom", g["filename"],
-                                   str(payload.get("rootId") or "") or None, generations, root_birthplace)
+                                   str(payload.get("rootId") or "") or None, generations, root_birthplace, overrides)
         except (ValueError, OSError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return

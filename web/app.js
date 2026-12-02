@@ -18,6 +18,12 @@
     "#b8876b",
   ];
 
+  // Curved arcs are coloured by family line: warm amber = paternal (father's side), cool blue =
+  // maternal (mother's side). Orange vs. blue stays distinguishable for the common colour-vision
+  // deficiencies and reads clearly on the light basemap.
+  const LINE_COLORS = { paternal: "#d97706", maternal: "#0284c7" };
+  const NEUTRAL_LINE = "#8a7f72";
+
   const ARC_STEPS = 22; // interpolated points per arc
   const ARC_LIFT = 0.085; // arc height as a fraction of its length
 
@@ -38,6 +44,11 @@
     speed: 1,
     lastTs: 0,
     showLines: true,
+    // Focus mode: {id, cone: Set of the selected ancestor + everyone above them, side: Map id ->
+    // "paternal"/"maternal" relative to the selected ancestor}. null = the full tree.
+    focus: null,
+    byId: new Map(),
+    edgesByChild: new Map(),
     items: {
       birth: [],
       lineage: [],
@@ -167,28 +178,105 @@
     return null;
   }
 
-  function popupHtml(marker) {
-    const person = personById(marker.personId) || {};
-    if (marker.anchor || person.isRootAnchor) {
-      return (
-        '<div class="popup-card popup-anchor"><h3>★ You</h3><p class="gen">Starting person · Birthplace</p><dl>' +
-        "<dt>Born</dt><dd>" + escapeHtml(formatYearDate({ year: marker.year })) + " · " + escapeHtml(formatPlace(marker)) + "</dd></dl>" +
-        '<p class="popup-note">Only your own birthplace is shown. Other living relatives always stay private.</p></div>'
-      );
+  /* ---------- Ancestor card (town list, full birth & death info) ---------- */
+
+  function lifeYears(p) {
+    const b = p && (p.birth_year != null ? p.birth_year : p.birth && p.birth.year);
+    const d = p && (p.death_year != null ? p.death_year : p.death && p.death.year);
+    if (p && (p.is_living || p.living)) return b != null ? "b. " + b : "Living";
+    if (b == null && d == null) return "";
+    return (b != null ? b : "?") + "\u2013" + (d != null ? d : "?");
+  }
+
+  function eventLine(date, year, place) {
+    const when = date ? String(date) + (year != null && String(date).indexOf(String(year)) < 0 ? " (" + year + ")" : "") : year != null ? String(year) : "";
+    return { when: when, where: place || "" };
+  }
+
+  function personFields(p, marker) {
+    const birth = p.birth || {};
+    const death = p.death || {};
+    return {
+      birth: eventLine(p.birth_date !== undefined ? p.birth_date : birth.date,
+                       p.birth_year !== undefined ? p.birth_year : (birth.year != null ? birth.year : marker && marker.year),
+                       p.birth_place !== undefined ? p.birth_place : (birth.place || (marker && marker.place))),
+      death: eventLine(p.death_date !== undefined ? p.death_date : death.date,
+                       p.death_year !== undefined ? p.death_year : death.year,
+                       p.death_place !== undefined ? p.death_place : death.place),
+    };
+  }
+
+  function relationshipOf(p, marker) {
+    return (p && p.relationship) || (marker && marker.relationship) ||
+      generationLabel(p && p.generation != null ? p.generation : marker && marker.generation, (p && p.generationLabel) || (marker && marker.generationLabel));
+  }
+
+  function eventRow(label, ev, missing) {
+    const parts = [];
+    if (ev.when) parts.push('<span class="pc-when">' + escapeHtml(ev.when) + "</span>");
+    if (ev.where) parts.push('<span class="pc-where">' + escapeHtml(ev.where) + "</span>");
+    return "<dt>" + label + "</dt><dd>" + (parts.length ? parts.join("") : '<span class="pc-missing">' + escapeHtml(missing) + "</span>") + "</dd>";
+  }
+
+  function personCardHtml(id, opts) {
+    const p = state.byId.get(id) || {};
+    const marker = markerFor(id) || {};
+    if ((p.isRootAnchor || marker.anchor) && (p.name === "You" || !p.name)) {
+      // Public maps keep a living starting person anonymous: birthplace only.
+      return '<div class="pc-head"><h3>\u2605 You</h3><p class="pc-rel">Starting person \u00b7 birthplace</p></div><dl class="pc-events">' +
+        eventRow("Born", eventLine(null, marker.year != null ? marker.year : p.birth && p.birth.year, marker.place || (p.birth && p.birth.place)), "Not recorded") +
+        '</dl><p class="pc-note">Only your own birthplace is shown. Living relatives always stay private.</p>';
     }
-    const gen = generationLabel(marker.generation, marker.generationLabel);
-    const born = person.birth || marker;
-    const when = formatYearDate(born);
-    const where = formatPlace(born);
-    const hasDate = when && when !== "\u2014";
-    const hasPlace = where && where !== "Unknown";
-    const body = "<dt>Born</dt><dd>" + escapeHtml((hasDate ? when : "") + (hasDate && hasPlace ? " \u00b7 " : "") + (hasPlace ? where : "")) + "</dd>";
-    return (
-      '<div class="popup-card">' +
-      "<h3>" + escapeHtml(person.name || marker.name || "Unknown") + "</h3>" +
-      '<p class="gen">' + escapeHtml(gen) + " \u00b7 Birthplace</p>" +
-      "<dl>" + body + "</dl></div>"
-    );
+    const f = personFields(p, marker);
+    const living = !!(p.is_living || p.living);
+    const span = lifeYears(p);
+    let html = "";
+    if (opts && opts.backTo) {
+      html += '<button type="button" class="pc-back" data-town="' + escapeHtml(opts.backTo) + '">\u2190 Back to ' + escapeHtml(opts.backLabel || "town") + "</button>";
+    }
+    html += '<div class="pc-head"><h3>' + (p.isRootAnchor ? "\u2605 " : "") + escapeHtml(p.name || marker.name || "Unknown") + "</h3>" +
+      '<p class="pc-rel">' + escapeHtml(relationshipOf(p, marker) || "Ancestor") + (span ? " \u00b7 " + escapeHtml(span) : "") + "</p></div>" +
+      '<dl class="pc-events">' + eventRow("Born", f.birth, "Not recorded") +
+      (living ? "<dt>Died</dt><dd><span class=\"pc-missing\">Living</span></dd>" : eventRow("Died", f.death, "Not recorded")) + "</dl>";
+    if (living) html += '<p class="pc-note">\uD83D\uDD12 Living relative: shown only to you in this private session.</p>';
+    if (state.focus && state.focus.id === id) {
+      const n = state.focus.cone.size - 1;
+      html += '<p class="pc-focus">Highlighting ' + (n ? n + " ancestor" + (n === 1 ? "" : "s") + " of this person: " +
+        '<i class="sw sw-pat"></i>father\u2019s side \u00b7 <i class="sw sw-mat"></i>mother\u2019s side' : "this person (no ancestors recorded above them)") + "</p>";
+    }
+    return html;
+  }
+
+  function townCardHtml(item) {
+    const list = item.visible.slice().sort(function (a, b) {
+      const ga = a.generation == null ? 99 : a.generation, gb = b.generation == null ? 99 : b.generation;
+      if (ga !== gb) return ga - gb;
+      return (a.year == null ? 9999 : a.year) - (b.year == null ? 9999 : b.year);
+    });
+    const place = item.members[0].place || "This town";
+    return '<div class="pc-head"><h3>' + escapeHtml(shortPlace(place)) + "</h3>" +
+      '<p class="pc-rel">' + list.length + " ancestors born here \u00b7 tap one</p></div>" +
+      '<ul class="pc-list">' + list.map(function (m) {
+        const p = state.byId.get(m.personId) || {};
+        const span = lifeYears(p) || (m.year != null ? String(m.year) : "");
+        return '<li><button type="button" class="pc-pick" data-id="' + escapeHtml(m.personId) + '">' +
+          '<i class="pc-dot" style="background:' + generationColor(m.generation) + '"></i>' +
+          '<span class="pc-name">' + escapeHtml(p.name || m.name || "Unknown") + "</span>" +
+          '<span class="pc-meta">' + escapeHtml([span, relationshipOf(p, m)].filter(Boolean).join(" \u00b7 ")) + "</span></button></li>";
+      }).join("") + "</ul>";
+  }
+
+  function shortPlace(place) {
+    const parts = String(place || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    return parts.slice(0, 2).join(", ") || "Town";
+  }
+
+  function markerFor(id) {
+    const markers = (state.data && state.data.markers) || [];
+    for (let i = 0; i < markers.length; i += 1) {
+      if (markers[i].personId === id) return markers[i];
+    }
+    return null;
   }
 
   function escapeHtml(value) {
@@ -199,7 +287,7 @@
       .replace(/"/g, "&quot;");
   }
 
-  function birthIcon(color) {
+  function birthIcon(color, extra) {
     const svg =
       '<svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
       '<circle cx="9" cy="9" r="5.2" fill="' +
@@ -210,7 +298,7 @@
       '" stroke-width="1.1" opacity="0.85"/>' +
       "</svg>";
     return L.divIcon({
-      className: "marker-icon",
+      className: "marker-icon" + (extra ? " " + extra : ""),
       html: svg,
       iconSize: [18, 18],
       iconAnchor: [9, 9],
@@ -218,14 +306,26 @@
     });
   }
 
-  function anchorIcon() {
+  // Several visible ancestors born in the same town: one slightly larger pin with a count badge.
+  function townIcon(count, color, extra) {
+    const label = count > 99 ? "99+" : String(count);
+    return L.divIcon({
+      className: "marker-icon marker-town" + (extra ? " " + extra : ""),
+      html: '<span class="town-dot" style="--pin:' + color + '"><b>' + label + "</b></span>",
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+      popupAnchor: [0, -14],
+    });
+  }
+
+  function anchorIcon(extra) {
     const svg =
       '<svg width="30" height="30" viewBox="0 0 30 30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
       '<circle cx="15" cy="15" r="13" fill="#1a1714" stroke="#d4b26a" stroke-width="1.6"/>' +
       '<path d="M15 4.8l2.6 6.6 7 .4-5.4 4.5 1.8 6.9L15 19.3l-6 3.9 1.8-6.9-5.4-4.5 7-.4z" fill="#d4b26a" stroke="#f3ead8" stroke-width="0.8" stroke-linejoin="round"/>' +
       "</svg>";
     return L.divIcon({
-      className: "marker-icon marker-anchor",
+      className: "marker-icon marker-anchor" + (extra ? " " + extra : ""),
       html: svg,
       iconSize: [30, 30],
       iconAnchor: [15, 15],
@@ -287,12 +387,67 @@
     if (!visible && onMap) map.removeLayer(layer);
   }
 
+  function pinColor(members) {
+    let best = null;
+    members.forEach(function (m) {
+      const g = Number.isFinite(m.generation) ? m.generation : 99;
+      if (best === null || g < best) best = g;
+    });
+    return generationColor(best === 99 ? 0 : best);
+  }
+
+  // Re-draw one pin for the ancestors visible at the slider's year (count badge for 2+), dimmed
+  // when focus mode is on and none of them is in the selected ancestor's cone.
+  function refreshPin(item) {
+    const vis = item.visible;
+    const f = state.focus;
+    const inCone = !f || vis.some(function (m) { return f.cone.has(m.personId); });
+    const selected = !!f && vis.some(function (m) { return m.personId === f.id; });
+    const cls = (inCone ? "" : "is-dim") + (selected ? " is-selected" : "");
+    const color = pinColor(f && inCone ? vis.filter(function (m) { return f.cone.has(m.personId); }) : vis);
+    const sig = [item.anchor ? "a" : vis.length > 1 ? "t" + vis.length : "s", color, cls].join("|");
+    if (sig === item.sig) return;
+    item.sig = sig;
+    item.layer.setIcon(item.anchor ? anchorIcon(cls.trim()) : vis.length > 1 ? townIcon(vis.length, color, cls.trim()) : birthIcon(color, cls.trim()));
+    item.layer.setZIndexOffset(item.anchor ? 900 : selected ? 800 : inCone ? (vis.length > 1 ? 300 : 200) : 0);
+    const one = vis[0];
+    const title = item.anchor ? "You \u2014 birthplace"
+      : vis.length > 1 ? vis.length + " ancestors born in " + shortPlace(one.place)
+      : (one.name || "Ancestor") + " \u2014 birthplace";
+    const el = item.layer.getElement();
+    if (el) { el.setAttribute("title", title); el.setAttribute("aria-label", title); }
+  }
+
+  function arcStyle(edge) {
+    const f = state.focus;
+    if (f) {
+      if (f.cone.has(edge.childId) && f.cone.has(edge.parentId)) {
+        const side = edge.childId === f.id ? roleSide(edge) : f.side.get(edge.childId);
+        return { color: LINE_COLORS[side] || NEUTRAL_LINE, opacity: 0.92, weight: 2.8 };
+      }
+      return { color: NEUTRAL_LINE, opacity: 0.1, weight: 1.6 };
+    }
+    return { color: LINE_COLORS[edge.line] || NEUTRAL_LINE, opacity: 0.74, weight: 2.2 };
+  }
+
+  function roleSide(edge) {
+    if (edge.parent_role === "mother") return "maternal";
+    if (edge.parent_role === "father") return "paternal";
+    if (edge.relationship === "mother") return "maternal";
+    if (edge.relationship === "father") return "paternal";
+    return edge.line || null;
+  }
+
   function updateVisibility() {
     const visibleIds = new Set();
     state.items.birth.forEach(function (item) {
-      const show = markerVisible(item.meta);
+      item.visible = item.members.filter(markerVisible);
+      const show = item.visible.length > 0;
       setOnMap(item.layer, show);
-      if (show) visibleIds.add(item.meta.personId);
+      if (show) {
+        refreshPin(item);
+        item.visible.forEach(function (m) { visibleIds.add(m.personId); });
+      }
     });
 
     // An arc shows once BOTH ends are visible (child year >= T and parent year >= T).
@@ -300,12 +455,22 @@
     state.items.lineage.forEach(function (item) {
       const both = visibleIds.has(item.meta.childId) && visibleIds.has(item.meta.parentId);
       if (both) connections += 1;
-      setOnMap(item.layer, both && state.showLines);
+      const show = both && state.showLines;
+      setOnMap(item.layer, show);
+      if (show) {
+        const st = arcStyle(item.meta);
+        const sig = st.color + st.opacity + st.weight;
+        if (sig !== item.sig) {
+          item.sig = sig;
+          item.layer.setStyle(st);
+          if (state.focus && st.opacity > 0.5) item.layer.bringToFront();
+        }
+      }
     });
 
     let ancestors = 0;
     visibleIds.forEach(function (id) {
-      const p = personById(id);
+      const p = state.byId.get(id);
       if (!p || !p.isRootAnchor) ancestors += 1;
     });
     renderRangeReadout();
@@ -313,6 +478,156 @@
       ancestors + " ancestor" + (ancestors === 1 ? "" : "s") +
       " \u00b7 " +
       connections + " connection" + (connections === 1 ? "" : "s");
+    if (state.cardTown) {
+      // A town card follows the slider: re-list (or close) as ancestors appear and disappear.
+      const town = state.items.birth.find(function (it) { return it.key === state.cardTown; });
+      if (!town || !town.visible.length) closeCard();
+      else if (town.visible.length === 1 && !town.anchor) selectPerson(town.visible[0].personId);
+      else if (town.cardCount !== town.visible.length) openTownCard(town);
+    }
+  }
+
+  /* ---------- Focus mode: one ancestor's backward cone ---------- */
+
+  function parentLinks(id) {
+    const p = state.byId.get(id);
+    const out = [];
+    const seen = new Set();
+    function add(pid, role) {
+      if (!pid || seen.has(pid) || !state.byId.has(pid)) return;
+      seen.add(pid);
+      out.push({ id: pid, role: role });
+    }
+    if (p) {
+      add(p.father_id || p.fatherId, "father");
+      add(p.mother_id || p.motherId, "mother");
+    }
+    (state.edgesByChild.get(id) || []).forEach(function (e) {
+      const side = roleSide(e);
+      add(e.parentId, side === "maternal" ? "mother" : "father");
+    });
+    return out;
+  }
+
+  function computeCone(id) {
+    const cone = new Set([id]);
+    const side = new Map();
+    const queue = [[id, null]];
+    while (queue.length) {
+      const cur = queue.shift();
+      parentLinks(cur[0]).forEach(function (link) {
+        if (cone.has(link.id)) return;
+        const s = cur[1] || (link.role === "mother" ? "maternal" : "paternal");
+        cone.add(link.id);
+        side.set(link.id, s);
+        queue.push([link.id, s]);
+      });
+    }
+    return { id: id, cone: cone, side: side };
+  }
+
+  function cardEl() {
+    return document.getElementById("person-card");
+  }
+
+  function showCard(html, label) {
+    const card = cardEl();
+    if (!card) return;
+    document.getElementById("person-card-body").innerHTML = html;
+    card.setAttribute("aria-label", label || "Ancestor details");
+    card.hidden = false;
+    document.body.classList.add("has-card");
+  }
+
+  function closeCard() {
+    const card = cardEl();
+    state.cardTown = null;
+    if (card) card.hidden = true;
+    document.body.classList.remove("has-card");
+  }
+
+  function openTownCard(item) {
+    state.cardTown = item.key;
+    item.cardCount = item.visible.length;
+    if (state.focus) exitFocus(true);
+    showCard(townCardHtml(item), "Ancestors born in " + shortPlace(item.members[0].place));
+  }
+
+  function selectPerson(id, opts) {
+    state.cardTown = null;
+    state.focus = computeCone(id);
+    document.body.classList.add("is-focus");
+    const pill = document.getElementById("focus-exit");
+    if (pill) pill.hidden = false;
+    updateVisibility();
+    const p = state.byId.get(id) || {};
+    showCard(personCardHtml(id, opts), (p.name || "Ancestor") + " details");
+    if (isMobileView()) fitFocus();
+  }
+
+  // Phones: the card covers the lower part of the map, so frame the selected ancestor's cone in the
+  // part that stays visible (between the header and the card).
+  function fitFocus() {
+    if (!state.focus || !map) return;
+    const pts = [];
+    state.items.birth.forEach(function (item) {
+      if (!map.hasLayer(item.layer)) return;
+      if (item.visible.some(function (m) { return state.focus.cone.has(m.personId); })) pts.push(item.layer.getLatLng());
+    });
+    if (!pts.length) return;
+    const card = cardEl();
+    const bottom = 240 + (card && !card.hidden ? card.offsetHeight : 0);
+    map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [30, 150], paddingBottomRight: [30, bottom], maxZoom: Math.max(map.getZoom(), 6) });
+  }
+
+  function exitFocus(keepCard) {
+    state.focus = null;
+    document.body.classList.remove("is-focus");
+    const pill = document.getElementById("focus-exit");
+    if (pill) pill.hidden = true;
+    if (!keepCard) closeCard();
+    if (state.data) updateVisibility();
+  }
+
+  function onPinClick(item) {
+    const vis = item.visible || [];
+    if (!vis.length) return;
+    if (item.anchor || vis.length === 1) {
+      selectPerson(vis[0].personId);
+    } else {
+      openTownCard(item);
+    }
+  }
+
+  function bindCard() {
+    const card = cardEl();
+    if (!card || card.dataset.bound) return;
+    card.dataset.bound = "1";
+    L.DomEvent.disableClickPropagation(card);
+    L.DomEvent.disableScrollPropagation(card);
+    card.addEventListener("click", function (event) {
+      const pick = event.target.closest(".pc-pick");
+      if (pick) {
+        const town = state.items.birth.find(function (it) { return it.key === state.cardTown; });
+        selectPerson(pick.dataset.id, town ? { backTo: town.key, backLabel: shortPlace(town.members[0].place) } : null);
+        return;
+      }
+      const back = event.target.closest(".pc-back");
+      if (back) {
+        const town = state.items.birth.find(function (it) { return it.key === back.dataset.town; });
+        if (town && town.visible.length) openTownCard(town);
+        else exitFocus();
+      }
+    });
+    document.getElementById("person-card-close").addEventListener("click", function () { exitFocus(); });
+    const pill = document.getElementById("focus-exit");
+    if (pill) {
+      L.DomEvent.disableClickPropagation(pill);
+      pill.addEventListener("click", function () { exitFocus(); });
+    }
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && (state.focus || state.cardTown)) exitFocus();
+    });
   }
 
   function initMap() {
@@ -321,6 +636,10 @@
       attributionControl: true,
     });
     applyTileConfig(tileConfig);
+    // Tapping empty map space closes a card and leaves focus mode (back to the full tree).
+    map.on("click", function () {
+      if (state.focus || state.cardTown) exitFocus();
+    });
   }
 
   // Basemap tiles: Geoapify when the server publishes a tileConfig for it, otherwise the
@@ -364,6 +683,11 @@
       state.items[kind] = [];
     });
     map.closePopup();
+    state.focus = null;
+    closeCard();
+    document.body.classList.remove("is-focus");
+    const pill = document.getElementById("focus-exit");
+    if (pill) pill.hidden = true;
   }
 
   function renderMapItems() {
@@ -371,37 +695,55 @@
     const markers = state.data.markers || [];
     const edges = state.data.edges || [];
 
+    // Ancestors born at the same spot (coordinates rounded to 4 decimals, about 11 m) share one
+    // town pin; the starting person's gold star always stays its own pin.
+    const towns = new Map();
     markers.forEach(function (marker) {
       if (marker.kind && marker.kind !== "birth") return; // birthplaces only
-      const color = generationColor(marker.generation);
-      const layer = L.marker([marker.lat, marker.lon], {
-        icon: marker.anchor ? anchorIcon() : birthIcon(color),
-        zIndexOffset: marker.anchor ? 900 : 200,
-        keyboard: true,
-        title: marker.anchor ? "You \u2014 birthplace" : (marker.name || "Ancestor") + " \u2014 birthplace",
-      });
-      layer.bindPopup(popupHtml(marker), { maxWidth: 320 });
-      state.items.birth.push({ layer: layer, meta: marker });
+      if (!Number.isFinite(marker.lat) || !Number.isFinite(marker.lon)) return;
+      const key = marker.anchor ? "anchor:" + marker.personId : Number(marker.lat).toFixed(4) + "," + Number(marker.lon).toFixed(4);
+      let item = towns.get(key);
+      if (!item) {
+        item = { key: key, anchor: !!marker.anchor, members: [], visible: [], sig: "" };
+        towns.set(key, item);
+      }
+      item.members.push(marker);
       allPoints.push([marker.lat, marker.lon]);
+    });
+    towns.forEach(function (item) {
+      const first = item.members[0];
+      const layer = L.marker([first.lat, first.lon], {
+        icon: item.anchor ? anchorIcon() : birthIcon(pinColor(item.members)),
+        zIndexOffset: item.anchor ? 900 : 200,
+        keyboard: true,
+        title: item.anchor ? "You \u2014 birthplace" : (first.name || "Ancestor") + " \u2014 birthplace",
+        riseOnHover: true,
+      });
+      layer.on("click", function (event) {
+        if (event && event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+        onPinClick(item);
+      });
+      item.layer = layer;
+      item.meta = first; // kept for older helpers (first member)
+      state.items.birth.push(item);
     });
 
     edges.forEach(function (edge) {
       if (edge.kind === "life") return; // no life paths: one clean curved line per parent link
       const pts = curvePoints([edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon], ARC_STEPS, ARC_LIFT);
+      const st = arcStyle(edge);
       const layer = L.polyline(pts, {
-        color: generationColor(edge.generation),
-        weight: 2,
-        opacity: 0.58,
+        color: st.color,
+        weight: st.weight,
+        opacity: st.opacity,
         dashArray: null,
         smoothFactor: 0, // keep every sampled point so the curve stays smooth
         lineCap: "round",
         lineJoin: "round",
-        interactive: true,
+        interactive: false, // taps go to the pins (and empty map space exits focus mode)
+        className: "lineage-arc",
       });
-      const title = (edge.childName || "Child") + " \u2192 " + (edge.parentName || "Parent") +
-        (edge.bridged ? " (through a parent who is not shown)" : "");
-      layer.bindPopup(escapeHtml(title));
-      state.items.lineage.push({ layer: layer, meta: edge });
+      state.items.lineage.push({ layer: layer, meta: edge, sig: "" });
       allPoints.push([edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon]);
     });
 
@@ -434,7 +776,10 @@
       return a - b;
     });
     const hasAnchor = ((state.data && state.data.people) || []).some(function (p) { return p.isRootAnchor; });
-    list.innerHTML = (hasAnchor ? '<li class="legend-anchor"><b aria-hidden="true">★</b>You (birthplace)</li>' : "") + keys
+    const edges = (state.data && state.data.edges) || [];
+    const lines = edges.some(function (e) { return e.line || e.parent_role; })
+      ? '<li class="legend-lines"><span><i class="ln ln-pat"></i>Paternal</span><span><i class="ln ln-mat"></i>Maternal</span></li>' : "";
+    list.innerHTML = lines + (hasAnchor ? '<li class="legend-anchor"><b aria-hidden="true">★</b>You (birthplace)</li>' : "") + keys
       .filter(function (gen) { return !(hasAnchor && gen === 0); })
       .map(function (gen) {
         return (
@@ -875,6 +1220,7 @@
           setPanelStatus(status.message || "Map ready.", "ok");
           // Get the panel out of the way so the whole new map (not just what's right of it) is visible.
           setPanelCollapsed(true, true);
+          maybePromptLiving(status);
         } catch (err) {
           setPanelStatus("Build finished but the new map data could not be loaded. Reload the page.", "error");
         }
@@ -961,6 +1307,7 @@
         return;
       }
       clearGedcom();
+      updateLivingFromStatus(result.data);
       await refreshAuth();
       try {
         await reloadMapData();
@@ -1071,7 +1418,8 @@
     const dl = panelEl("download-map");
     const clear = panelEl("clear-data");
     clear.hidden = !panel.api || !panel.hosted || (!gedcom.loaded && !!(state.data && state.data.isExampleData));
-    panelEl("start-extra").hidden = !panel.api || (another.hidden && dl.hidden && clear.hidden);
+    const editLiving = panelEl("edit-living");
+    panelEl("start-extra").hidden = !panel.api || (another.hidden && dl.hidden && clear.hidden && (!editLiving || editLiving.hidden));
     const opt = document.getElementById("opt-birthplace-wrap");
     if (opt) opt.hidden = !panel.api;
   }
@@ -1132,6 +1480,8 @@
       return;
     }
     setBuilding(true);
+    closeLivingEditor(false);
+    living.skipped = "";
     setPanelStatus("Uploading " + file.name + "…", "running");
     try {
       const generations = Number(panelEl("gedcom-generations").value) || 6;
@@ -1476,13 +1826,134 @@
 
   /* ---------- Privacy note + Place Health (read-only audit) ---------- */
 
+  /* ---- Private session: living relatives' birthplaces (prompt after upload + "Edit living relatives") ---- */
+
+  const living = { editable: [], missing: [], skipped: "", open: false };
+
+  function updateLivingFromStatus(status) {
+    const priv = !!(status && status.privateSession);
+    living.editable = priv ? (status.editable_living_ancestors || []) : [];
+    living.missing = priv ? (status.missing_living_ancestors || []) : [];
+    const btn = panelEl("edit-living");
+    if (btn) btn.hidden = !living.editable.length;
+    const note = panelEl("private-note");
+    if (note) note.hidden = !(priv || gedcom.loaded);
+    if (!priv && living.open) closeLivingEditor();
+    syncExtra();
+  }
+
+  function livingKey(list) {
+    return (list || []).map(function (e) { return e.id; }).sort().join("|");
+  }
+
+  // Right after a private upload finishes: a quick, skippable prompt for living direct ancestors
+  // (you .. great-grandparents) whose birthplace the file left blank. Never shown twice for the same people.
+  function maybePromptLiving(status) {
+    updateLivingFromStatus(status);
+    if (!living.missing.length) return;
+    const key = livingKey(living.missing);
+    if (key === living.skipped) return;
+    openLivingEditor(living.missing, true);
+  }
+
+  function openLivingEditor(list, isPrompt) {
+    const box = panelEl("living-editor");
+    if (!box || !list || !list.length) return;
+    panelEl("living-editor-title").textContent = isPrompt
+      ? (list.length === 1 ? "1 living relative is" : list.length + " living relatives are") + " missing a birthplace"
+      : "Edit living relatives";
+    panelEl("living-rows").innerHTML = list.map(function (e, i) {
+      const id = "le-" + i;
+      return '<div class="le-row" data-id="' + escapeHtml(e.id) + '">' +
+        '<p class="le-who"><span class="le-name">' + escapeHtml(e.name || "Living relative") + "</span>" +
+        '<span class="le-rel">' + escapeHtml(e.relationship || "") + (e.has_coords ? " \u00b7 on the map" : " \u00b7 not on the map yet") + "</span></p>" +
+        '<label class="le-field le-place"><span class="sr-only">Birthplace for ' + escapeHtml(e.name || "relative") + "</span>" +
+        '<input id="' + id + '-place" type="text" name="birth_place" autocomplete="off" maxlength="120" placeholder="Birthplace (city, state)" value="' + escapeHtml(e.birth_place || "") + '"></label>' +
+        '<label class="le-field le-year"><span class="sr-only">Birth year (optional)</span>' +
+        '<input id="' + id + '-year" type="number" name="birth_year" inputmode="numeric" min="1850" max="' + new Date().getFullYear() + '" placeholder="Year" value="' + escapeHtml(e.birth_year != null ? e.birth_year : "") + '"></label></div>';
+    }).join("");
+    panelEl("living-status").textContent = "";
+    box.dataset.prompt = isPrompt ? "1" : "";
+    box.dataset.key = livingKey(list);
+    box.hidden = false;
+    living.open = true;
+    document.body.classList.add("has-living-editor");
+  }
+
+  function closeLivingEditor(skipped) {
+    const box = panelEl("living-editor");
+    if (!box) return;
+    if (skipped && box.dataset.prompt) living.skipped = box.dataset.key || "";
+    box.hidden = true;
+    living.open = false;
+    document.body.classList.remove("has-living-editor");
+  }
+
+  async function saveLiving(event) {
+    if (event) event.preventDefault();
+    const rows = Array.prototype.slice.call(document.querySelectorAll("#living-rows .le-row"));
+    const ancestors = [];
+    rows.forEach(function (row) {
+      const place = row.querySelector('input[name="birth_place"]').value.trim();
+      const year = row.querySelector('input[name="birth_year"]').value.trim();
+      const before = living.editable.find(function (e) { return e.id === row.dataset.id; }) || {};
+      const changed = place !== (before.birth_place || "") || year !== (before.birth_year != null ? String(before.birth_year) : "");
+      if ((place || year) && changed) ancestors.push({ id: row.dataset.id, birth_place: place, birth_year: year || null });
+    });
+    const status = panelEl("living-status");
+    if (!ancestors.length) {
+      status.textContent = "Type a birthplace (and optionally a year), or tap Skip.";
+      return;
+    }
+    const save = panelEl("living-save");
+    save.disabled = true;
+    status.textContent = "Finding " + (ancestors.length === 1 ? "that place" : "those places") + "\u2026";
+    try {
+      const result = await postJson("/api/session/living-ancestors", { ancestors: ancestors });
+      if (!result.ok) {
+        status.textContent = result.data.error || "Couldn\u2019t save (HTTP " + result.status + ").";
+        return;
+      }
+      updateLivingFromStatus(result.data);
+      await reloadMapData();
+      const missed = Object.keys(result.data.geocoded || {}).filter(function (k) { return !result.data.geocoded[k]; });
+      if (missed.length) {
+        status.textContent = "Saved. Couldn\u2019t find " + missed.join("; ") + " on the map. Try adding the state or country.";
+      } else {
+        closeLivingEditor(false);
+        showToast(result.data.message || "Living relatives updated.", "ok", 4000);
+      }
+    } catch (err) {
+      status.textContent = "Couldn\u2019t save: " + err.message;
+    } finally {
+      save.disabled = false;
+    }
+  }
+
+  function bindLivingEditor() {
+    const box = panelEl("living-editor");
+    if (!box) return;
+    if (window.L) { L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box); }
+    panelEl("living-form").addEventListener("submit", saveLiving);
+    panelEl("living-skip").addEventListener("click", function () { closeLivingEditor(true); });
+    panelEl("living-close").addEventListener("click", function () { closeLivingEditor(true); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && living.open) closeLivingEditor(true);
+    });
+    panelEl("edit-living").addEventListener("click", function () {
+      openLivingEditor(living.editable, false);
+    });
+  }
+
   function renderLivingNote(data) {
     const el = document.getElementById("living-note");
     if (!el) return;
     const meta = (data && data.meta) || {};
     const n = Number(meta.livingExcludedCount) || 0;
-    el.hidden = !n;
-    el.textContent = n ? "\uD83D\uDD12 " + n + " living " + (n === 1 ? "person" : "people") + " excluded for privacy" : "";
+    const shown = data && !data.isExampleData && meta.privateSession ? Number(meta.livingShownPrivately) || 0 : 0;
+    el.hidden = !n && !shown;
+    el.textContent = (shown ? "\uD83D\uDD12 " + shown + " living " + (shown === 1 ? "relative" : "relatives") + " shown only to you" + (n ? " \u00b7 " : "") : n ? "\uD83D\uDD12 " : "") +
+      (n ? n + " living " + (n === 1 ? "person" : "people") + " excluded for privacy" : "");
     el.title = n
       ? "Living people are never plotted, listed or included in downloads." +
         (meta.rootAnchor
@@ -1598,7 +2069,7 @@
 
   function focusPerson(personId) {
     const items = state.items.birth.filter(function (item) {
-      return item.meta.personId === personId;
+      return item.members.some(function (m) { return m.personId === personId; });
     });
     if (!items.length || !map) return false;
     // Show the full time span and every family line so the pin is on the map.
@@ -1608,7 +2079,7 @@
     const target = items.find(function (item) { return map.hasLayer(item.layer); }) || items[0];
     if (!map.hasLayer(target.layer)) target.layer.addTo(map);
     map.flyTo(target.layer.getLatLng(), Math.max(map.getZoom(), 7), { duration: 0.8 });
-    window.setTimeout(function () { target.layer.openPopup(); }, 850);
+    window.setTimeout(function () { selectPerson(personId); }, 850);
     return true;
   }
 
@@ -1935,6 +2406,14 @@
     const keep = !!(opts && opts.keepView);
     stopPlayback();
     state.data = data;
+    state.byId = new Map();
+    state.edgesByChild = new Map();
+    (data.people || []).forEach(function (p) { if (p && p.id != null) state.byId.set(p.id, p); });
+    (data.edges || []).forEach(function (e) {
+      if (!e || e.kind === "life") return;
+      if (!state.edgesByChild.has(e.childId)) state.edgesByChild.set(e.childId, []);
+      state.edgesByChild.get(e.childId).push(e);
+    });
     if (!READ_ONLY) showExampleBanner(!!data.isExampleData);
     if (!map) initMap();
     clearMapItems();
@@ -1966,6 +2445,7 @@
     if (READ_ONLY) {
       // Frozen snapshot: the data is embedded; no server calls, no panels.
       bindControls();
+      bindCard();
       applyData(window.__ANCESTRY_MAP_DATA__);
       return;
     }
@@ -1982,6 +2462,8 @@
     }
 
     bindControls();
+    bindCard();
+    bindLivingEditor();
     bindStartPanel();
     bindAuth();
     bindPlaceHealth();
@@ -1991,6 +2473,7 @@
 
     const status = await detectApi();
     syncExtra();
+    if (status) updateLivingFromStatus(status);
     // The map is loaded: tuck the Controls panel away (a floating pill reopens it) so the whole
     // map, including the western US, is visible. Stay open only while a build is in progress.
     if (!(status && status.state === "running")) setPanelCollapsed(true, true);

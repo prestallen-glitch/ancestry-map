@@ -1026,70 +1026,148 @@ def generation_label(generation: int | None, scheme: str | None = None) -> str |
     return f"{generation - 2}x Great-grandparents"
 
 
-# Version of the map JSON layout: 2 = birthplaces only + one curved parent link per pair (no burial pins / life paths).
-MAP_SCHEMA = 2
+# Version of the map JSON layout: 2 = birthplaces only + one curved parent link per pair (no burial pins / life paths);
+# 3 = + flat birth/death fields, relationship, father_id/mother_id, parent_role/line on links.
+MAP_SCHEMA = 3
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def relationship_label(generation: int | None, side: str | None = None, male: bool | None = None) -> str | None:
+    """0 -> "You", 1 -> "Father"/"Mother", 2 -> "Paternal grandfather", 3 -> "Great-grandmother (maternal)",
+    4 -> "2nd great-grandfather (paternal)". Unknown sex -> "parent"/"grandparent" wording."""
+    if not isinstance(generation, int) or generation < 0:
+        return None
+    if generation == 0:
+        return "You"
+    noun = "father" if male is True else "mother" if male is False else "parent"
+    side = side if side in ("paternal", "maternal") else None
+    if generation == 1:
+        return noun.capitalize()
+    if generation == 2:
+        return f"{side.capitalize()} grand{noun}" if side else f"Grand{noun}"
+    base = "Great-grand" + noun if generation == 3 else f"{_ordinal(generation - 2)} great-grand{noun}"
+    return f"{base} ({side})" if side else base
+
+
+def relationship_from_path(path: str | None, sex: str | None = None) -> str | None:
+    """"" -> "You", "F" -> "Father", "MF" -> "Maternal grandfather", "FMM" -> "Great-grandmother (paternal)".
+    The last letter of the path is the person's role (father/mother)."""
+    if path is None:
+        return None
+    if path == "":
+        return "You"
+    return relationship_label(len(path), "paternal" if path[0] == "F" else "maternal", path[-1] == "F")
+
+
+def ancestor_paths(person_index: dict[str, dict[str, Any]], root_id: str | None) -> dict[str, str]:
+    """Shortest father/mother path code from the root to every ancestor ("" = root, "F", "FM", ...)."""
+    paths: dict[str, str] = {}
+    if not root_id or root_id not in person_index:
+        return paths
+    paths[root_id] = ""
+    queue = [root_id]
+    while queue:
+        pid = queue.pop(0)
+        person = person_index[pid]
+        for key, code in (("fatherId", "F"), ("motherId", "M")):
+            up = person.get(key)
+            if up in person_index and up not in paths and len(paths[pid]) < 40:
+                paths[up] = paths[pid] + code
+                queue.append(up)
+    return paths
 
 
 def birth_lineage_edges(
     tree: dict[str, Any],
     person_index: dict[str, dict[str, Any]],
     living_ids: set[Any],
+    paths: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Child birthplace -> parent birthplace links (one per child/parent pair).
 
-    A parent with no located birthplace (or an excluded living parent) is skipped: the
-    link runs straight to the nearest ancestor above them that has one. Links whose two
-    ends are the same spot are dropped (nothing to draw).
+    Parents come from each person's fatherId / motherId (plus the starting person's
+    "bridged" links over excluded living parents). A parent with no located birthplace is
+    skipped: the link runs straight to the nearest ancestor above them that has one (so a
+    person missing a birthplace never breaks the chain). Excluded living people are not in
+    person_index, so nothing about them is drawn. Links whose two ends are the same spot are
+    dropped. Every link carries parent_role ("father"/"mother": the first step from the
+    child) and line ("paternal"/"maternal" relative to the map's root).
     """
-    parents_of: dict[str, list[tuple[str, Any]]] = {}
+    paths = paths or {}
+    parents_of: dict[str, list[tuple[str, str, bool]]] = {}
+    for pid, person in person_index.items():
+        for key, role in (("fatherId", "father"), ("motherId", "mother")):
+            up = person.get(key)
+            if up and up in person_index and up not in living_ids:
+                parents_of.setdefault(pid, []).append((up, role, False))
     for lin in tree.get("lineage_edges", []):
+        # Older trees (and the starting person's "bridged" links over excluded living parents)
+        # only carry the link on lineage_edges.
         c, p = lin.get("childId"), lin.get("parentId")
-        if c in living_ids and not (person_index.get(c) or {}).get("isRootAnchor"):
+        if c not in person_index or p not in person_index or p in living_ids:
             continue
-        if p in living_ids:
+        if any(x[0] == p for x in parents_of.get(c, [])):
             continue
-        parents_of.setdefault(c, []).append((p, lin.get("relationship")))
+        rel = lin.get("relationship")
+        role = lin.get("parentRole") or (rel if rel in ("father", "mother") else None) or (
+            "father" if (lin.get("line") or "").startswith("pat") else "mother" if (lin.get("line") or "").startswith("mat") else None)
+        if not role:
+            sx = (person_index[p].get("sex") or "").upper()
+            role = "mother" if sx.startswith("F") else "father"
+        parents_of.setdefault(c, []).append((p, role, bool(lin.get("bridged"))))
 
     def located(pid: str) -> bool:
         person = person_index.get(pid)
         return bool(person) and has_coords(person.get("birth"))
 
-    def reach(pid: str, rel: Any, depth: int = 0) -> list[tuple[str, Any, bool]]:
-        if pid not in person_index or depth > 12:
+    def reach(pid: str, depth: int = 0, seen: frozenset = frozenset()) -> list[tuple[str, bool]]:
+        if pid not in person_index or depth > 12 or pid in seen:
             return []
         if located(pid):
-            return [(pid, rel, depth > 0)]
-        found: list[tuple[str, Any, bool]] = []
-        for up, _r in parents_of.get(pid, []):
-            found.extend((a, rel, True) for a, _x, _y in reach(up, rel, depth + 1))
+            return [(pid, depth > 0)]
+        found: list[tuple[str, bool]] = []
+        for up, _role, _b in parents_of.get(pid, []):
+            found.extend((a, True) for a, _x in reach(up, depth + 1, seen | {pid}))
         return found
 
+    root_ids = {pid for pid, path in paths.items() if path == ""}
     edges: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
+    seen_pairs: set[tuple[str, str]] = set()
     for child_id, ups in parents_of.items():
         if not located(child_id):
             continue
         child = person_index[child_id]
-        for parent_id, rel in ups:
-            for target, relationship, skipped in reach(parent_id, rel):
+        child_path = paths.get(child_id)
+        for parent_id, role, was_bridged in ups:
+            for target, skipped in reach(parent_id):
                 key = (child_id, target)
-                if key in seen or target == child_id:
+                if key in seen_pairs or target == child_id:
                     continue
-                seen.add(key)
+                seen_pairs.add(key)
                 parent = person_index[target]
                 frm, to = child["birth"], parent["birth"]
                 if (frm["lat"], frm["lon"]) == (to["lat"], to["lon"]):
                     continue
-                bridged = skipped or any(lin.get("bridged") and lin.get("childId") == child_id and lin.get("parentId") == target
-                                         for lin in tree.get("lineage_edges", []))
+                if child_id in root_ids or child_path == "":
+                    line = "paternal" if role == "father" else "maternal"
+                elif child_path:
+                    line = "paternal" if child_path[0] == "F" else "maternal"
+                else:
+                    side = child.get("side")
+                    line = side if side in ("paternal", "maternal") else None
                 edges.append(
                     {
                         "id": f"lineage:{child_id}:{target}",
                         "kind": "lineage",
                         "childId": child_id,
                         "parentId": target,
-                        "relationship": relationship,
-                        **({"bridged": True} if bridged else {}),
+                        "relationship": role if not (skipped or was_bridged) else "ancestor",
+                        "parent_role": role,
+                        **({"line": line} if line else {}),
+                        **({"bridged": True} if (skipped or was_bridged) else {}),
                         "childName": child.get("name"),
                         "parentName": parent.get("name"),
                         "generation": parent.get("generation"),
@@ -1102,6 +1180,32 @@ def birth_lineage_edges(
     return edges
 
 
+def _event_fields(prefix: str, ev: dict[str, Any] | None) -> dict[str, Any]:
+    ev = ev or {}
+    return {f"{prefix}_date": ev.get("date"), f"{prefix}_year": ev.get("year"), f"{prefix}_place": ev.get("place")}
+
+
+# Living direct ancestors a private session may show and edit: you (0) .. great-grandparents (3).
+PRIVATE_LIVING_GENERATIONS = 3
+
+
+def living_ancestor_report(people: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Private sessions only: the living direct ancestors (generations 0..3) the visitor may edit,
+    and the subset whose birthplace is blank or couldn't be located."""
+    editable = []
+    for p in people:
+        gen = p.get("generation")
+        if not p.get("livingPrivate") or not isinstance(gen, int) or gen > PRIVATE_LIVING_GENERATIONS:
+            continue
+        birth = p.get("birth") or {}
+        editable.append({
+            "id": p["id"], "name": p.get("name"), "relationship": p.get("relationship"), "generation": gen,
+            "birth_place": birth.get("place"), "birth_year": birth.get("year"), "has_coords": has_coords(birth),
+        })
+    editable.sort(key=lambda e: (e["generation"], e.get("relationship") or ""))
+    return {"editable": editable, "missing": [e for e in editable if not e["has_coords"]]}
+
+
 def build_map_data(
     tree: dict[str, Any],
     lookup: dict[str, dict[str, Any] | None],
@@ -1111,13 +1215,21 @@ def build_map_data(
     people_out: list[dict[str, Any]] = []
     markers: list[dict[str, Any]] = []
     person_index: dict[str, dict[str, Any]] = {}
-    scheme = (tree.get("meta") or {}).get("generationScheme") or "starting_person"
+    tree_meta = tree.get("meta") or {}
+    scheme = tree_meta.get("generationScheme") or "starting_person"
+    private = bool(tree_meta.get("privateSession")) and not is_example
 
-    living_ids = {p.get("id") for p in tree.get("people", []) if p.get("living")}
+    # Living people never become markers or lines (defense in depth). The ONE exception is a
+    # visitor's own private uploaded session, where living direct ancestors (flagged
+    # livingPrivate by the parser) are shown so the tree connects You -> Parents -> Grandparents.
+    living_ids = {p.get("id") for p in tree.get("people", [])
+                  if p.get("living") and not (private and p.get("livingPrivate"))}
     for person in tree.get("people", []):
         if person.get("id") in living_ids:
-            continue  # defense in depth: living people never become markers or lines
+            continue
         enriched = dict(person)
+        if not private:
+            enriched.pop("livingPrivate", None)
         enriched["birth"] = attach_coords(person.get("birth"), lookup)
         enriched["death"] = attach_coords(person.get("death"), lookup)
         enriched["burial"] = attach_coords(person.get("burial"), lookup)
@@ -1125,10 +1237,18 @@ def build_map_data(
         people_out.append(enriched)
         person_index[person["id"]] = enriched
 
+    roots = tree_meta.get("rootIds") or ([tree_meta["rootId"]] if tree_meta.get("rootId") else [])
+    root_id = roots[0] if len(roots) == 1 else None
+    paths = ancestor_paths(person_index, root_id)
+    for person in people_out:
+        path = paths.get(person["id"])
+        if path:
+            person["line"] = "paternal" if path[0] == "F" else "maternal"
+        person["relationship"] = relationship_from_path(path, person.get("sex")) if path is not None else None
         # The interactive map plots BIRTHPLACES only: one pin per mapped ancestor (plus the
-        # starting person's gold star). Death/burial stay in the person record for Place
-        # Health and living-person detection but are never plotted.
-        ev = enriched.get("birth")
+        # starting person's gold star). Death/burial stay in the person record (shown in the
+        # ancestor card) but are never plotted.
+        ev = person.get("birth")
         if not has_coords(ev):
             continue
         markers.append(
@@ -1144,12 +1264,15 @@ def build_map_data(
                 "date": ev.get("date"),
                 "name": person.get("name"),
                 "generation": person.get("generation"),
-                "generationLabel": enriched.get("generationLabel"),
+                "generationLabel": person.get("generationLabel"),
+                "relationship": person.get("relationship"),
+                **({"line": person["line"]} if person.get("line") else {}),
+                **({"isLiving": True} if person.get("living") else {}),
                 **({"anchor": True, "anchorLabel": "You (birthplace)"} if person.get("isRootAnchor") else {}),
             }
         )
 
-    edges = birth_lineage_edges(tree, person_index, living_ids)
+    edges = birth_lineage_edges(tree, person_index, living_ids, paths)
 
     years: list[int] = []
     for person in people_out:
@@ -1163,10 +1286,14 @@ def build_map_data(
     year_max = max(years + [current_year]) if years else current_year
 
     generations = [p.get("generation") for p in people_out if p.get("generation") is not None]
-    meta = dict(tree.get("meta") or {})
+    meta = dict(tree_meta)
     meta["livingExcludedCount"] = int(meta.get("livingExcludedCount") or 0) + len(living_ids)
+    if not private:
+        meta.pop("privateSession", None)
+        meta["livingShownPrivately"] = 0
     mapped_ids = {m["personId"] for m in markers}
-    place_health = audit_place_health([p for p in people_out if not p.get("isRootAnchor")], lookup, normalize_place, mapped_ids)
+    place_health = audit_place_health([p for p in people_out if not p.get("isRootAnchor") and not p.get("living")],
+                                      lookup, normalize_place, mapped_ids)
     meta.update(
         {
             "geocodedPlaceCount": sum(1 for place in lookup.values() if place),
@@ -1179,7 +1306,7 @@ def build_map_data(
         }
     )
 
-    return lineage_branches.apply_to_map({
+    out = {
         "isExampleData": is_example,
         "meta": meta,
         "yearBounds": {"min": year_min, "max": year_max},
@@ -1191,7 +1318,83 @@ def build_map_data(
         "markers": markers,
         "edges": edges,
         "placeHealth": place_health,
-    })
+    }
+    out = enrich_map_fields(lineage_branches.apply_to_map(out))
+    if private:
+        out["livingAncestors"] = living_ancestor_report(out["people"])
+    return out
+
+
+def enrich_map_fields(data: dict[str, Any]) -> dict[str, Any]:
+    """Flat per-person fields the ancestor card / focus mode use (idempotent; also upgrades maps
+    built before mapSchema 3, e.g. a DEFAULT_SAMPLE_JSON_GZ_B64 override):
+
+      birth_date/_year/_place, death_date/_year/_place, relationship, generation, is_living,
+      father_id, mother_id (people), line ("paternal"/"maternal" vs. the map's root) and
+      parent_role ("father"/"mother": the first step from the child) on every link.
+    """
+    people = data.get("people") or []
+    by_id = {p.get("id"): p for p in people if p.get("id")}
+    edges = data.get("edges") or []
+
+    def sex_male(p: dict[str, Any]) -> bool | None:
+        sx = (p.get("sex") or "").upper()
+        return True if sx.startswith("M") else False if sx.startswith("F") else None
+
+    # Parent links: the people's own fatherId/motherId, plus direct father/mother links an older map
+    # only kept on its edges (e.g. a slimmed starting-person anchor).
+    for p in people:
+        for key, flat in (("fatherId", "father_id"), ("motherId", "mother_id")):
+            if p.get(flat) not in by_id:
+                p[flat] = p.get(key) if p.get(key) in by_id else None
+    for e in edges:
+        child, parent = by_id.get(e.get("childId")), by_id.get(e.get("parentId"))
+        if not child or not parent:
+            continue
+        rel = e.get("relationship")
+        if rel in ("father", "mother") and not child.get(f"{rel}_id"):
+            child[f"{rel}_id"] = parent["id"]
+    for p in people:
+        side = p.get("line") or (p.get("side") if p.get("side") in ("paternal", "maternal") else None)
+        if side:
+            p["line"] = side
+        if not p.get("relationship"):
+            gen = 0 if p.get("isRootAnchor") else p.get("generation")
+            male = sex_male(p)
+            if male is None:
+                kids = [c for c in people if c.get("father_id") == p.get("id") or c.get("mother_id") == p.get("id")]
+                if kids:
+                    male = kids[0].get("father_id") == p.get("id")
+            p["relationship"] = relationship_label(gen, side, male) or p.get("generationLabel")
+        p.update(_event_fields("birth", p.get("birth")), **_event_fields("death", p.get("death")))
+        p["is_living"] = bool(p.get("living"))
+    for e in edges:
+        child, parent = by_id.get(e.get("childId")), by_id.get(e.get("parentId"))
+        line = e.get("line") or (e.get("side") if e.get("side") in ("paternal", "maternal") else None)
+        if not line and parent is not None and parent.get("line"):
+            line = parent["line"]
+        if line:
+            e["line"] = line
+        if not e.get("parent_role"):
+            rel = e.get("relationship")
+            if rel in ("father", "mother"):
+                e["parent_role"] = rel
+            elif child is not None and (child.get("isRootAnchor") or child.get("generation") == 0) and line:
+                e["parent_role"] = "father" if line == "paternal" else "mother"
+            elif child is not None and child.get("line"):
+                e["parent_role"] = "father" if child["line"] == "paternal" else "mother"
+            elif parent is not None and sex_male(parent) is not None:
+                e["parent_role"] = "father" if sex_male(parent) else "mother"
+    for m in data.get("markers") or []:
+        p = by_id.get(m.get("personId"))
+        if p is not None:
+            if not m.get("relationship"):
+                m["relationship"] = p.get("relationship")
+            if p.get("line") and not m.get("line"):
+                m["line"] = p["line"]
+    meta = data.setdefault("meta", {})
+    meta["mapFields"] = 3
+    return data
 
 
 def resolve_path(path: Path) -> Path:

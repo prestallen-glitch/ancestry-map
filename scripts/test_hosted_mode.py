@@ -31,7 +31,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-import geocode_places  # noqa: E402
+import geocode_places
+import parse_gedcom  # noqa: E402
 import serve_map  # noqa: E402
 from test_oauth_and_gedcomx import CLIENT_ID, USERS, Mock, MockHandler, OPENER, free_port  # noqa: E402
 
@@ -187,6 +188,11 @@ def ancestor_ids(data: dict) -> set[str]:
 
 def anchors_in(data: dict) -> list[dict]:
     return [p for p in data.get("people", []) if p.get("isRootAnchor")]
+
+
+def deceased_ids(data: dict) -> set[str]:
+    """Mapped people who are neither living nor the starting person."""
+    return {p["id"] for p in data.get("people", []) if not p.get("living") and not p.get("isRootAnchor")}
 
 
 def cookie_flags(sc: str | None) -> set[str]:
@@ -346,9 +352,9 @@ def main() -> int:
         s, _, r = dave.post("/api/upload-gedcom", {"filename": "dave.ged", "content": raw.decode("utf-8"), "maxGenerations": 2})
         fd = dave.wait()
         _, _, md = dave.get("/api/map-data")
-        check(s == 202 and fd["state"] == "done" and md["meta"]["personCount"] == 1 and md["meta"].get("livingExcludedCount") == 1
-              and md["meta"].get("rootAnchor") is True and len(anchors_in(md)) == 1,
-              f"JSON upload, 2 generations -> 1 deceased parent + 'You' anchor; living mother excluded ({md['meta'].get('personCount')}, {md['meta'].get('livingExcludedCount')})")
+        check(s == 202 and fd["state"] == "done" and len(deceased_ids(md)) == 1 and md["meta"].get("livingExcludedCount") == 0
+              and md["meta"].get("livingShownPrivately") == 2 and md["meta"].get("privateSession") is True and len(anchors_in(md)) == 1,
+              f"JSON upload (private session), 2 generations -> 1 deceased parent + living mother shown privately + 'You' star ({md['meta'].get('personCount')}, {md['meta'].get('livingShownPrivately')})")
         anchor_markers = [m for m in md.get("markers", []) if m.get("anchor")]
         check(len(anchor_markers) == 1 and anchor_markers[0].get("anchorLabel") == "You (birthplace)"
               and anchor_markers[0].get("kind") == "birth",
@@ -357,8 +363,8 @@ def main() -> int:
         dave.wait()
         _, _, md_off = dave.get("/api/map-data")
         check(s == 202 and not anchors_in(md_off) and not any(m.get("anchor") for m in md_off.get("markers", []))
-              and md_off["meta"].get("livingExcludedCount") == 2 and md_off["meta"].get("rootAnchor") is False,
-              "includeRootBirthplace=false hides the starting person's birthplace (2 living excluded)")
+              and md_off["meta"].get("livingExcludedCount") == 1 and md_off["meta"].get("livingShownPrivately") == 1,
+              "includeRootBirthplace=false hides the starting person (excluded); the living mother stays (private session)")
         s, _, g_off = dave.get("/api/gedcom")
         check(s == 200 and g_off.get("rootBirthplace") is False, "the birthplace choice is remembered for the upload")
         s, _, r = dave.req("POST", "/api/upload-gedcom", raw=raw, headers={"Content-Type": "application/octet-stream"})
@@ -508,7 +514,7 @@ def main() -> int:
               and 'id="year-end"' not in home and 'range-dual' not in home and ">Reset</button>" in home
               and 'id="btn-play"' in home and 'id="speed-select"' in home and 'id="current-year"' in home,
               "timeline is ONE single range slider (+ Play, Reset, Speed, year readout); no dual handles")
-        check(not any(s in home for s in ("lines-section", "line-pill", "lines-toggle", "Filter lines", "Paternal", "Maternal",
+        check(not any(s in home for s in ("lines-section", "line-pill", "lines-toggle", "Filter lines",
                                           "line-chips", "quick-pick", "Rolland", "Eula")),
               "no Filter lines / Lines button / quick picks anywhere in the page")
         node = shutil.which("node")
@@ -588,13 +594,15 @@ def main() -> int:
         check(s == 202 and r.get("ok") and r.get("rootId") == "@I1@" and r.get("filename") == "Testroot Family.rmtree"
               and len(cands) == 9 and cands["@I2@"]["living"] is True,
               f".rmtree upload accepted: 9 candidates, root = RootsMagic person #1 ({s}, {r.get('error')})")
-        check(fj["state"] == "done" and mj["meta"].get("dataSource") == "gedcom" and mj["meta"].get("rootAnchor") is True
-              and ancestor_ids(mj) == {"@I3@", "@I4@", "@I5@", "@I6@", "@I7@"} and mj["meta"].get("livingExcludedCount") == 1,
-              f".rmtree map: 5 deceased ancestors + 'You' star, living father excluded ({fj.get('message')})")
-        mj_txt = json.dumps(mj)
-        check("Rowan" not in mj_txt and "Livingdad" not in mj_txt and "Orem" not in mj_txt
+        check(fj["state"] == "done" and mj["meta"].get("dataSource") == "gedcom" and len(anchors_in(mj)) == 1
+              and deceased_ids(mj) == {"@I3@", "@I4@", "@I5@", "@I6@", "@I7@"} and mj["meta"].get("livingExcludedCount") == 0
+              and mj["meta"].get("livingShownPrivately") == 2
+              and any(p["id"] == "@I2@" and p.get("is_living") and p.get("relationship") == "Father" for p in mj["people"]),
+              f".rmtree map (private session): 5 deceased ancestors + 'You' star + living father shown privately ({fj.get('message')})")
+        s_dl, _, mj_dl = jude.get("/api/map-standalone")
+        check(s_dl == 200 and "Rowan" not in mj_dl and "Livingdad" not in mj_dl and "Orem" not in mj_dl
               and any(m.get("anchor") and m["place"].startswith("Provo") for m in mj.get("markers", [])),
-              ".rmtree map: birthplace star only, no living names or places")
+              ".rmtree download (shareable HTML): living names and places left out again; birthplace star kept")
         check({b["id"] for b in mj.get("branches") or []} == {"FF", "FM", "MF", "MM"}
               and any("KWZW-DDD" in (i.get("editUrl") or "") for i in (mj.get("placeHealth") or {}).get("issues", []))
               and any(m.get("place", "").startswith("Bergen") for m in mj.get("markers", [])),
@@ -613,8 +621,9 @@ def main() -> int:
         s, _, r = jude.post("/api/gedcom/root", {"rootId": "@I1@", "generations": 4, "includeRootBirthplace": False})
         jude.wait()
         _, _, mj3 = jude.get("/api/map-data")
-        check(s == 202 and not anchors_in(mj3) and mj3["meta"].get("livingExcludedCount") == 2,
-              ".rmtree + includeRootBirthplace=false: starting person fully hidden")
+        check(s == 202 and not anchors_in(mj3) and mj3["meta"].get("livingExcludedCount") == 1
+              and "@I1@" not in ids_in(mj3) and "@I2@" in ids_in(mj3),
+              ".rmtree + includeRootBirthplace=false: starting person fully hidden (living father still shown privately)")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.writestr("Testroot Family.rmtree", rm_bytes)
@@ -670,34 +679,59 @@ def main() -> int:
         _, _, mg = gina.get("/api/map-data")
         meta = mg.get("meta", {})
         mapped = ids_in(mg)
-        living = {"@I2@", "@I6@", "@I7@"}  # living relatives (the root is shown only as the anonymous anchor)
-        check(fg["state"] == "done" and "3 living people excluded for privacy" in fg.get("message", ""),
-              f"build message mentions the exclusion: {fg.get('message')}")
-        check(mapped == {"@I1@", "@I3@", "@I4@", "@I5@"} and ancestor_ids(mg) == {"@I3@", "@I4@", "@I5@"}
-              and meta.get("livingExcludedCount") == 3 and meta.get("rootIsLiving") is True and meta.get("rootAnchor") is True,
-              f"living relatives (born <110y, estimated, privatized 'Living') excluded; root kept as anchor: {sorted(mapped)}")
-        anc = anchors_in(mg)
-        check(len(anc) == 1 and anc[0]["name"] == "You" and anc[0]["birth"]["place"].startswith("Provo")
-              and anc[0]["birth"].get("date") is None and anc[0].get("death") is None and anc[0].get("fsftid") is None,
-              "anchor = 'You' + birthplace and year only (no name, full date, ID or death)")
-        check(not any(m["personId"] in living for m in mg.get("markers", []))
-              and not any(living & {e.get("personId"), e.get("childId"), e.get("parentId")} for e in mg.get("edges", [])),
-              "no marker or line for any living relative")
-        check([m["kind"] for m in mg.get("markers", []) if m["personId"] == "@I1@"] == ["birth"]
-              and all(m.get("anchor") for m in mg.get("markers", []) if m["personId"] == "@I1@"),
-              "the starting person has only their birthplace star")
-        from_anchor = [e for e in mg.get("edges", []) if e.get("childId") == "@I1@"]
-        check(all(e["parentId"] == "@I3@" and not e.get("bridged") or e["parentId"] in {"@I4@", "@I5@"} and e.get("bridged")
-                  for e in from_anchor),
-              f"anchor lines go to the deceased mom, or bridge past the living dad to his parents ({[(e['parentId'], bool(e.get('bridged'))) for e in from_anchor]})")
-        mg_txt = json.dumps(mg)
-        check("Livingroot" not in mg_txt and "Rosa" not in mg_txt and "Livingdad" not in mg_txt and "Orem" not in mg_txt
-              and "KWZX-AAA" not in mg_txt and "Estimatedliving" not in mg_txt,
-              "no living names, IDs or living relatives' places in the map data")
+        living = {"@I2@", "@I6@", "@I7@"}  # living direct ancestors (shown ONLY in this private session)
+        check(fg["state"] == "done" and "4 living direct ancestors shown privately" in fg.get("message", ""),
+              f"build message says living direct ancestors are shown privately: {fg.get('message')}")
+        check(mapped == {"@I1@", "@I2@", "@I3@", "@I4@", "@I5@", "@I6@", "@I7@"} and deceased_ids(mg) == {"@I3@", "@I4@", "@I5@"}
+              and meta.get("livingExcludedCount") == 0 and meta.get("livingShownPrivately") == 4 and meta.get("privateSession") is True,
+              f"private upload keeps living direct ancestors (gens 0..3) so the tree connects: {sorted(mapped)}")
+        rels = {p["id"]: p.get("relationship") for p in mg["people"]}
+        check(rels.get("@I1@") == "You" and rels.get("@I2@") == "Father" and rels.get("@I3@") == "Mother"
+              and rels.get("@I4@") == "Paternal grandfather" and rels.get("@I7@") == "Maternal grandmother"
+              and all(p.get("is_living") is (p["id"] in living | {"@I1@"}) for p in mg["people"]),
+              f"relationship + is_living on every person ({rels})")
+        by = {p["id"]: p for p in mg["people"]}
+        check(by["@I2@"]["father_id"] == "@I4@" and by["@I2@"]["mother_id"] == "@I5@" and by["@I1@"]["father_id"] == "@I2@"
+              and by["@I4@"]["death_year"] == 1950 and by["@I4@"]["death_place"].startswith("Salt Lake City")
+              and by["@I4@"]["birth_year"] == 1880 and by["@I4@"]["birth_place"] == "Salt Lake City, UT"
+              and "death_date" in by["@I3@"] and by["@I3@"]["death_date"] is None,
+              "father_id/mother_id + flat birth_*/death_* fields (missing ones are null)")
+        st = gina.get("/api/status")[2]
+        miss = {e["id"] for e in st.get("missing_living_ancestors") or []}
+        edit = {e["id"]: e for e in st.get("editable_living_ancestors") or []}
+        check(st.get("privateSession") is True and set(edit) == {"@I1@", "@I2@", "@I6@", "@I7@"}
+              and {"@I2@", "@I6@", "@I7@"} <= miss and "@I1@" not in miss
+              and all(set(e) >= {"id", "name", "relationship", "generation", "birth_place", "birth_year", "has_coords"} for e in edit.values())
+              and edit["@I2@"]["birth_place"].startswith("Orem") and edit["@I2@"]["birth_year"] == 1958,
+              f"status lists editable + missing-birthplace living direct ancestors ({sorted(miss)})")
+        check(not any(i["personId"] in living | {"@I1@"} for i in (mg.get("placeHealth") or {}).get("issues", [])),
+              "Place Health never lists living people")
+        s, _, r = gina.post("/api/session/living-ancestors", {"ancestors": [
+            {"id": "@I2@", "birth_place": "Bergen, Norway", "birth_year": 1958},
+            {"id": "@I6@", "birth_place": "Salt Lake City, Salt Lake, Utah, United States", "birth_year": "1932"}]})
+        _, _, mg_ed = gina.get("/api/map-data")
+        pairs_ed = {(e["childId"], e["parentId"]): e for e in mg_ed.get("edges", [])}
+        miss2 = {e["id"] for e in r.get("missing_living_ancestors") or []}
+        check(s == 200 and r.get("changed") == 2 and r["geocoded"].get("Bergen, Norway") is True
+              and any(m["personId"] == "@I2@" and m["place"] == "Bergen, Norway" and m["year"] == 1958 for m in mg_ed["markers"])
+              and miss2 == {"@I7@"},
+              f"POST /api/session/living-ancestors geocodes the typed birthplaces and updates the private map ({s}, {r.get('error') or r.get('message')})")
+        check(("@I1@", "@I2@") in pairs_ed and pairs_ed[("@I1@", "@I2@")]["parent_role"] == "father"
+              and pairs_ed[("@I1@", "@I2@")]["line"] == "paternal"
+              and ("@I1@", "@I6@") in pairs_ed and pairs_ed[("@I1@", "@I6@")].get("bridged")
+              and pairs_ed[("@I1@", "@I6@")]["line"] == "maternal",
+              "You -> Father arc is drawn (paternal), and You -> maternal grandfather bridges the mother with no located birthplace")
+        s, _, r = gina.post("/api/session/living-ancestors", {"ancestors": [{"id": "@I4@", "birth_place": "Bergen, Norway"}]})
+        s2, _, r2 = gina.post("/api/session/living-ancestors", {"ancestors": [{"id": "@I7@", "birth_place": "Bergen, Norway", "birth_year": 1700}]})
+        s3, _, r3 = Client(base_a, "nobody").post("/api/session/living-ancestors", {"ancestors": [{"id": "@I2@", "birth_place": "Oslo"}]})
+        check(s == 400 and s2 == 400 and s3 == 404,
+              "living-ancestor edits: deceased/unknown ids 400, impossible years 400, the public example map 404")
+        s, _, html_ed = gina.get("/api/map-standalone")
+        check(s == 200 and "Livingdad" not in html_ed and "Estimatedliving" not in html_ed and "Livingroot" not in html_ed
+              and "1932" not in html_ed, "the downloadable HTML still leaves out living relatives after edits")
         check("@I4@" in mapped and all(m["kind"] == "birth" for m in mg.get("markers", []))
               and not any(m["personId"] == "@I4@" for m in mg.get("markers", [])),
               "deceased grandparent of the living root is in the map's people; only birthplaces are ever plotted (his burial place is not a pin)")
-        check(meta.get("rootNames") == ["you (living: birthplace only)"], "living root's name is not in the map data")
         ph = mg.get("placeHealth") or {}
         issues = ph.get("issues") or []
         g_issues = [i for i in issues if i["personId"] == "@I4@"]
@@ -714,7 +748,6 @@ def main() -> int:
               "no FamilySearch ID -> missing/unstandardized issues with a 'fix in your software' hint")
         check(any(i["category"] == "ambiguous" and i["rawPlace"] == "Atlantis Nowhereville" for i in h_issues),
               "unlocatable place -> ambiguous/unlocated")
-        check(not any(i["personId"] in living for i in issues), "Place Health never lists living people")
         s, _, html_dl = gina.get("/api/map-standalone")
         check(s == 200 and "Livingroot" not in html_dl and "Livingdad" not in html_dl and "Estimatedliving" not in html_dl
               and "Orem" not in html_dl and "Provo, Utah" in html_dl and "isRootAnchor" in html_dl
@@ -724,8 +757,8 @@ def main() -> int:
                            headers={"Content-Type": "application/octet-stream", "X-Filename": "living.ged"})
         fg = gina.wait()
         _, _, mg_off = gina.get("/api/map-data")
-        check(s == 202 and r.get("rootBirthplace") is False and "4 living people excluded for privacy" in fg.get("message", "")
-              and ids_in(mg_off) == {"@I3@", "@I4@", "@I5@"} and mg_off["meta"].get("rootNames") == ["a living person (private)"],
+        check(s == 202 and r.get("rootBirthplace") is False and "1 living person excluded for privacy" in fg.get("message", "")
+              and ids_in(mg_off) == {"@I2@", "@I3@", "@I4@", "@I5@", "@I6@", "@I7@"} and mg_off["meta"].get("rootNames") == ["a living person (private)"],
               f"rootBirthplace=0 upload: starting person fully hidden ({fg.get('message')})")
         s, _, html_off = gina.get("/api/map-standalone")
         check(s == 200 and "Provo, Utah" not in html_off and "Livingroot" not in html_off and not anchors_in(mg_off)
@@ -757,28 +790,29 @@ def main() -> int:
         ancestors = mj["meta"].get("personCount")
         check(s == 202 and gj.get("generations") == 6 and fj["state"] == "done",
               f"upload with no generations param defaults to a 6-generation display ({gj.get('generations')})")
-        check(ancestors == 58 and mj["meta"].get("livingExcludedCount") == 4 and not mj["meta"].get("truncatedToMaxPeople"),
-              f"6 generations of the deep fixture plot 58 ancestors, 4 living excluded (the starting person's birthplace star aside) ({ancestors})")
+        n_living = mj["meta"].get("livingExcludedCount", 0) + mj["meta"].get("livingShownPrivately", 0) - 1
+        check(len(deceased_ids(mj)) == 58 and n_living == 4 and not mj["meta"].get("truncatedToMaxPeople"),
+              f"6 generations of the deep fixture plot 58 deceased ancestors; 4 living relatives (the starting person aside) ({ancestors}, {n_living})")
         s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"], "generations": 4})
         dee.wait()
         _, _, m4 = dee.get("/api/map-data")
-        check(s == 202 and m4["meta"].get("personCount") == 10,
-              f"re-rooting at 4 generations plots just the 10 deceased ancestors ({m4['meta'].get('personCount')})")
+        check(s == 202 and len(deceased_ids(m4)) == 10,
+              f"re-rooting at 4 generations plots just the 10 deceased ancestors ({len(deceased_ids(m4))})")
         s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"]})
         dee.wait()
         _, _, mdef = dee.get("/api/map-data")
         _, _, gdef = dee.get("/api/gedcom")
-        check(s == 202 and gdef.get("generations") == 4 and mdef["meta"].get("personCount") == 10,
+        check(s == 202 and gdef.get("generations") == 4 and len(deceased_ids(mdef)) == 10,
               "re-root without a generations value keeps the visitor's last choice")
         s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"], "generations": 6})
         dee.wait()
         _, _, mdef = dee.get("/api/map-data")
-        check(s == 202 and mdef["meta"].get("personCount") == 58, "6 generations restores the full 58 ancestors")
+        check(s == 202 and len(deceased_ids(mdef)) == 58, "6 generations restores the full 58 deceased ancestors")
         s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"], "generations": 8})
         dee.wait()
         _, _, m8 = dee.get("/api/map-data")
-        check(s == 202 and m8["meta"].get("truncatedToMaxPeople") == 120 and m8["meta"].get("personCount") == 58,
-              f"8 generations hits the 120-person cap and keeps whole generations ({m8['meta'].get('personCount')})")
+        check(s == 202 and m8["meta"].get("truncatedToMaxPeople") == 120 and len(deceased_ids(m8)) == 58,
+              f"8 generations hits the 120-person cap and keeps whole generations ({len(deceased_ids(m8))})")
         # compression + revalidation of the app shell and map JSON
         import gzip
         def raw_get(path, headers=None):
@@ -841,9 +875,25 @@ def main() -> int:
                                         "\\u2192 ")),
               "app.js: cutoff year T runs backward; pins show when year >= T (star always); Play rewinds left then sweeps right")
         check(all(x in app_js for x in ("function curvePoints", "mercY", "ARC_STEPS = 22", "ARC_LIFT = 0.085", "dashArray: null",
-                                        "weight: 2,", "opacity: 0.58", "visibleIds.has(item.meta.childId) && visibleIds.has(item.meta.parentId)",
+                                        "visibleIds.has(item.meta.childId) && visibleIds.has(item.meta.parentId)",
                                         "state.showLines", 'getElementById("toggle-lines")')),
               "app.js: one solid curved arc per parent link, drawn only when both ends are visible, gated by Show lines")
+        check(all(x in app_js for x in ('LINE_COLORS = { paternal: "#d97706", maternal: "#0284c7" }', "function arcStyle",
+                                        "LINE_COLORS[edge.line]", "function computeCone", "f.side.get(edge.childId)",
+                                        "function roleSide", 'edge.parent_role === "mother"')),
+              "app.js: arcs coloured paternal amber / maternal blue; focus mode re-splits the selected ancestor's cone")
+        check(all(x in app_js for x in (".toFixed(4)", "function townIcon", "item.members.filter(markerVisible)",
+                                        "vis.length > 1 ? townIcon(", "function townCardHtml", "ga - gb", "function personCardHtml",
+                                        '"Died"', '"Born"', "function exitFocus", 'map.on("click"', 'getElementById("focus-exit")')),
+              "app.js: numbered town pins follow the slider; town card sorted by generation; card shows birth + death; empty map / pill exit focus")
+        check(all(x in home for x in ('id="focus-exit"', "Show full tree", 'id="person-card"', 'id="living-editor"',
+                                      "Skip &amp; view map now", "You can add or change living relatives’ info anytime.",
+                                      'id="edit-living"', ">Edit living relatives<", "stays private to your browser session",
+                                      'class="ln ln-pat"', "Paternal", "Maternal")),
+              "page: Show full tree pill, ancestor card, skippable living-relatives prompt, Edit living relatives, line key")
+        check(all(x in app_js for x in ("/api/session/living-ancestors", "function maybePromptLiving", "missing_living_ancestors",
+                                        "editable_living_ancestors", "maybePromptLiving(status)")),
+              "app.js: after an upload finishes, missing living birthplaces open the non-blocking prompt; saving calls the session endpoint")
         check(not any(x in app_js for x in ("burialIcon", "toggle-burial", "toggle-life", "toggle-lineage", "layersEnabled",
                                             "lineSegment", "setRange(", "rangeEnd", "isLife")),
               "app.js has no burial icon, layer toggles, life paths, dashed lines or the old forward-in-time range code")
@@ -904,9 +954,81 @@ def main() -> int:
         years = md["yearBounds"]
         check(years["min"] == 1880 and years["max"] >= 2026,
               f"yearBounds: earliest BIRTH year (1880, not a death/burial year) .. current year ({years})")
-        check(md["meta"].get("mapSchema") == geocode_places.MAP_SCHEMA == 2
+        check(md["meta"].get("mapSchema") == geocode_places.MAP_SCHEMA == 3
               and next(p for p in md["people"] if p["id"] == "P")["burial"]["place"] == "Provo",
               "death/burial stay in the person records (Place Health) but are never plotted")
+
+        # Ancestor-card fields, father/mother roles, paternal/maternal lines (mapSchema 3)
+        def kin(pid, name, gen, sex, birth=None, death=None, father=None, mother=None, **extra):
+            ev = lambda pl, y, d=None: {"place": pl, "year": y, "date": d} if (pl or y) else None
+            return {"id": pid, "name": name, "generation": gen, "sex": sex, "living": False,
+                    "birth": ev(*birth) if birth else None, "death": ev(*death) if death else None, "burial": None,
+                    "fatherId": father, "motherId": mother, **extra}
+        tree2 = {"meta": {"rootIds": ["K0"], "rootId": "K0"}, "people": [
+            kin("K0", "Kid Testroot", 0, "F", ("Provo", 1950), ("Oslo", 2001, "3 MAR 2001"), "KF", "KM"),
+            kin("KF", "Dad Testfather", 1, "M", None, ("Cork", 1990), "KFF", "KFM"),  # no birthplace: arcs bridge him
+            kin("KM", "Mom Testmother", 1, "F", ("Cork", 1925, "12 JAN 1925"), None, "KMF", None),
+            kin("KFF", "Granddad Testfather", 2, "M", ("Bergen", 1890), ("Bergen", 1960)),
+            kin("KFM", "Grandma Testfather", 2, "F", ("Salt Lake", 1895)),
+            kin("KMF", "Granddad Testmother", 2, "M", ("Oslo", 1899))], "lineage_edges": []}
+        md2 = geocode_places.build_map_data(tree2, lookup, [], False)
+        p2 = {p["id"]: p for p in md2["people"]}
+        e2 = {(e["childId"], e["parentId"]): e for e in md2["edges"]}
+        check(p2["K0"]["death_date"] == "3 MAR 2001" and p2["K0"]["death_place"] == "Oslo" and p2["K0"]["death_year"] == 2001
+              and p2["KM"]["birth_date"] == "12 JAN 1925" and p2["KM"]["death_place"] is None and p2["KFM"]["death_year"] is None
+              and all(k in p for p in md2["people"] for k in ("birth_date", "birth_year", "birth_place", "death_date", "death_year",
+                                                              "death_place", "relationship", "generation", "is_living", "father_id", "mother_id")),
+              "every person carries birth_* AND death_* fields, relationship, generation, is_living, father_id, mother_id")
+        check(p2["K0"]["relationship"] == "You" and p2["KF"]["relationship"] == "Father" and p2["KM"]["relationship"] == "Mother"
+              and p2["KFF"]["relationship"] == "Paternal grandfather" and p2["KMF"]["relationship"] == "Maternal grandfather"
+              and p2["KF"]["father_id"] == "KFF" and p2["KM"]["mother_id"] is None
+              and p2["KFF"]["line"] == "paternal" and p2["KMF"]["line"] == "maternal",
+              "relationships and paternal/maternal lines are relative to the map's root")
+        check(set(e2) == {("K0", "KM"), ("K0", "KFF"), ("K0", "KFM"), ("KM", "KMF")}
+              and e2[("K0", "KFF")]["parent_role"] == "father" and e2[("K0", "KFF")].get("bridged") and e2[("K0", "KFF")]["line"] == "paternal"
+              and e2[("K0", "KM")]["parent_role"] == "mother" and e2[("K0", "KM")]["line"] == "maternal"
+              and e2[("KM", "KMF")]["parent_role"] == "father" and e2[("KM", "KMF")]["line"] == "maternal",
+              f"arcs: parent_role = first step (father/mother), line vs. root; a parent with no birthplace is bridged ({sorted(e2)})")
+        check(all(m["kind"] == "birth" for m in md2["markers"]) and {m["personId"] for m in md2["markers"]} == {"K0", "KM", "KFF", "KFM", "KMF"},
+              "pins stay birthplaces only (no death pins)")
+        old_map = json.loads(json.dumps(md2))
+        for p in old_map["people"]:
+            for k in ("birth_date", "birth_year", "birth_place", "death_date", "death_year", "death_place", "relationship",
+                      "is_living", "father_id", "mother_id", "line"):
+                p.pop(k, None)
+        for e in old_map["edges"]:
+            e.pop("parent_role", None); e.pop("line", None)
+        old_map["meta"].pop("mapFields", None)
+        up = geocode_places.enrich_map_fields(old_map)
+        pu = {p["id"]: p for p in up["people"]}
+        check(pu["KF"]["father_id"] == "KFF" and pu["K0"]["death_place"] == "Oslo" and pu["KFF"]["relationship"]
+              and all(e.get("parent_role") in ("father", "mother") for e in up["edges"]),
+              "enrich_map_fields upgrades an older (schema 2) map, e.g. a DEFAULT_SAMPLE_JSON_GZ_B64 override")
+
+        # Private session (uploads) vs. strict exclusion (public example, frozen /view pages)
+        ged_priv = "\n".join(["0 HEAD", "0 @A@ INDI", "1 NAME Ann /Privroot/", "1 SEX F", "1 BIRT", "2 DATE 1995",
+                               "0 @B@ INDI", "1 NAME Bob /Privdad/", "1 SEX M", "1 BIRT", "2 DATE 1965",
+                               "0 @C@ INDI", "1 NAME Cy /Oldgrand/", "1 SEX M", "1 BIRT", "2 DATE 1900", "2 PLAC Bergen, Norway", "1 DEAT Y",
+                               "0 @D@ INDI", "1 NAME Di /Livingcousin/", "1 SEX F", "1 BIRT", "2 DATE 1990",
+                               "0 @F1@ FAM", "1 HUSB @B@", "1 CHIL @A@", "0 @F2@ FAM", "1 HUSB @C@", "1 CHIL @B@", "1 CHIL @D@", "0 TRLR"])
+        t_pub = parse_gedcom.parse_gedcom_text(ged_priv, "p.ged", "@A@", 3, None)
+        t_prv = parse_gedcom.parse_gedcom_text(ged_priv, "p.ged", "@A@", 3, None, keep_living_generations=3)
+        m_pub = geocode_places.build_map_data(t_pub, {}, [], False)
+        m_prv = geocode_places.build_map_data(t_prv, {}, [], False)
+        check("Privdad" not in json.dumps(m_pub) and "Privroot" not in json.dumps(m_pub) and "livingAncestors" not in m_pub
+              and not m_pub["meta"].get("privateSession"),
+              "default (public) parsing keeps living relatives strictly excluded")
+        check({p["id"] for p in m_prv["people"]} == {"@A@", "@B@", "@C@"} and "Livingcousin" not in json.dumps(m_prv)
+              and [e["id"] for e in m_prv["livingAncestors"]["missing"]] == ["@A@", "@B@"],
+              "private parsing keeps living DIRECT ancestors only (not a living aunt) and reports their missing birthplaces")
+        flagged = json.loads(json.dumps(m_prv)); flagged["meta"].pop("privateSession")
+        t_flag = json.loads(json.dumps(t_prv)); t_flag["meta"].pop("privateSession")
+        check("Privdad" not in json.dumps(geocode_places.build_map_data(t_flag, {}, [], False))
+              and "Privdad" not in json.dumps(geocode_places.build_map_data(t_prv, {}, [], True)),
+              "living people are dropped again whenever the tree isn't a private session (or is the example map)")
+        import build_ancestry_map as _bam
+        check("Privdad" not in _bam.render_standalone(m_prv, read_only=True) and "Privroot" not in _bam.render_standalone(m_prv, read_only=True),
+              "a read-only (frozen /view) page never includes living people, even if built from private data")
 
         # ------------------------------------------------------------------
         print("\n[8d] DEFAULT_SAMPLE_JSON_GZ_B64: operator-supplied default map, built-in Example Family fallback", flush=True)
@@ -947,8 +1069,8 @@ def main() -> int:
               and mf.get("isExampleData") is True and {m.get("name") for m in mf["markers"]} == names_g,
               "a corrupt DEFAULT_SAMPLE_JSON_GZ_B64 falls back to the built-in Example Family")
         check(mg0.get("isExampleData") is True and mg0.get("markers") and all(m["kind"] == "birth" for m in mg0["markers"])
-              and not any(e.get("kind") == "life" for e in mg0.get("edges", [])) and mg0["meta"].get("mapSchema") == 2,
-              "unset: the Example Family from data/sample_ancestry.ged (birthplaces only, schema 2)")
+              and not any(e.get("kind") == "life" for e in mg0.get("edges", [])) and mg0["meta"].get("mapSchema") == 3,
+              "unset: the Example Family from data/sample_ancestry.ged (birthplaces only, schema 3)")
 
 
         # ------------------------------------------------------------------
@@ -971,6 +1093,10 @@ def main() -> int:
               "read_only HTML is marked noindex and flagged read-only; generic title; empty data-URI favicon (no /favicon.ico 404)")
         check(not any(x in ro_html for x in ("Poster Studio", "Place Health", "Upload your tree", "gedcom-upload", "/api/", "FamilySearch", "posterDataChanged(){", "function bindPoster")),
               "read_only HTML has no poster / place-health / upload / API code or text")
+        check('id="person-card"' in ro_html and 'id="focus-exit"' in ro_html and "function computeCone" in ro_html
+              and "function townIcon" in ro_html and 'id="living-editor"' not in ro_html and 'id="edit-living"' not in ro_html
+              and "maybePromptLiving" not in ro_html,
+              "read_only HTML keeps town pins, the ancestor card and focus mode, but no living-relatives editor")
         check(len(ro_html) < len(full_html) * 0.6, f"read_only HTML is much smaller than the normal export ({len(ro_html)} vs {len(full_html)} bytes)")
         ro_payload = json.loads(re.search(r"__ANCESTRY_MAP_DATA__=(\{.*?\});</script>", ro_html, re.S).group(1).replace("<\\/", "</"))
         check(all(p["id"].startswith("p") and "@" not in p["id"] for p in ro_payload["people"])

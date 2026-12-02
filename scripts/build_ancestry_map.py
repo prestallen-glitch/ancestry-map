@@ -517,8 +517,14 @@ def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
         return {k: ev[k] for k in ("place", "year", "date") if ev.get(k) is not None}
     out_people = []
     for p in people:
+        death = p.get("death") or {}
         q = {"id": ids[p["id"]], "name": p.get("name"), "generation": p.get("generation"),
-             "generationLabel": p.get("generationLabel"), "birth": birth(p.get("birth"))}
+             "generationLabel": p.get("generationLabel"), "birth": birth(p.get("birth")),
+             "relationship": p.get("relationship"), "line": p.get("line"),
+             "death_date": p.get("death_date", death.get("date")), "death_year": p.get("death_year", death.get("year")),
+             "death_place": p.get("death_place", death.get("place")),
+             "father_id": ids.get(p.get("father_id") or p.get("fatherId")),
+             "mother_id": ids.get(p.get("mother_id") or p.get("motherId"))}
         if p.get("isRootAnchor"):
             q["isRootAnchor"] = True
         out_people.append({k: v for k, v in q.items() if v is not None})
@@ -528,7 +534,8 @@ def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
             continue
         q = {"id": "b:" + ids[m["personId"]], "personId": ids[m["personId"]], "kind": "birth",
              "lat": r4(m["lat"]), "lon": r4(m["lon"]), "place": m.get("place"), "year": m.get("year"),
-             "name": m.get("name"), "generation": m.get("generation"), "generationLabel": m.get("generationLabel")}
+             "name": m.get("name"), "generation": m.get("generation"), "generationLabel": m.get("generationLabel"),
+             "relationship": m.get("relationship"), "line": m.get("line")}
         if m.get("anchor"):
             q["anchor"] = True
         markers.append({k: v for k, v in q.items() if v is not None})
@@ -539,6 +546,7 @@ def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
         q = {"id": f"l:{ids[e['childId']]}:{ids[e['parentId']]}", "kind": "lineage",
              "childId": ids[e["childId"]], "parentId": ids[e["parentId"]], "generation": e.get("generation"),
              "childName": e.get("childName"), "parentName": e.get("parentName"),
+             "relationship": e.get("relationship"), "parent_role": e.get("parent_role"), "line": e.get("line"),
              "from": {"lat": r4(e["from"]["lat"]), "lon": r4(e["from"]["lon"])},
              "to": {"lat": r4(e["to"]["lat"]), "lon": r4(e["to"]["lon"])}}
         if e.get("bridged"):

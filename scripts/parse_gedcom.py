@@ -161,7 +161,10 @@ def event_from(record: dict[str, Any], tag: str) -> dict[str, Any] | None:
     ev = first_child(record, tag)
     if ev is None:
         return None
-    date = first_value(ev, "DATE") or (ev.get("value") or "").strip() or None
+    value = (ev.get("value") or "").strip()
+    if value.upper() in ("Y", "YES"):  # "1 DEAT Y" = died, date unknown (not a date)
+        value = ""
+    date = first_value(ev, "DATE") or value or None
     place = first_value(ev, "PLAC")
     if place:
         place = re.sub(r"\s+", " ", place).strip(" ,")
@@ -316,7 +319,8 @@ def _anchor_birth(person: dict[str, Any]) -> dict[str, Any] | None:
     return {"place": ev["place"], "year": ev.get("year"), "date": None, "kind": "birth"}
 
 
-def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> dict[str, Any]:
+def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False,
+                   keep_living_generations: int | None = None) -> dict[str, Any]:
     """Drop living people (and every marker/line that would reveal their places) from a tree.
 
     Their deceased ancestors stay: the walk already went through them. Sets
@@ -329,6 +333,12 @@ def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> 
     ancestors ("bridged" lines) so nothing about the living parents is revealed.
     Family-line (branch) tags are computed first, while links through living parents
     are still known.
+
+    keep_living_generations (PRIVATE uploaded sessions only, never public/frozen maps): living
+    DIRECT ancestors up to this generation (3 = you, parents, grandparents, great-grandparents)
+    are kept in full and flagged livingPrivate, so the visitor's own tree connects unbroken.
+    Their birthplace may then be added or corrected in the session. The starting person is only
+    kept when keep_root_birthplace is on. meta.privateSession marks such a tree.
     """
     people = tree.get("people") or []
     meta = tree.setdefault("meta", {})
@@ -339,12 +349,29 @@ def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> 
     by_id = {p["id"]: p for p in people}
     living_ids = {p["id"] for p in people if p.get("living")}
     meta["rootIsLiving"] = any(r in living_ids for r in roots)
+    kept_living: set[str] = set()
+    if keep_living_generations is not None:
+        meta["privateSession"] = True
+        for p in people:
+            gen = p.get("generation")
+            if p["id"] in living_ids and isinstance(gen, int) and 0 <= gen <= keep_living_generations:
+                if gen == 0 and not keep_root_birthplace:
+                    continue
+                kept_living.add(p["id"])
+        for p in people:
+            if p["id"] in kept_living:
+                p["livingPrivate"] = True
+                if p.get("generation") == 0:
+                    p["isRootAnchor"] = True  # the gold "You" star (private session: real record kept)
+        living_ids -= kept_living
+    meta["livingShownPrivately"] = len(kept_living)
     anchor_id = None
     if keep_root_birthplace and len(roots) == 1 and roots[0] in living_ids and _anchor_birth(by_id.get(roots[0], {})):
         anchor_id = roots[0]
     meta["rootAnchor"] = bool(anchor_id)
     meta["livingExcludedCount"] = len(living_ids) - (1 if anchor_id else 0)
     if not living_ids:
+        meta["personCount"] = len([p for p in people if not p.get("isRootAnchor")])
         return tree
     kept = []
     for p in people:
@@ -384,10 +411,10 @@ def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> 
         # Bridge over living parents (and living grandparents...) to the nearest deceased ancestors.
         birth = _anchor_birth(by_id[anchor_id])
         have = {(e["childId"], e["parentId"]) for e in lineage}
-        frontier = [(by_id[anchor_id].get(k), 1) for k in ("fatherId", "motherId")]
+        frontier = [(by_id[anchor_id].get(k), 1, role) for k, role in (("fatherId", "father"), ("motherId", "mother"))]
         seen: set[str] = set()
         while frontier:
-            pid, depth = frontier.pop(0)
+            pid, depth, first_role = frontier.pop(0)
             if not pid or pid not in by_id or pid in seen or depth > 12:
                 continue
             seen.add(pid)
@@ -397,6 +424,7 @@ def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> 
                     if end:
                         lineage.append({
                             "childId": anchor_id, "parentId": pid, "relationship": "ancestor", "bridged": True,
+                            "parentRole": first_role, "line": "paternal" if first_role == "father" else "maternal",
                             "from": dict(birth, personId=anchor_id),
                             "to": {"kind": end["kind"], "place": end["place"], "year": end.get("year"),
                                    "date": end.get("date"), "personId": pid},
@@ -404,7 +432,7 @@ def exclude_living(tree: dict[str, Any], keep_root_birthplace: bool = False) -> 
                         have.add((anchor_id, pid))
                 continue
             for k in ("fatherId", "motherId"):
-                frontier.append((by_id[pid].get(k), depth + 1))
+                frontier.append((by_id[pid].get(k), depth + 1, first_role))
     tree["lineage_edges"] = lineage
     if meta.get("rootNames"):
         meta["rootNames"] = [
@@ -688,6 +716,7 @@ def parse_gedcom_text(
     max_people: int | None = None,
     exclude_living_people: bool = True,
     include_root_birthplace: bool = True,
+    keep_living_generations: int | None = None,
 ) -> dict[str, Any]:
     """Parse GEDCOM text in memory (no files touched).
 
@@ -707,7 +736,8 @@ def parse_gedcom_text(
     if not people:
         raise ValueError("No individuals (INDI records) were found. Is this a GEDCOM .ged file?")
     return tree_from_people(people, families, source_name, root_id, max_generations, max_people,
-                            exclude_living_people, include_root_birthplace)
+                            exclude_living_people, include_root_birthplace,
+                            keep_living_generations=keep_living_generations)
 
 
 def tree_from_people(
@@ -720,6 +750,7 @@ def tree_from_people(
     exclude_living_people: bool = True,
     include_root_birthplace: bool = True,
     autodetect: Any = None,
+    keep_living_generations: int | None = None,
 ) -> dict[str, Any]:
     """Shared back half of every importer (GEDCOM text, RootsMagic .rmtree): people/families
     dicts in collect_people_and_families() shape -> generations, living filter, edges, meta."""
@@ -775,7 +806,8 @@ def tree_from_people(
         "candidates": candidate_roots(people),
     }
     if exclude_living_people:
-        exclude_living(result, keep_root_birthplace=include_root_birthplace)
+        exclude_living(result, keep_root_birthplace=include_root_birthplace,
+                       keep_living_generations=keep_living_generations)
     else:
         result["meta"]["livingExcludedCount"] = 0
     return result
