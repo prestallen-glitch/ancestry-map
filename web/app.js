@@ -2,6 +2,11 @@
 (function () {
   "use strict";
 
+  // A frozen, read-only snapshot (build_ancestry_map.render_standalone(read_only=True)) sets this flag and
+  // ships without the upload/controls/poster/Place Health markup; the sections between the
+  // "@ro-skip" markers below are stripped from its copy of this file.
+  const READ_ONLY = !!window.__LC_READ_ONLY__;
+
   const GENERATION_COLORS = [
     "#f3ead8",
     "#d4b26a",
@@ -336,6 +341,7 @@
     document.body.dataset.tiles = spec.provider;
   }
 
+  /* @ro-skip-start */
   async function loadClientConfig() {
     if (!/^https?:$/.test(window.location.protocol)) return null;
     try {
@@ -348,6 +354,7 @@
       return null;
     }
   }
+  /* @ro-skip-end */
 
   function clearMapItems() {
     ["birth", "lineage"].forEach(function (kind) {
@@ -584,6 +591,7 @@
     requestAnimationFrame(tick);
   }
 
+  /* @ro-skip-start */
   function showExampleBanner(isExample) {
     const banner = document.getElementById("example-banner");
     const canSignIn = !!(auth.status && auth.status.configured);
@@ -603,12 +611,37 @@
     else banner.setAttribute("hidden", "");
   }
 
+  /* @ro-skip-end */
+
   function showFatal(message) {
-    const banner = document.getElementById("example-banner");
+    const banner = document.getElementById("example-banner") || document.getElementById("map-summary");
+    if (!banner) return;
     banner.textContent = message;
     banner.removeAttribute("hidden");
   }
 
+  // Read-only snapshots: one quiet summary pill ("28 ancestors · 1808 – 2026") and the living note.
+  function renderReadOnlySummary(data) {
+    const el = document.getElementById("map-summary");
+    const meta = (data && data.meta) || {};
+    const { min, max } = yearBounds();
+    // Ancestors that have a plotted birthplace (matches the "N ancestors" counter in the timeline bar).
+    const pinned = {};
+    ((data && data.markers) || []).forEach(function (m) { if (!m.anchor) pinned[m.personId] = true; });
+    const count = Object.keys(pinned).length;
+    if (el) {
+      el.textContent = count + " ancestor" + (count === 1 ? "" : "s") + " \u00b7 " + min + " \u2013 " + max;
+      el.hidden = false;
+    }
+    const note = document.getElementById("living-note");
+    const n = Number(meta.livingExcludedCount) || 0;
+    if (note) {
+      note.hidden = !n;
+      note.textContent = n ? "\uD83D\uDD12 " + n + " living " + (n === 1 ? "person" : "people") + " excluded for privacy" : "";
+    }
+  }
+
+  /* @ro-skip-start */
   /* ---------- Starting Person panel (build any FamilySearch ID) ---------- */
 
   const ID_PATTERN = /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/;
@@ -1894,13 +1927,15 @@
     });
   }
 
+  /* @ro-skip-end */
+
   /* ---------- Data loading / rendering ---------- */
 
   function applyData(data, opts) {
     const keep = !!(opts && opts.keepView);
     stopPlayback();
     state.data = data;
-    showExampleBanner(!!data.isExampleData);
+    if (!READ_ONLY) showExampleBanner(!!data.isExampleData);
     if (!map) initMap();
     clearMapItems();
     state.keepView = keep;
@@ -1909,12 +1944,16 @@
     configureTimeline();
     buildLegend();
     updateVisibility();
-    syncPanelFromData(data);
-    renderLivingNote(data);
-    renderPlaceHealth();
-    renderMapSummary(data);
-    syncToggleLabel();
-    posterDataChanged();
+    if (READ_ONLY) {
+      renderReadOnlySummary(data);
+    } else {
+      syncPanelFromData(data);
+      renderLivingNote(data);
+      renderPlaceHealth();
+      renderMapSummary(data);
+      syncToggleLabel();
+      posterDataChanged();
+    }
     map.invalidateSize();
   }
 
@@ -1924,6 +1963,12 @@
   }
 
   async function init() {
+    if (READ_ONLY) {
+      // Frozen snapshot: the data is embedded; no server calls, no panels.
+      bindControls();
+      applyData(window.__ANCESTRY_MAP_DATA__);
+      return;
+    }
     let data;
     try {
       const results = await Promise.all([loadInitialData(), loadClientConfig()]);

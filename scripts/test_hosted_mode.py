@@ -950,6 +950,97 @@ def main() -> int:
               and not any(e.get("kind") == "life" for e in mg0.get("edges", [])) and mg0["meta"].get("mapSchema") == 2,
               "unset: the Example Family from data/sample_ancestry.ged (birthplaces only, schema 2)")
 
+
+        # ------------------------------------------------------------------
+        print("\n[8e] frozen read-only snapshots: /view/<token>, chunked env vars, read_only standalone HTML", flush=True)
+        import base64, gzip, secrets
+        import build_ancestry_map
+        ro_html = build_ancestry_map.render_standalone(md, read_only=True)  # md = synthetic map from [8c]
+        full_html = build_ancestry_map.render_standalone(md)
+        banned_ids = ("start-panel", "start-toggle", "poster-btn", "poster-studio", "ph-pill", "ph-drawer", "gedcom-file",
+                      "gedcom-drop", "download-map", "clear-data", "gedcom-generations", "start-generations", "sample-btn",
+                      "map-toast", "example-banner")
+        check(all(f'id="{i}"' not in ro_html for i in banned_ids) and all(f'id="{i}"' in full_html for i in banned_ids[:6]),
+              "read_only HTML drops the upload, controls drawer, picker, Generations, Poster Studio, Place Health, download, clear-data and toast markup (the normal export keeps them)")
+        check('id="year-slider"' in ro_html and 'id="toggle-lines"' in ro_html and "Show lines" in ro_html
+              and 'id="btn-play"' in ro_html and 'id="btn-reset"' in ro_html and 'id="speed-select"' in ro_html
+              and 'id="fit-visible"' in ro_html and 'id="generation-legend"' in ro_html and 'href="/privacy"' in ro_html,
+              "read_only HTML keeps the reversed slider, Play/Reset/Speed, Show lines, legend + Fit, Privacy/Terms")
+        check('<meta name="robots" content="noindex, nofollow, noarchive">' in ro_html and "window.__LC_READ_ONLY__=true" in ro_html
+              and "<title>Lineage Compass · Family Map</title>" in ro_html and ro_html.count('rel="icon"') == 1 and '<link rel="icon" href="data:,">' in ro_html,
+              "read_only HTML is marked noindex and flagged read-only; generic title; empty data-URI favicon (no /favicon.ico 404)")
+        check(not any(x in ro_html for x in ("Poster Studio", "Place Health", "Upload your tree", "gedcom-upload", "/api/", "FamilySearch", "posterDataChanged(){", "function bindPoster")),
+              "read_only HTML has no poster / place-health / upload / API code or text")
+        check(len(ro_html) < len(full_html) * 0.6, f"read_only HTML is much smaller than the normal export ({len(ro_html)} vs {len(full_html)} bytes)")
+        ro_payload = json.loads(re.search(r"__ANCESTRY_MAP_DATA__=(\{.*?\});</script>", ro_html, re.S).group(1).replace("<\\/", "</"))
+        check(all(p["id"].startswith("p") and "@" not in p["id"] for p in ro_payload["people"])
+              and all(m["kind"] == "birth" for m in ro_payload["markers"]) and ro_payload["edges"]
+              and not any(k in json.dumps(ro_payload) for k in ('"living"', "fsftid", "placeHealth", '"burial"', '"death"', "Living Person")),
+              "read_only payload: neutral ids, birthplaces only, no living flags/people, FamilySearch ids, burial/death or Place Health")
+        if node:
+            scripts_js = re.findall(r"<script>(.*?)</script>", ro_html, re.S)
+            tmp_js = Path(tempfile.mkdtemp(prefix="lc-ro-")) / "ro.js"
+            tmp_js.write_text("\n".join(scripts_js[1:]), encoding="utf-8")
+            r_ro = subprocess.run([node, "--check", str(tmp_js)], capture_output=True, text=True)
+            shutil.rmtree(tmp_js.parent, ignore_errors=True)
+            check(r_ro.returncode == 0, f"read_only inline JS passes node --check {r_ro.stderr.strip()[:160]}")
+
+        snap_a, snap_b = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
+        gz_html = gzip.compress(ro_html.encode("utf-8"), 9)
+        b64_html = base64.b64encode(gz_html).decode()
+        third = len(b64_html) // 3
+        chunk_env = {"FROZEN_VIEW_2_HTML_GZ_B64": b64_html[:third], "FROZEN_VIEW_2_HTML_GZ_B64_1": b64_html[third:2 * third],
+                     "FROZEN_VIEW_2_HTML_GZ_B64_2": b64_html[2 * third:]}
+        other_html = "<!doctype html><title>second snapshot</title><meta name='robots' content='noindex, nofollow'>SECOND-SNAPSHOT"
+        env_h = {"HOSTED_MODE": "true", "FROZEN_VIEW_1_TOKEN": snap_a, "FROZEN_VIEW_1_HTML_GZ_B64": b64_html,
+                 "FROZEN_VIEW_2_TOKEN": snap_b, **chunk_env,
+                 "FROZEN_VIEW_3_TOKEN": "tooshort", "FROZEN_VIEW_3_HTML_GZ_B64": base64.b64encode(gzip.compress(b"x")).decode(),
+                 "FROZEN_VIEW_4_TOKEN": secrets.token_urlsafe(16), "FROZEN_VIEW_4_HTML_GZ_B64": "###corrupt###"}
+        # chunk 2's text differs from slot 1 on purpose: make it a different page to prove slots are independent
+        env_h["FROZEN_VIEW_2_HTML_GZ_B64"], env_h["FROZEN_VIEW_2_HTML_GZ_B64_1"], env_h["FROZEN_VIEW_2_HTML_GZ_B64_2"] = (
+            lambda t: (t[:40], t[40:80], t[80:]))(base64.b64encode(gzip.compress(other_html.encode())).decode())
+        H, base_h, log_h = start_server(env_h, root / "H", "H", mock_base)
+        procs.append(H)
+        vc = Client(base_h, "viewer")
+        s, h, body = vc.req("GET", f"/view/{snap_a}")
+        check(s == 200 and h.get("Content-Type") == "text/html; charset=utf-8" and h.get("X-Robots-Tag") == "noindex, nofollow, noarchive"
+              and h.get("Cache-Control") == "private, max-age=300" and isinstance(body, str) and body == ro_html
+              and "noindex, nofollow" in body and vc.cookie is None and h.get("Set-Cookie") is None,
+              "GET /view/<valid token> -> 200 frozen HTML, noindex headers, private 5-minute cache, no session cookie")
+        req = urllib.request.Request(base_h + f"/view/{snap_a}", headers={"Accept-Encoding": "gzip"})
+        resp = urllib.request.build_opener().open(req, timeout=30)
+        raw_gz = resp.read()
+        check(resp.headers.get("Content-Encoding") == "gzip" and gzip.decompress(raw_gz).decode("utf-8") == ro_html
+              and len(raw_gz) < len(ro_html.encode()) // 2 and "Accept-Encoding" in (resp.headers.get("Vary") or ""),
+              f"gzip is served as-is when the client accepts it ({len(raw_gz)} bytes vs {len(ro_html.encode())})")
+        req = urllib.request.Request(base_h + f"/view/{snap_a}", method="HEAD")
+        resp = urllib.request.build_opener().open(req, timeout=30)
+        check(resp.status == 200 and resp.read() == b"" and resp.headers.get("X-Robots-Tag") == "noindex, nofollow, noarchive"
+              and resp.headers.get("Content-Type") == "text/html; charset=utf-8",
+              "HEAD /view/<valid token> -> 200 with the same headers and no body")
+        s2, _, body2 = vc.req("GET", f"/view/{snap_b}")
+        check(s2 == 200 and body2 == other_html, "chunked env vars (_HTML_GZ_B64 + _1 + _2) concatenate into the second snapshot")
+        not_found = []
+        for bad in ("nope", "A" * 22, snap_a[:-1], snap_a + "x", snap_a.swapcase(), "", "tooshort", "../api/health"):
+            sb, hb, bb = vc.req("GET", "/view/" + bad)
+            not_found.append((sb, json.dumps(bb) if not isinstance(bb, str) else bb, hb.get("X-Robots-Tag")))
+        slot3 = vc.req("GET", "/view/tooshort")[0]
+        slot4 = vc.req("GET", "/view/" + env_h["FROZEN_VIEW_4_TOKEN"])[0]
+        check(all(n[0] == 404 for n in not_found) and slot3 == 404 and slot4 == 404 and len({n[1] for n in not_found}) == 1
+              and not any(x in not_found[0][1] for x in ("FROZEN", "slot", snap_a, snap_b)),
+              "unknown, near-miss, too-short, corrupt-slot and traversal tokens all get the same bare 404 (no slot names or tokens leak)")
+        s, _, _ = vc.req("HEAD", "/view/nope")
+        check(s == 404 and vc.req("GET", "/view")[0] == 404 and vc.req("GET", "/view/")[0] == 404, "HEAD with a bad token, /view and /view/ -> 404")
+        log_text = log_h.read_text(errors="replace")
+        check(snap_a not in log_text and snap_b not in log_text and "/view/[redacted]" in log_text and "tooshort" not in log_text.replace("'3'", ""),
+              "tokens never appear in the server log (paths are redacted); a bad slot is reported by name only")
+        s, _, r = vc.req("GET", "/api/health")
+        check(s == 200 and r.get("mode") == "hosted", "the app still serves normally next to the frozen routes")
+        G2, base_g2, _ = start_server({"HOSTED_MODE": "true"}, root / "G2", "G2", mock_base)
+        procs.append(G2)
+        check(Client(base_g2, "nofrozen").req("GET", f"/view/{snap_a}")[0] == 404,
+              "with no FROZEN_VIEW_* variables set, every /view/<token> is a 404 (removing the variable revokes the link)")
+
         # ------------------------------------------------------------------
         print("\n[9] local mode unchanged", flush=True)
         C, base_c, _ = start_server({}, root / "C", "C", mock_base)

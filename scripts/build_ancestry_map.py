@@ -470,12 +470,22 @@ def write_standalone(data: dict[str, Any], path: Path = STANDALONE_PATH) -> Path
     return path
 
 
-def render_standalone(data: dict[str, Any]) -> str:
+def render_standalone(data: dict[str, Any], read_only: bool = False) -> str:
+    """One self-contained HTML page for a map.
+
+    read_only=True builds the frozen, shareable snapshot instead: just the map, the "You
+    (birthplace)" star, birthplace pins, curved arcs, the reversed timeline, the Show lines
+    switch and the legend. No upload, controls drawer, starting-person picker, Poster Studio,
+    Place Health, download or clear-data UI (their markup, code and CSS are left out, which
+    also keeps the page small), and it is marked noindex.
+    """
     web = PROJECT_ROOT / "web"
     html = (web / "index.html").read_text(encoding="utf-8")
     css = (web / "styles.css").read_text(encoding="utf-8")
     js = (web / "app.js").read_text(encoding="utf-8")
     tiles_js = (web / "tiles.js").read_text(encoding="utf-8")
+    if read_only:
+        return _render_read_only(html, css, js, tiles_js, data)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     html = html.replace("<head>", "<head>\n  <!-- Lineage Compass standalone map export (works offline from file://) -->", 1)
     html = html.replace("<title>Lineage Compass", "<title>Lineage Compass · Saved Map", 1)
@@ -487,6 +497,151 @@ def render_standalone(data: dict[str, Any]) -> str:
     html = html.replace('<script src="tiles.js"></script>',
                         "<script>\n" + tiles_js.replace("</script", "<\\/script") + "\n</script>")
     return html.replace('<script src="app.js"></script>', inline)
+
+
+# ---- read-only (frozen snapshot) support
+
+RO_BLOCK = re.compile(r"(?:/\* @ro-skip-start \*/|<!-- @ro-skip-start -->).*?(?:/\* @ro-skip-end \*/|<!-- @ro-skip-end -->)", re.S)
+READ_ONLY_TITLE = "Lineage Compass · Family Map"
+READ_ONLY_ROBOTS = '<meta name="robots" content="noindex, nofollow, noarchive">'
+
+
+def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """The few fields the read-only page draws, with neutral ids (no source-file ids, no FamilySearch ids)."""
+    people = [p for p in data.get("people") or [] if not p.get("living")]
+    ids = {p["id"]: f"p{i}" for i, p in enumerate(people)}
+    r4 = lambda v: round(float(v), 4)  # noqa: E731
+    def birth(ev: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not ev:
+            return None
+        return {k: ev[k] for k in ("place", "year", "date") if ev.get(k) is not None}
+    out_people = []
+    for p in people:
+        q = {"id": ids[p["id"]], "name": p.get("name"), "generation": p.get("generation"),
+             "generationLabel": p.get("generationLabel"), "birth": birth(p.get("birth"))}
+        if p.get("isRootAnchor"):
+            q["isRootAnchor"] = True
+        out_people.append({k: v for k, v in q.items() if v is not None})
+    markers = []
+    for m in data.get("markers") or []:
+        if m.get("personId") not in ids or (m.get("kind") or "birth") != "birth":
+            continue
+        q = {"id": "b:" + ids[m["personId"]], "personId": ids[m["personId"]], "kind": "birth",
+             "lat": r4(m["lat"]), "lon": r4(m["lon"]), "place": m.get("place"), "year": m.get("year"),
+             "name": m.get("name"), "generation": m.get("generation"), "generationLabel": m.get("generationLabel")}
+        if m.get("anchor"):
+            q["anchor"] = True
+        markers.append({k: v for k, v in q.items() if v is not None})
+    edges = []
+    for e in data.get("edges") or []:
+        if e.get("kind") == "life" or e.get("childId") not in ids or e.get("parentId") not in ids:
+            continue
+        q = {"id": f"l:{ids[e['childId']]}:{ids[e['parentId']]}", "kind": "lineage",
+             "childId": ids[e["childId"]], "parentId": ids[e["parentId"]], "generation": e.get("generation"),
+             "childName": e.get("childName"), "parentName": e.get("parentName"),
+             "from": {"lat": r4(e["from"]["lat"]), "lon": r4(e["from"]["lon"])},
+             "to": {"lat": r4(e["to"]["lat"]), "lon": r4(e["to"]["lon"])}}
+        if e.get("bridged"):
+            q["bridged"] = True
+        edges.append({k: v for k, v in q.items() if v is not None})
+    meta = data.get("meta") or {}
+    ancestors = [p for p in people if not p.get("isRootAnchor")]
+    bounds = dict(data.get("yearBounds") or {})
+    if markers and not any(m.get("anchor") for m in markers):
+        # No "You" star (the starting person has no recorded birthplace): the slider's left end is the
+        # latest plotted birth year rather than today, so the map never opens or replays empty.
+        years = [m["year"] for m in markers if isinstance(m.get("year"), int)]
+        if years:
+            bounds["max"] = max(years)
+    return {
+        "isExampleData": False,
+        "meta": {"generationScheme": meta.get("generationScheme") or "starting_person", "personCount": len(ancestors),
+                 "livingExcludedCount": int(meta.get("livingExcludedCount") or 0), "rootAnchor": bool(meta.get("rootAnchor"))},
+        "yearBounds": bounds, "generations": data.get("generations"),
+        "people": out_people, "markers": markers, "edges": edges,
+    }
+
+
+def _prune_css(css: str, kept_text: str, removed_html: str) -> str:
+    """Drop CSS selectors that only style markup the read-only page no longer has; minify whitespace."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    names = lambda text: set(re.findall(r"(?<![\w-])(?:class|id)=\"([^\"]+)\"", text))  # noqa: E731
+    removed = set()
+    for grp in names(removed_html):
+        removed.update(grp.split())
+    word = lambda t: re.search(r"(?<![\w-])" + re.escape(t) + r"(?![\w-])", kept_text) is not None  # noqa: E731
+    dead = {t for t in removed if not word(t)}
+
+    def selector_dead(sel: str) -> bool:
+        return any(re.search(r"[.#]" + re.escape(t) + r"(?![\w-])", sel) for t in dead)
+
+    def walk(text: str) -> str:
+        out, i, n = [], 0, len(text)
+        while i < n:
+            j = text.find("{", i)
+            if j < 0:
+                out.append(text[i:])
+                break
+            prelude, depth, k = text[i:j].strip(), 1, j + 1
+            while k < n and depth:
+                depth += (text[k] == "{") - (text[k] == "}")
+                k += 1
+            body = text[j + 1:k - 1]
+            if prelude.startswith("@media") or prelude.startswith("@supports"):
+                inner = walk(body)
+                if inner.strip():
+                    out.append(prelude + "{" + inner + "}")
+            elif prelude.startswith("@"):
+                out.append(prelude + "{" + body + "}")
+            else:
+                sels = [x.strip() for x in prelude.split(",") if x.strip()]
+                live = [x for x in sels if not selector_dead(x)]
+                if live:
+                    out.append(",".join(live) + "{" + body + "}")
+            i = k
+        return "".join(out)
+
+    css = walk(css)
+    css = re.sub(r"\s+", " ", css)
+    return re.sub(r"\s*([{};,])\s*", r"\1", css).strip()
+
+
+def _strip_js(js: str) -> str:
+    js = RO_BLOCK.sub("", js)
+    lines, in_comment = [], False
+    for line in js.splitlines():
+        t = line.strip()
+        if in_comment:  # a /* ... */ block whose lines each start the comment or a " *" continuation
+            in_comment = "*/" not in t
+            continue
+        if t.startswith("/*"):
+            in_comment = "*/" not in t
+            continue
+        if not t or t.startswith("//"):
+            continue
+        lines.append(t)
+    return "\n".join(lines)
+
+
+def _render_read_only(html: str, css: str, js: str, tiles_js: str, data: dict[str, Any]) -> str:
+    removed_html = "\n".join(m.group(0) for m in RO_BLOCK.finditer(html))
+    html = RO_BLOCK.sub("", html)
+    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    html = re.sub(r'<link rel="icon"[^>]*>\s*', "", html)
+    html = re.sub(r"<title>.*?</title>", "<title>" + READ_ONLY_TITLE + "</title>", html, count=1, flags=re.S)
+    html = re.sub(r'<meta name="description"[^>]*>', READ_ONLY_ROBOTS, html, count=1)
+    html = html.replace(READ_ONLY_ROBOTS, READ_ONLY_ROBOTS + '\n  <meta name="referrer" content="strict-origin-when-cross-origin">'
+                        '\n  <link rel="icon" href="data:,">', 1)
+    js_ro = _strip_js(js)
+    tiles_ro = _strip_js(tiles_js)
+    css_ro = _prune_css(css, html + "\n" + js_ro, removed_html)
+    html = html.replace('<link rel="stylesheet" href="styles.css">', "<style>" + css_ro + "</style>")
+    payload = json.dumps(read_only_payload(data), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    html = html.replace('<script src="tiles.js"></script>', "<script>" + tiles_ro.replace("</script", "<\\/script") + "</script>")
+    inline = ("<script>window.__LC_READ_ONLY__=true;window.__ANCESTRY_MAP_DATA__=" + payload + ";</script>\n"
+              "<script>" + js_ro.replace("</script", "<\\/script") + "</script>")
+    html = html.replace('<script src="app.js"></script>', inline)
+    return re.sub(r"\n\s*\n+", "\n", html)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -33,6 +33,7 @@ API
     GET  /api/health             {"ok": true, "mode": "hosted"|"local"}
     GET  /api/status             this visitor's build state + dataset summary
     GET  /api/map-data           this visitor's map JSON (sample map until they make one)
+    GET  /view/<token>           a frozen, read-only map snapshot from FROZEN_VIEW_<SLOT>_* env vars (noindex)
     GET  /api/map-standalone     this visitor's map as one self-contained HTML download
     POST /api/build              {"ids": [...], "generations": 6, "refresh": false, "source": "auto|oauth|browser"}
     POST /api/upload-gedcom      raw body (Content-Type: application/octet-stream + X-Filename header)
@@ -60,6 +61,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hmac
 import gzip
 import hashlib
 import html
@@ -317,6 +319,65 @@ def _sweeper() -> None:
 
 
 MAX_SAMPLE_JSON_BYTES = 8 * 1024 * 1024  # decompressed cap for DEFAULT_SAMPLE_JSON_GZ_B64
+
+
+# ------------------------------------------------------------ frozen read-only snapshots (/view/<token>)
+#
+# A snapshot is one complete standalone HTML page (build_ancestry_map.render_standalone(read_only=True))
+# kept in the host's environment, never in git:
+#   FROZEN_VIEW_<SLOT>_TOKEN                  unguessable URL token (>= 16 chars of A-Z a-z 0-9 _ -)
+#   FROZEN_VIEW_<SLOT>_HTML_GZ_B64            gzip-compressed, base64-encoded HTML
+#   FROZEN_VIEW_<SLOT>_HTML_GZ_B64_1, _2, ... optional chunks, appended in order after the base value
+# Because the HTML is frozen, later redesigns of web/ never change a shared link; removing the
+# token variable (or the HTML) revokes it on the next restart.
+
+FROZEN_TOKEN_ENV = re.compile(r"^FROZEN_VIEW_(.+)_TOKEN$")
+FROZEN_TOKEN_OK = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+MAX_FROZEN_HTML_BYTES = 16 * 1024 * 1024
+_frozen: dict[str, Any] = {"slots": None}
+
+
+def load_frozen_views(environ: dict[str, str] | None = None) -> list[tuple[bytes, bytes, bytes]]:
+    """[(token, gzip_bytes, html_bytes)] for every valid FROZEN_VIEW_<SLOT>_* slot in the environment."""
+    env = os.environ if environ is None else environ
+    slots: list[tuple[bytes, bytes, bytes]] = []
+    for key in sorted(env):
+        m = FROZEN_TOKEN_ENV.match(key)
+        if not m:
+            continue
+        slot, token = m.group(1), (env.get(key) or "").strip()
+        base = f"FROZEN_VIEW_{slot}_HTML_GZ_B64"
+        parts = [env.get(base) or ""]
+        i = 1
+        while env.get(f"{base}_{i}") is not None:
+            parts.append(env[f"{base}_{i}"])
+            i += 1
+        text = "".join("".join(part.split()) for part in parts)
+        try:
+            if not FROZEN_TOKEN_OK.match(token):
+                raise ValueError("token is too short or has unsupported characters")
+            raw = base64.b64decode(text, validate=True)
+            unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
+            body = unpacker.decompress(raw, MAX_FROZEN_HTML_BYTES + 1)
+            if not body or len(body) > MAX_FROZEN_HTML_BYTES or unpacker.unconsumed_tail:
+                raise ValueError("HTML is empty or too large")
+        except (ValueError, zlib.error) as exc:
+            print(f"Frozen view slot {slot!r} ignored: {exc}", file=sys.stderr, flush=True)  # never prints the token
+            continue
+        slots.append((token.encode("ascii"), raw, body))
+    return slots
+
+
+def frozen_view(token: str) -> tuple[bytes, bytes] | None:
+    """(gzip_bytes, html_bytes) for a token, compared in constant time across every configured slot."""
+    if _frozen["slots"] is None:
+        _frozen["slots"] = load_frozen_views()
+    candidate = token.encode("utf-8", "ignore")
+    found = None
+    for tok, gz, body in _frozen["slots"]:
+        if hmac.compare_digest(candidate, tok):
+            found = (gz, body)
+    return found
 
 
 def decode_sample_json(encoded: str) -> dict[str, Any] | None:
@@ -758,6 +819,7 @@ class Handler(SimpleHTTPRequestHandler):
         msg = fmt % args
         if "/api/auth/callback" in msg:  # never log the one-time code
             msg = msg.split("?", 1)[0] + " [redacted]"
+        msg = re.sub(r"/view/[^\s?\"]*", "/view/[redacted]", msg)  # nor a share token
         sys.stderr.write("%s - %s\n" % (self.address_string(), msg))
 
     def _wants_gzip(self) -> bool:
@@ -929,6 +991,48 @@ class Handler(SimpleHTTPRequestHandler):
             out["clientIdSource"] = cfg["client_id_source"]
         return out
 
+    # ---- frozen snapshots
+    def _view(self, path: str, head: bool) -> None:
+        """GET/HEAD /view/<token>: a frozen read-only snapshot, or a plain 404 that reveals nothing."""
+        token = path[len("/view/"):]
+        hit = frozen_view(token) if FROZEN_TOKEN_OK.match(token) else frozen_view("")
+        noindex = "noindex, nofollow, noarchive"
+        if not hit or not FROZEN_TOKEN_OK.match(token):
+            body = b'{"ok": false, "error": "Not found"}'
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("X-Robots-Tag", noindex)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+            return
+        gz, raw = hit
+        use_gzip = self._wants_gzip()
+        body = gz if use_gzip else raw
+        self._cache_control = "private, max-age=300"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("X-Robots-Tag", noindex)
+        self.send_header("Vary", "Accept-Encoding")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not head:
+            self.wfile.write(body)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._cache_control = "no-store"
+        path = self.path.partition("?")[0]
+        if path.startswith("/view/"):
+            if not self._host_ok():
+                self._send_json({"ok": False, "error": "Unexpected Host header."}, 421)
+                return
+            self._view(path, head=True)
+            return
+        super().do_HEAD()
+
     # ---- GET
     def do_GET(self) -> None:  # noqa: N802
         self._cache_control = "no-store"
@@ -938,6 +1042,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if not self._host_ok():
             self._send_json({"ok": False, "error": "Unexpected Host header."}, 421)
+            return
+        if path.startswith("/view/"):
+            self._view(path, head=False)  # no session cookie, no visitor state
             return
         if path == "/api/status":
             self._send_json(snapshot(self.visitor()))

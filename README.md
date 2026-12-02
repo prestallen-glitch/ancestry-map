@@ -458,6 +458,17 @@ The timeline is **one slider that runs backward in time**: the **latest year is 
 - **Play** from the right end first rewinds to the left, then sweeps rightward, unfolding ancestors generation by generation (or continues from where the slider is); **Reset** returns to the full timeline. A speed control (0.5×–4×) sits next to them.
 - Keyboard: Space plays or pauses; Right/Left arrows move the slider (right = further back in time; Shift+arrow: 10 years). The slider is a native range input, so it works with touch and screen readers.
 
+### Frozen read-only share links (`/view/<token>`)
+
+A "frozen view" is one complete, standalone, read-only map page (no upload, controls, poster or place-health UI; `noindex`) stored in a host environment variable and served at an unguessable URL. Build one with `render_standalone(map_data, read_only=True)` (`scripts/build_ancestry_map.py`), then `gzip` + `base64` the HTML.
+
+| Variable | Meaning |
+| --- | --- |
+| `FROZEN_VIEW_<SLOT>_TOKEN` | URL token, e.g. `python3 -c "import secrets;print(secrets.token_urlsafe(16))"`. `<SLOT>` is any letters/digits/underscore label. |
+| `FROZEN_VIEW_<SLOT>_HTML_GZ_B64` | The gzip+base64 HTML. If your host caps value size, split it into `..._HTML_GZ_B64_1`, `_2`, ... (concatenated in numeric order). |
+
+`GET`/`HEAD /view/<token>` returns the page (`Content-Type: text/html; charset=utf-8`, `X-Robots-Tag: noindex, nofollow, noarchive`, `Cache-Control: private, max-age=300`, gzip when accepted). Any other token is a plain 404 that never reveals slot names. Tokens are compared in constant time and redacted from the access log. Because the HTML is frozen, later redesigns of `web/` never change an existing link. **To revoke a link, delete its `FROZEN_VIEW_<SLOT>_TOKEN` (or the HTML variable) and let the service restart.** Never commit tokens, generated HTML, or personal trees; the variables live only in the host's settings.
+
 ### Swapping the default example map (`DEFAULT_SAMPLE_JSON_GZ_B64`)
 
 By default every hosted visitor sees the fictional **"Example Family"** built from `data/sample_ancestry.ged`. A site operator can show a different default map **without touching git** by setting one environment variable on the host:
