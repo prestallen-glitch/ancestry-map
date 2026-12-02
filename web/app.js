@@ -573,7 +573,10 @@
     });
 
     if (allPoints.length) {
-      map.fitBounds(L.latLngBounds(allPoints), { paddingTopLeft: [60, 90], paddingBottomRight: [290, 150], maxZoom: 6 });
+      const pad = fitPadding();
+      map.fitBounds(L.latLngBounds(allPoints), {
+        paddingTopLeft: pad.paddingTopLeft, paddingBottomRight: pad.paddingBottomRight, maxZoom: 6,
+      });
     } else {
       map.setView([40.5, -95], 4);
     }
@@ -679,7 +682,9 @@
       });
     });
 
-    document.getElementById("fit-visible").addEventListener("click", fitVisible);
+    document.getElementById("fit-visible").addEventListener("click", function () {
+      fitVisible();
+    });
 
     document.addEventListener("keydown", function (event) {
       if (event.target && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
@@ -697,7 +702,21 @@
     });
   }
 
-  function fitVisible() {
+  function isMobileView() {
+    return !!(window.matchMedia && window.matchMedia("(max-width: 860px)").matches);
+  }
+
+  // Keep the family clear of the floating panels: the Controls panel (only when it's open on a
+  // wide screen), the layers panel on the right and the timeline at the bottom. Phones only
+  // have the header at the top and the timeline at the bottom.
+  function fitPadding() {
+    if (isMobileView()) return { paddingTopLeft: [24, 130], paddingBottomRight: [24, 230] };
+    const sp = document.getElementById("start-panel");
+    const open = sp && !sp.classList.contains("is-collapsed");
+    return { paddingTopLeft: [open ? sp.offsetWidth + 40 : 60, 90], paddingBottomRight: [290, 150] };
+  }
+
+  function fitVisible(maxZoom) {
     const points = [];
     ["burial", "birth"].forEach(function (kind) {
       state.items[kind].forEach(function (item) {
@@ -714,7 +733,11 @@
       });
     });
     if (points.length) {
-      map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [60, 90], paddingBottomRight: [290, 150], maxZoom: 8 });
+      const pad = fitPadding();
+      map.fitBounds(L.latLngBounds(points), {
+        paddingTopLeft: pad.paddingTopLeft, paddingBottomRight: pad.paddingBottomRight,
+        maxZoom: typeof maxZoom === "number" ? maxZoom : 8, animate: typeof maxZoom !== "number",
+      });
     }
   }
 
@@ -816,11 +839,82 @@
     return document.getElementById(id);
   }
 
+  /* ---- Controls panel: open/close, floating toggle label, status toast ---- */
+
+  function setPanelCollapsed(collapsed, refit) {
+    const sp = panelEl("start-panel");
+    sp.classList.toggle("is-collapsed", collapsed);
+    panelEl("start-toggle").setAttribute("aria-expanded", collapsed ? "false" : "true");
+    if (!map) return;
+    map.invalidateSize({ animate: false });
+    if (refit && state.data) fitVisible(8); // re-centre so nothing sits behind the panel
+  }
+
+  // The floating pill: "Upload your tree" (gold, pulsing) on a first visit to the hosted site,
+  // otherwise a plain "Controls".
+  function syncToggleLabel() {
+    const invite = !!(panel.hosted && state.data && state.data.isExampleData && !gedcom.loaded);
+    panelEl("start-panel").classList.toggle("is-invite", invite);
+    panelEl("start-title").textContent = invite ? "Upload your tree" : "Controls";
+  }
+
+  function showToast(text, kind, autoHideMs) {
+    const el = document.getElementById("map-toast");
+    if (!el) return;
+    window.clearTimeout(panel.toastTimer);
+    if (!text) {
+      el.hidden = true;
+      return;
+    }
+    document.getElementById("map-toast-text").textContent = text;
+    el.className = "map-toast is-" + (kind || "note");
+    el.hidden = false;
+    if (autoHideMs) panel.toastTimer = window.setTimeout(function () { el.hidden = true; }, autoHideMs);
+  }
+
   function setPanelStatus(text, kind) {
     const el = panelEl("start-status");
     el.textContent = text || "";
     el.className = "start-status" + (kind ? " is-" + kind : "");
     if (text && (kind === "error" || kind === "ok") && el.scrollIntoView) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // Mirror progress on the map itself: the panel's own status line sits below the fold on phones.
+    if (kind === "running") {
+      showToast(text, "running");
+      const busy = document.getElementById("gedcom-busy-text");
+      if (busy && panel.building) busy.textContent = text;
+    } else if (kind === "ok") showToast(text, "ok", 5000);
+    else if (kind === "error") showToast(text, "error", 9000);
+  }
+
+  function renderMapSummary(data) {
+    const el = document.getElementById("map-summary");
+    if (!el) return;
+    const meta = (data && data.meta) || {};
+    if (!data || data.isExampleData) {
+      el.hidden = true;
+      return;
+    }
+    const people = (data.people || []).filter(function (p) { return !p.isRootAnchor; });
+    const count = meta.personCount != null ? meta.personCount : people.length;
+    let gens = meta.generationsRequested || meta.maxGenerations;
+    if (!gens) {
+      const g = people.map(function (p) { return p.generation; }).filter(Number.isFinite);
+      gens = g.length ? Math.max.apply(null, g) + 1 : 0;
+    }
+    const places = {};
+    (data.markers || []).forEach(function (m) { if (m.place) places[m.place] = true; });
+    const parts = [count + " ancestor" + (count === 1 ? "" : "s")];
+    if (gens) parts.push(gens + " generation" + (gens === 1 ? "" : "s"));
+    const nPlaces = Object.keys(places).length;
+    if (nPlaces) parts.push(nPlaces + " place" + (nPlaces === 1 ? "" : "s"));
+    const living = Number(meta.livingExcludedCount) || 0;
+    if (living) parts.push(living + " living excluded");
+    if (meta.truncatedToMaxPeople) parts.push("capped at " + meta.truncatedToMaxPeople + " people");
+    el.textContent = parts.join(" · ");
+    el.title = meta.truncatedToMaxPeople
+      ? "Your file goes deeper, but a map is limited to " + meta.truncatedToMaxPeople + " ancestors, so the deepest generation was left off."
+      : "Ancestors on this map. Living people are never shown.";
+    el.hidden = false;
   }
 
   function parseIdsInput(value) {
@@ -886,8 +980,12 @@
     panelEl("gedcom-search").disabled = on;
     panelEl("gedcom-root-select").disabled = on;
     panelEl("gedcom-generations").disabled = on;
-    if (on) panelEl("gedcom-root-go").disabled = true;
-    else updateGedcomDirty();
+    const bp = document.getElementById("opt-birthplace");
+    if (bp) bp.disabled = on;
+    const busy = document.getElementById("gedcom-busy");
+    if (busy) busy.hidden = !(on && gedcom.loaded);
+    const toast = document.getElementById("map-toast");
+    if (!on && toast && toast.classList.contains("is-running")) showToast(null); // keep "Map ready" visible
   }
 
   async function fetchStatus() {
@@ -947,11 +1045,8 @@
         try {
           await reloadMapData();
           setPanelStatus(status.message || "Map ready.", "ok");
-          if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) {
-            // Small screens: get the panel out of the way so the new map is visible.
-            panelEl("start-panel").classList.add("is-collapsed");
-            panelEl("start-toggle").setAttribute("aria-expanded", "false");
-          }
+          // Get the panel out of the way so the whole new map (not just what's right of it) is visible.
+          setPanelCollapsed(true, true);
         } catch (err) {
           setPanelStatus("Build finished but the new map data could not be loaded. Reload the page.", "error");
         }
@@ -1065,19 +1160,11 @@
       stopPlayback();
       setRange(yearBounds().min, yearBounds().max);
       startPlayback();
-      if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) {
-        panelEl("start-panel").classList.add("is-collapsed");
-        panelEl("start-toggle").setAttribute("aria-expanded", "false");
-      }
+      setPanelCollapsed(true, true);
     });
     panelEl("start-toggle").addEventListener("click", function () {
-      const collapsed = panelEl("start-panel").classList.toggle("is-collapsed");
-      panelEl("start-toggle").setAttribute("aria-expanded", collapsed ? "false" : "true");
+      setPanelCollapsed(!panelEl("start-panel").classList.contains("is-collapsed"), false);
     });
-    if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) {
-      panelEl("start-panel").classList.add("is-collapsed");
-      panelEl("start-toggle").setAttribute("aria-expanded", "false");
-    }
   }
 
 
@@ -1086,7 +1173,7 @@
   const gedcom = {
     people: [],
     rootId: null, // person the current map starts from
-    generations: 4, // generations of the current map
+    generations: 6, // generations of the current map (uploads default to 6; the guide recommends a 4-generation download)
     loaded: false,
     filename: "",
     totalPeople: 0,
@@ -1102,14 +1189,25 @@
     return (c.name || c.id) + lifespan(c);
   }
 
+  // The picked person, falling back to the person the map currently starts from (a list can't
+  // show everyone: a starting person who has children sorts after 200+ childless relatives).
   function selectedRoot() {
-    return panelEl("gedcom-root-select").value || "";
+    return panelEl("gedcom-root-select").value || gedcom.rootId || "";
   }
 
-  function updateGedcomDirty() {
-    const gens = Number(panelEl("gedcom-generations").value) || 4;
-    const changed = !!selectedRoot() && (selectedRoot() !== gedcom.rootId || gens !== gedcom.generations);
-    panelEl("gedcom-root-go").disabled = panel.building || !changed;
+  function selectionChanged() {
+    const gens = Number(panelEl("gedcom-generations").value) || 6;
+    return !!selectedRoot() && (selectedRoot() !== gedcom.rootId || gens !== gedcom.generations);
+  }
+
+  // Changing the generations, or picking someone else, rebuilds the map right away (debounced so
+  // arrow-keying through the list doesn't fire a build per row). No separate "Update Map" tap.
+  function scheduleRemap(delay) {
+    window.clearTimeout(panel.remapTimer);
+    panel.remapTimer = window.setTimeout(function () {
+      panel.remapTimer = null;
+      if (gedcom.loaded && !panel.building && selectionChanged()) remapGedcom();
+    }, delay);
   }
 
   function renderPeopleList() {
@@ -1120,6 +1218,10 @@
     const matches = gedcom.people.filter(function (c) {
       return matchesTokens(c, tokens);
     });
+    // Pin the current starting person to the top so it is always listed and selected (a person
+    // with children of their own otherwise falls past the 200-name cut-off in a big file).
+    const rootAt = matches.findIndex(function (c) { return c.id === gedcom.rootId; });
+    if (rootAt > 0) matches.unshift(matches.splice(rootAt, 1)[0]);
     const shown = matches.slice(0, MAX_LIST);
     select.innerHTML = "";
     shown.forEach(function (c) {
@@ -1135,8 +1237,7 @@
     if (!matches.length) note.textContent = "No one in this file matches “" + panelEl("gedcom-search").value.trim() + "”.";
     else if (matches.length > shown.length) note.textContent = "Showing " + shown.length + " of " + matches.length + " people. Keep typing to narrow it down.";
     else if (tokens.length) note.textContent = matches.length + (matches.length === 1 ? " person matches." : " people match.");
-    else note.textContent = gedcom.people.length + " people in this file. Type a name to find someone.";
-    updateGedcomDirty();
+    else note.textContent = gedcom.people.length + " people in this file. Tap a name to map from them, or type to search.";
   }
 
   function matchesTokens(c, tokens) {
@@ -1176,7 +1277,7 @@
     panelEl("gedcom-search").value = "";
     renderPeopleList();
     if (gedcom.rootId) panelEl("gedcom-root-select").value = gedcom.rootId;
-    updateGedcomDirty();
+    syncToggleLabel();
   }
 
   function clearGedcom() {
@@ -1187,6 +1288,7 @@
     panelEl("gedcom-loaded").hidden = true;
     panelEl("gedcom-another").hidden = true;
     syncExtra();
+    syncToggleLabel();
   }
 
   async function uploadGedcom(file) {
@@ -1212,7 +1314,7 @@
     setBuilding(true);
     setPanelStatus("Uploading " + file.name + "…", "running");
     try {
-      const generations = Number(panelEl("gedcom-generations").value) || 4;
+      const generations = Number(panelEl("gedcom-generations").value) || 6;
       const response = await fetch("/api/upload-gedcom?generations=" + encodeURIComponent(generations) +
         "&rootBirthplace=" + (showBirthplace() ? "1" : "0"), {
         method: "POST",
@@ -1245,10 +1347,10 @@
 
   async function remapGedcom() {
     const rootId = selectedRoot();
-    const generations = Number(panelEl("gedcom-generations").value) || 4;
+    const generations = Number(panelEl("gedcom-generations").value) || 6;
     if (!rootId) return;
     setBuilding(true);
-    setPanelStatus("Reading family tree…", "running");
+    setPanelStatus("Rebuilding with " + generations + " generations…", "running");
     const result = await postJson("/api/gedcom/root", {
       rootId: rootId, generations: generations, includeRootBirthplace: showBirthplace(),
     });
@@ -1259,7 +1361,6 @@
     }
     gedcom.rootId = result.data.rootId || rootId;
     gedcom.generations = generations;
-    updateGedcomDirty();
     pollBuild();
   }
 
@@ -1295,6 +1396,10 @@
   function bindGedcom() {
     const drop = panelEl("gedcom-drop");
     const input = panelEl("gedcom-file");
+    // Android's file picker greys out files whose extension it can't map to a MIME type (.rmtree,
+    // .ged), so don't filter there; every upload is validated by name and content anyway.
+    // Elsewhere the extension list just helps the picker.
+    if (!/Android/i.test(navigator.userAgent || "")) input.accept = ".ged,.gedcom,.GED,.zip,.rmtree";
     input.addEventListener("change", function () {
       uploadGedcom(input.files && input.files[0]);
       input.value = "";
@@ -1334,18 +1439,22 @@
       const select = panelEl("gedcom-root-select");
       if (event.key === "Enter") {
         event.preventDefault();
-        if (!panelEl("gedcom-root-go").disabled) remapGedcom();
+        const select = panelEl("gedcom-root-select");
+        if (select.options.length && !panel.building) {
+          if (select.selectedIndex < 0) select.selectedIndex = 0;
+          if (selectionChanged()) scheduleRemap(0);
+        }
       } else if (event.key === "ArrowDown" && select.options.length) {
         event.preventDefault();
         select.focus();
       }
     });
-    panelEl("gedcom-root-select").addEventListener("change", updateGedcomDirty);
-    panelEl("gedcom-root-select").addEventListener("dblclick", function () {
-      if (!panelEl("gedcom-root-go").disabled) remapGedcom();
+    panelEl("gedcom-root-select").addEventListener("change", function () {
+      scheduleRemap(500);
     });
-    panelEl("gedcom-generations").addEventListener("change", updateGedcomDirty);
-    panelEl("gedcom-root-go").addEventListener("click", remapGedcom);
+    panelEl("gedcom-generations").addEventListener("change", function () {
+      scheduleRemap(120);
+    });
     bindGuideTabs();
   }
 
@@ -1417,12 +1526,7 @@
     if (status && status.maxUploadMb) panelEl("gedcom-max").textContent = String(status.maxUploadMb);
     syncExtra();
     panelEl("sample-btn").hidden = !hosted;
-    if (hosted && !panel.firstVisitHandled && state.data && state.data.isExampleData) {
-      // First visit on a phone: keep the upload panel open instead of collapsed.
-      panel.firstVisitHandled = true;
-      panelEl("start-panel").classList.remove("is-collapsed");
-      panelEl("start-toggle").setAttribute("aria-expanded", "true");
-    }
+    syncToggleLabel();
     if (hosted && state.data && state.data.isExampleData && !panel.genTouched) {
       panelEl("start-generations").value = "4"; // sensible first map for newcomers
     }
@@ -2034,6 +2138,8 @@
     syncPanelFromData(data);
     renderLivingNote(data);
     renderPlaceHealth();
+    renderMapSummary(data);
+    syncToggleLabel();
     posterDataChanged();
     map.invalidateSize();
   }
@@ -2066,12 +2172,16 @@
 
     const status = await detectApi();
     syncExtra();
+    // The map is loaded: tuck the Controls panel away (a floating pill reopens it) so the whole
+    // map, including the western US, is visible. Stay open only while a build is in progress.
+    if (!(status && status.state === "running")) setPanelCollapsed(true, true);
     await refreshAuth();
     handleAuthRedirect();
     syncPosterButton();
     handlePosterRedirect();
     if (status && status.gedcom) restoreGedcom();
     if (status && status.state === "running") {
+      setPanelCollapsed(false, false);
       setBuilding(true);
       setPanelStatus(status.message || "Build in progress…", "running");
       pollBuild();

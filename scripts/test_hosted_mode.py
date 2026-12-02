@@ -13,6 +13,7 @@ Each simulated visitor keeps its own cookie jar.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -487,9 +488,11 @@ def main() -> int:
                                       "filters down to your direct ancestors")),
               "FamilySearch guide: verified RootsMagic 12 Essentials steps + 4-generation recommendation and sibling-download note")
         check('id="start-generations"' in home and 'id="gedcom-generations"' in home
-              and home.count('value="4" selected') == 2 and 'value="6" selected' not in home
+              and '<select id="start-generations"' in home
+              and home.count('value="4" selected') == 1 and home.count('value="6" selected') == 1
+              and re.search(r'id="gedcom-generations"[^>]*>(?:(?!</select>).)*value="6" selected', home, re.S)
               and all(f'value="{n}"' in home for n in range(2, 9)),
-              "generation selectors default to 4 and still offer 2–8")
+              "FamilySearch builds default to 4 generations, uploads default to 6; both still offer 2–8")
         check(all(s in home for s in ("Tree Settings", "Manage your tree", "Export tree", "Download Your GEDCOM File",
                                       ".zip", "help.ancestry.com")),
               "Ancestry guide: More → Tree Settings → Manage your tree → Export tree → Download Your GEDCOM File (zip)")
@@ -497,7 +500,7 @@ def main() -> int:
               "MyHeritage guide: Family tree → Manage Trees → Export to GEDCOM → Begin the export → emailed link")
         check('accept=".ged,.gedcom,.zip' in home or ('.zip' in home and 'id="gedcom-file"' in home),
               "file picker accepts Ancestry's .zip download")
-        check('.rmtree"' in home and "drop the <code>.rmtree</code> file RootsMagic saved straight here" in home
+        check("rmtree" in home and "drop the <code>.rmtree</code> file RootsMagic saved straight here" in home
               and "Export Data" in home and "<code>.rmtree</code> file here" in home,
               "file picker + drop zone accept .rmtree; RootsMagic guide offers dropping the .rmtree or exporting a .ged")
         check('id="opt-birthplace"' in home and "Show my birthplace" in home, "'Show my birthplace' toggle is in the page")
@@ -707,6 +710,64 @@ def main() -> int:
         _, _, sample = Client(base_a, "henry").get("/api/map-data")
         check("placeHealth" in sample and sample["meta"].get("livingExcludedCount") == 2,
               "sample map also excludes its living people and has a Place Health block")
+
+        # ------------------------------------------------------------------
+        print("\n[8b] default 6-generation display, instant rebuild, auto-collapsed panel", flush=True)
+        D, base_d, _ = start_server(
+            {"HOSTED_MODE": "true", "FAMILYSEARCH_CLIENT_ID": CLIENT_ID, "FAMILYSEARCH_ENV": "beta"},
+            root / "D", "D", mock_base)
+        procs.append(D)
+        deep_tmp = Path(tempfile.mkdtemp(prefix="lc-rmtree-deep-"))
+        deep_bytes = rmtree_fixture.make_deep_rmtree(deep_tmp / "Deep Family.rmtree").read_bytes()
+        shutil.rmtree(deep_tmp, ignore_errors=True)
+        dee = Client(base_d, "dee")
+        s, _, r = dee.req("POST", "/api/upload-gedcom", raw=deep_bytes,
+                          headers={"Content-Type": "application/octet-stream", "X-Filename": "Deep%20Family.rmtree"})
+        fj = dee.wait()
+        _, _, mj = dee.get("/api/map-data")
+        _, _, gj = dee.get("/api/gedcom")
+        ancestors = mj["meta"].get("personCount")
+        check(s == 202 and gj.get("generations") == 6 and fj["state"] == "done",
+              f"upload with no generations param defaults to a 6-generation display ({gj.get('generations')})")
+        check(ancestors == 58 and mj["meta"].get("livingExcludedCount") == 4 and not mj["meta"].get("truncatedToMaxPeople"),
+              f"6 generations of the deep fixture plot 58 ancestors, 4 living excluded (the starting person's birthplace star aside) ({ancestors})")
+        s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"], "generations": 4})
+        dee.wait()
+        _, _, m4 = dee.get("/api/map-data")
+        check(s == 202 and m4["meta"].get("personCount") == 10,
+              f"re-rooting at 4 generations plots just the 10 deceased ancestors ({m4['meta'].get('personCount')})")
+        s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"]})
+        dee.wait()
+        _, _, mdef = dee.get("/api/map-data")
+        _, _, gdef = dee.get("/api/gedcom")
+        check(s == 202 and gdef.get("generations") == 4 and mdef["meta"].get("personCount") == 10,
+              "re-root without a generations value keeps the visitor's last choice")
+        s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"], "generations": 6})
+        dee.wait()
+        _, _, mdef = dee.get("/api/map-data")
+        check(s == 202 and mdef["meta"].get("personCount") == 58, "6 generations restores the full 58 ancestors")
+        s, _, r = dee.post("/api/gedcom/root", {"rootId": gj["rootId"], "generations": 8})
+        dee.wait()
+        _, _, m8 = dee.get("/api/map-data")
+        check(s == 202 and m8["meta"].get("truncatedToMaxPeople") == 120 and m8["meta"].get("personCount") == 58,
+              f"8 generations hits the 120-person cap and keeps whole generations ({m8['meta'].get('personCount')})")
+        s, _, r = dee.post("/api/session/clear", {})
+        check(s == 200 and r.get("cleared"), "deep-fixture session cleared")
+        js = Path(__file__).resolve().parent.parent.joinpath("web", "app.js").read_text(encoding="utf-8")
+        check(all(k in js for k in ("function scheduleRemap", "function selectionChanged", "function setPanelCollapsed",
+                                    "function renderMapSummary", "function showToast"))
+              and 'addEventListener("change"' in js and "gedcom-generations" in js,
+              "app.js rebuilds the map on a generations/person change and collapses the panel")
+        check("selectedRoot() ||" not in js and 'value || gedcom.rootId' in js
+              and "matches.unshift(matches.splice(rootAt, 1)[0])" in js,
+              "starting person stays selectable even when the 200-name picker cut-off hides them")
+        check("/Android/i.test(navigator.userAgent" in js and "input.accept" in js,
+              "file picker drops the extension filter on Android Chrome (it greys out .rmtree)")
+        check('id="start-panel"' in home and re.search(r'id="start-panel"[^>]*is-collapsed', home)
+              and 'id="gedcom-file"' in home and not re.search(r'id="gedcom-file"[^>]*accept=', home)
+              and 'id="gedcom-root-go"' not in home and "Update Map" not in home
+              and all(i in home for i in ('id="map-summary"', 'id="map-toast"', 'id="gedcom-busy"')),
+              "markup: panel starts collapsed, no hidden Update Map step, summary pill + toast + busy line present")
 
         # ------------------------------------------------------------------
         print("\n[9] local mode unchanged", flush=True)

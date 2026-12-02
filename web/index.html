@@ -25,13 +25,16 @@
       <p class="tagline"><em class="tagline-lead">Find out where you came from.</em> <span class="tagline-rest">Birthplaces, burial places and the paths between them.</span></p>
     </header>
 
+    <div id="map-summary" class="map-summary" role="status" aria-live="polite" hidden></div>
+    <div id="map-toast" class="map-toast" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="map-toast-text"></span></div>
+
     <div id="example-banner" class="example-banner" hidden>
       Example data shown. Load your FamilySearch GEDCOM to see your own family tree.
     </div>
 
-    <aside id="start-panel" class="start-panel" aria-label="Starting person">
-      <button type="button" id="start-toggle" class="start-toggle" aria-expanded="true" aria-controls="start-body">
-        <span id="start-title" class="start-toggle-title">Starting person</span>
+    <aside id="start-panel" class="start-panel is-collapsed" aria-label="Controls and starting person">
+      <button type="button" id="start-toggle" class="start-toggle" aria-expanded="false" aria-controls="start-body">
+        <span id="start-title" class="start-toggle-title">Controls</span>
         <span id="start-current" class="start-current">—</span>
         <span class="start-chevron" aria-hidden="true"></span>
       </button>
@@ -100,7 +103,7 @@
           <div id="gedcom-hero" class="gedcom-hero">
             <h2 id="gedcom-title" class="gedcom-title">Upload your family tree (.ged or .rmtree)</h2>
             <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-privacy">
-              <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED,.zip,.rmtree" hidden>
+              <input type="file" id="gedcom-file" hidden>
               <svg class="gedcom-drop-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span class="gedcom-drop-title">Drop your <code>.ged</code>, <code>.zip</code> or <code>.rmtree</code> file here, or click to choose a file</span>
               <span class="gedcom-drop-sub">GEDCOM, Ancestry’s <code>.zip</code> download, or a RootsMagic <code>.rmtree</code> file.</span>
@@ -118,12 +121,13 @@
             <div class="gedcom-update">
               <label class="gedcom-gens" for="gedcom-generations">Generations
                 <select id="gedcom-generations" class="start-select">
-                  <option value="2">2</option><option value="3">3</option><option value="4" selected>4</option>
-                  <option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option>
+                  <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+                  <option value="5">5</option><option value="6" selected>6</option><option value="7">7</option><option value="8">8</option>
                 </select>
               </label>
-              <button type="button" id="gedcom-root-go" class="ctrl-btn gedcom-go" disabled>Update Map</button>
             </div>
+            <p id="gedcom-busy" class="gedcom-busy" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="gedcom-busy-text">Rebuilding your map…</span></p>
+            <p class="gedcom-hint">The map updates as soon as you pick a generation count or a person.</p>
           </div>
 
           <button type="button" id="sample-btn" class="link-btn" hidden>Try sample map</button>
@@ -144,7 +148,7 @@
                 <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>. We strongly recommend starting with <strong>4 generations of ancestors</strong> and <strong>0 descendants</strong> for a fast first map (downloads in about a minute). Then click <strong>Import</strong>.</li>
                 <li>Once the download finishes, <strong>drop the <code>.rmtree</code> file RootsMagic saved straight here</strong> (no export needed). Or, if you prefer, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and drop the <code>.ged</code> file instead.</li>
               </ol>
-              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload.</p>
+              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload, and shows up to 6 generations of whatever your file holds (change it any time).</p>
               <p class="guide-src">Steps from <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic’s FamilySearch guide</a>.</p>
             </div>
             <div id="panel-anc" class="guide-panel" role="tabpanel" aria-labelledby="tab-anc" hidden>

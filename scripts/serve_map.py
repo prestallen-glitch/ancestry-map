@@ -550,6 +550,11 @@ def _flag(value: Any, default: bool) -> bool:
     return str(value).strip().lower() not in ("0", "false", "no", "off")
 
 
+# Uploaded trees are shown 6 generations deep unless the visitor picks otherwise: a 4-generation
+# download (the guide's recommendation) shows all of it, and a deeper file isn't cut to ~10 people
+# when parents/grandparents are living. ANCESTRY_MAP_MAX_PEOPLE still caps the size.
+DEFAULT_MAP_GENERATIONS = 6
+
 TREE_EXTS = (".ged", ".gedcom", ".rmtree")
 
 
@@ -1233,7 +1238,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         v = self.visitor()
         try:
-            generations = int(generations_q or 4)
+            generations = int(generations_q or DEFAULT_MAP_GENERATIONS)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             fmt, content, filename = sniff_upload(raw, filename)
@@ -1286,7 +1291,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({"ok": False, "error": "Upload a family tree file (.ged, .zip or .rmtree) first."}, 404)
             return
         try:
-            generations = int(payload.get("generations") or g.get("generations") or 4)
+            generations = int(payload.get("generations") or g.get("generations") or DEFAULT_MAP_GENERATIONS)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             root_birthplace = _flag(payload.get("includeRootBirthplace"), g.get("rootBirthplace", True))

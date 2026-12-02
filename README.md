@@ -221,8 +221,8 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `GET /api/health` | `{"ok": true, "mode": "local"\|"hosted"}` |
 | `GET /api/map-data` | The current visitor's map JSON (local: `web/data/ancestry_map_data.json`). |
 | `GET /api/map-standalone` | The current map as one self-contained HTML download. |
-| `POST /api/upload-gedcom` | Raw `.ged`, `.rmtree` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`; the format is detected from the bytes, optional `?generations=4&rootBirthplace=1`) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
-| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates (+ `rootBirthplace`); re-map from `{"rootId": "@I12@", "generations": 4, "includeRootBirthplace": true}`. |
+| `POST /api/upload-gedcom` | Raw `.ged`, `.rmtree` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`; the format is detected from the bytes, optional `?generations=6&rootBirthplace=1`; the default is 6) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
+| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates (+ `rootBirthplace`); re-map from `{"rootId": "@I12@", "generations": 6, "includeRootBirthplace": true}` (omit `generations` to keep the visitor's last choice; 6 if none). |
 | `POST /api/sample` | Hosted mode: show the sample map again. |
 | `GET /api/config` | Public client config: `{brand, hostedMode, tileConfig, poster}`. `GET /api/auth/status` also includes `tileConfig`. |
 | `GET /api/poster/status` | `$19` price, sizes (with PNG DPI/pixels), themes, `checkout {provider: unconfigured\|stripe\|paddle, live}`, `entitled`, `unlock {code, local}`, `defaultTitle`. |
@@ -240,7 +240,7 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
 ```bash
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (63 checks)
-python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (147 checks)
+python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (158 checks)
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, .rmtree parser, legal Markdown (103 checks)
 python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 ```
@@ -351,7 +351,15 @@ python3 scripts/geocode_places.py
 - Place names that fail an exact lookup are retried with leading sub-localities dropped (cemetery, township, and so on).
 - Please keep the default User-Agent if you query Nominatim, and do not bulk-geocode huge files in a tight loop.
 
-### Getting a GEDCOM file
+### Uploaded trees: generations, instant rebuild, mobile
+
+- An uploaded `.ged` / `.rmtree` / `.zip` is mapped with **6 generations by default** (the 120-person cap still applies and drops whole generations; a summary pill says when it did). The RootsMagic/FamilySearch download guide still recommends **4 generations** because that downloads fastest. Living relatives are excluded, so a 4-generation view of a young person can hold only ~10 plottable ancestors; 6 holds many more.
+- A pill on the map reads e.g. "58 ancestors · 6 generations · 77 places · 4 living excluded".
+- There is no Update Map button: changing **Generations**, picking another starting person, or toggling **Show my birthplace** rebuilds the map straight away, with a spinner in the panel, a toast on the map, and the controls locked until it finishes.
+- The control panel starts collapsed (a floating "☰ Controls" pill, or "Upload your tree" on a first hosted visit) and collapses again after every load so it never covers the map; the map refits its bounds.
+- The file picker has no extension filter on Android Chrome, which greys out `.rmtree` / unknown extensions; the type is validated on the server from the file's bytes.
+
+## Getting a GEDCOM file
 
 These are the steps the app's guide shows. They were checked against each official help page in December 2026.
 
