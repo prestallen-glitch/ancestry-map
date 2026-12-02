@@ -22,7 +22,7 @@
 4. In the **Starting person** panel → **FamilySearch Account**:
    - Open **App Key Setup**, paste a FamilySearch **App Key**, choose **Beta** or **Production**, then click **Save** (see "Get a FamilySearch App Key" below).
    - Click **Connect FamilySearch Account**, sign in on FamilySearch.org and accept.
-5. Back on the map you'll see *Signed in as …*. Click **Use my ID** (your own tree person) or type any person ID (e.g. `KWZX-DPL`, or several comma-separated), choose 2–6 generations and click **Build Map**.
+5. Back on the map you'll see *Signed in as …*. Click **Use my ID** (your own tree person) or type any person ID (e.g. `KWZX-DPL`, or several comma-separated), choose 2–8 generations (4 is a good first map) and click **Build Map**.
 
 The access token is kept in memory and in `~/.ancestry-map/session.json` (0600, removed on **Sign out**). Use `--no-session-file` to keep it in memory only. FamilySearch tokens expire after inactivity, at most 24 hours; then just connect again.
 
@@ -78,7 +78,7 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
   - Ancestry's export arrives as a **`.zip`**: upload the `.zip` directly (the first `.ged` inside is used; the unzipped size must stay under 2× the upload limit) or the unzipped `.ged`.
   - **Show my birthplace** (on by default) keeps a living starting person on the map as an anonymous **★ You (birthplace)** pin. See [Privacy: living people](#privacy-living-people).
   - A **searchable starting-person picker** lets you type a name or surname to find anyone in the file (up to 5,000 candidates).
-  - A **generations selector (2–8, default 6)** sets how far back to map.
+  - A **generations selector (2–8, default 4)** sets how far back to map.
   - Progress messages show each stage, including `Mapping places (i / n)…`.
   - **Download this map (HTML)** saves a self-contained standalone copy, and **Map another file** starts over.
   - **Privacy:** your uploaded `.ged` is stored in a private (`0600`) temporary file for your session only (so you can pick another starting person without re-uploading), and the map lives in that session's memory. Both are deleted automatically after **4 hours of inactivity**, when you click **Clear my data** or sign out, or when the server restarts. They're never shared with other visitors. Only public place-name → coordinate lookups are shared and cached.
@@ -220,8 +220,8 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `GET /api/health` | `{"ok": true, "mode": "local"\|"hosted"}` |
 | `GET /api/map-data` | The current visitor's map JSON (local: `web/data/ancestry_map_data.json`). |
 | `GET /api/map-standalone` | The current map as one self-contained HTML download. |
-| `POST /api/upload-gedcom` | Raw `.ged` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`, optional `?generations=6&rootBirthplace=1`) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
-| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates (+ `rootBirthplace`); re-map from `{"rootId": "@I12@", "generations": 6, "includeRootBirthplace": true}`. |
+| `POST /api/upload-gedcom` | Raw `.ged` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`, optional `?generations=4&rootBirthplace=1`) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
+| `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates (+ `rootBirthplace`); re-map from `{"rootId": "@I12@", "generations": 4, "includeRootBirthplace": true}`. |
 | `POST /api/sample` | Hosted mode: show the sample map again. |
 | `GET /api/config` | Public client config: `{brand, hostedMode, tileConfig, poster}`. `GET /api/auth/status` also includes `tileConfig`. |
 | `GET /api/poster/status` | `$19` price, sizes (with PNG DPI/pixels), themes, `checkout {provider: unconfigured\|stripe\|paddle, live}`, `entitled`, `unlock {code, local}`, `defaultTitle`. |
@@ -239,7 +239,7 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
 ```bash
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (63 checks)
-python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (131 checks)
+python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (132 checks)
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (80 checks)
 python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 ```
@@ -287,7 +287,7 @@ This writes `data/parsed_tree.json` with `isExampleSource: false` and a `grandpa
 
 ## Use your FamilySearch tree
 
-1. Export a GEDCOM (about 6–8 generations is a good first try). See [Getting a GEDCOM file](#getting-a-gedcom-file) for FamilySearch (via RootsMagic 12 Essentials), Ancestry and MyHeritage.
+1. Export a GEDCOM (start with 4 ancestor generations and 0 descendants for a fast first map). See [Getting a GEDCOM file](#getting-a-gedcom-file) for FamilySearch (via RootsMagic 12 Essentials), Ancestry and MyHeritage.
 2. Copy the `.ged` file into `data/`, for example `data/my_family.ged`.
 3. Parse and geocode:
 
@@ -325,8 +325,10 @@ These are the steps the app's guide shows. They were checked against each offici
 1. Download RootsMagic Essentials (Windows or Mac) and open it.
 2. Click **File** (or **Home**) → **Create a New RootsMagic file** → **Download from an Online Tree** → **FamilySearch**.
 3. Name the file, click **Create File**, and sign in to FamilySearch in the browser window that opens.
-4. Choose **Me** or **The FamilySearch person with this ID**, set the ancestor generations (descendants `0` keeps it fast), then click **Import**.
+4. Choose **Me** or **The FamilySearch person with this ID**. We strongly recommend starting with **4 generations of ancestors** and **0 descendants** for a fast first map (downloads in about a minute). Then click **Import**.
 5. Click **File** → **Export Data** → **GEDCOM File** and save the `.ged`.
+
+Note: RootsMagic also downloads every ancestor's siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload.
 
 **Ancestry**. Source: [Ancestry Support: Uploading and Downloading Trees](https://help.ancestry.com/hc/en-us/articles/53933352542867-Uploading-and-Downloading-Trees). Only the tree's owner can export.
 1. Click the **Trees** tab and select your tree.

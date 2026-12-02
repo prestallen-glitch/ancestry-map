@@ -481,8 +481,15 @@ def main() -> int:
         # Export guides, verified against the official help pages (Dec 2026).
         check(all(s in home for s in ("RootsMagic 12 Essentials", "Create a New RootsMagic file", "Download from an Online Tree",
                                       "The FamilySearch person with this ID", "Export Data", "GEDCOM File",
-                                      "rootsmagic.com/familysearch/download-tree")),
-              "FamilySearch guide: verified RootsMagic 12 Essentials download + GEDCOM export steps")
+                                      "rootsmagic.com/familysearch/download-tree",
+                                      "4 generations of ancestors", "0 descendants",
+                                      "RootsMagic also downloads every ancestor", "700–1,000+",
+                                      "filters down to your direct ancestors")),
+              "FamilySearch guide: verified RootsMagic 12 Essentials steps + 4-generation recommendation and sibling-download note")
+        check('id="start-generations"' in home and 'id="gedcom-generations"' in home
+              and home.count('value="4" selected') == 2 and 'value="6" selected' not in home
+              and all(f'value="{n}"' in home for n in range(2, 9)),
+              "generation selectors default to 4 and still offer 2–8")
         check(all(s in home for s in ("Tree Settings", "Manage your tree", "Export tree", "Download Your GEDCOM File",
                                       ".zip", "help.ancestry.com")),
               "Ancestry guide: More → Tree Settings → Manage your tree → Export tree → Download Your GEDCOM File (zip)")

@@ -620,6 +620,17 @@ body {
   font-size: 0.72rem;
 }
 
+.guide-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--gold);
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  border-radius: 0 8px 8px 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--cream-dim);
+}
+
 .slider-caption {
   margin-top: 6px;
 }

@@ -1086,7 +1086,7 @@
   const gedcom = {
     people: [],
     rootId: null, // person the current map starts from
-    generations: 6, // generations of the current map
+    generations: 4, // generations of the current map
     loaded: false,
     filename: "",
     totalPeople: 0,
@@ -1107,7 +1107,7 @@
   }
 
   function updateGedcomDirty() {
-    const gens = Number(panelEl("gedcom-generations").value) || 6;
+    const gens = Number(panelEl("gedcom-generations").value) || 4;
     const changed = !!selectedRoot() && (selectedRoot() !== gedcom.rootId || gens !== gedcom.generations);
     panelEl("gedcom-root-go").disabled = panel.building || !changed;
   }
@@ -1212,7 +1212,7 @@
     setBuilding(true);
     setPanelStatus("Uploading " + file.name + "…", "running");
     try {
-      const generations = Number(panelEl("gedcom-generations").value) || 6;
+      const generations = Number(panelEl("gedcom-generations").value) || 4;
       const response = await fetch("/api/upload-gedcom?generations=" + encodeURIComponent(generations) +
         "&rootBirthplace=" + (showBirthplace() ? "1" : "0"), {
         method: "POST",
@@ -1245,7 +1245,7 @@
 
   async function remapGedcom() {
     const rootId = selectedRoot();
-    const generations = Number(panelEl("gedcom-generations").value) || 6;
+    const generations = Number(panelEl("gedcom-generations").value) || 4;
     if (!rootId) return;
     setBuilding(true);
     setPanelStatus("Reading family tree…", "running");
@@ -1424,7 +1424,7 @@
       panelEl("start-toggle").setAttribute("aria-expanded", "true");
     }
     if (hosted && state.data && state.data.isExampleData && !panel.genTouched) {
-      panelEl("start-generations").value = "6"; // sensible first map for newcomers
+      panelEl("start-generations").value = "4"; // sensible first map for newcomers
     }
     showExampleBanner(!!(state.data && state.data.isExampleData));
   }

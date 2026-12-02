@@ -118,8 +118,8 @@
             <div class="gedcom-update">
               <label class="gedcom-gens" for="gedcom-generations">Generations
                 <select id="gedcom-generations" class="start-select">
-                  <option value="2">2</option><option value="3">3</option><option value="4">4</option>
-                  <option value="5">5</option><option value="6" selected>6</option><option value="7">7</option><option value="8">8</option>
+                  <option value="2">2</option><option value="3">3</option><option value="4" selected>4</option>
+                  <option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option>
                 </select>
               </label>
               <button type="button" id="gedcom-root-go" class="ctrl-btn gedcom-go" disabled>Update Map</button>
@@ -136,14 +136,15 @@
               <button type="button" role="tab" id="tab-mh" class="guide-tab" aria-selected="false" aria-controls="panel-mh" data-tab="mh" tabindex="-1">MyHeritage</button>
             </div>
             <div id="panel-fs" class="guide-panel" role="tabpanel" aria-labelledby="tab-fs">
-              <p class="guide-time">Free, about 5 minutes the first time (with RootsMagic 12 Essentials)</p>
+              <p class="guide-time">Free, about 5 minutes the first time (with RootsMagic 12 Essentials). Start with 4 ancestor generations and the tree itself downloads in about a minute.</p>
               <ol>
                 <li>Download the free <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic Essentials</a> (Windows or Mac) and open it.</li>
                 <li>Click <strong>File</strong> (or <strong>Home</strong>) → <strong>Create a New RootsMagic file</strong> → <strong>Download from an Online Tree</strong> → <strong>FamilySearch</strong>.</li>
                 <li>Name the file, choose a folder, click <strong>Create File</strong>, and sign in to FamilySearch when your browser opens.</li>
-                <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>, pick how many ancestor generations (4–6 is a great start; set descendants to <code>0</code> to keep it fast), and click <strong>Import</strong>.</li>
+                <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>. We strongly recommend starting with <strong>4 generations of ancestors</strong> and <strong>0 descendants</strong> for a fast first map (downloads in about a minute). Then click <strong>Import</strong>.</li>
                 <li>Once finished, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and save the <code>.ged</code> file, then drop it here.</li>
               </ol>
+              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload.</p>
               <p class="guide-src">Steps from <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic’s FamilySearch guide</a>.</p>
             </div>
             <div id="panel-anc" class="guide-panel" role="tabpanel" aria-labelledby="tab-anc" hidden>

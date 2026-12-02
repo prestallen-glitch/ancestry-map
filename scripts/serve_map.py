@@ -1186,7 +1186,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         v = self.visitor()
         try:
-            generations = int(generations_q or 6)
+            generations = int(generations_q or 4)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             text = decode_upload(raw)
@@ -1231,7 +1231,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({"ok": False, "error": "Upload a GEDCOM file first."}, 404)
             return
         try:
-            generations = int(payload.get("generations") or g.get("generations") or 6)
+            generations = int(payload.get("generations") or g.get("generations") or 4)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             root_birthplace = _flag(payload.get("includeRootBirthplace"), g.get("rootBirthplace", True))
