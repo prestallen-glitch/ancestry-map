@@ -27,8 +27,10 @@ Pipeline
                    auto    = oauth when signed in, otherwise browser if available.
 
 --generations N  = N generations in total, counting the starting person(s) as
-                   Gen 0:  Gen 0 .. Gen N-1.   (default 4: starting person,
-                   parents, grandparents, great-grandparents.)
+                   Gen 0:  Gen 0 .. Gen N-1.   (default 6 = Gen 0..5: you, parents,
+                   grandparents, great-, 2nd great- and 3rd great-grandparents,
+                   i.e. five ancestor generations above you. The web UI says
+                   "5 ancestor gens (to 3rd great-grandparents)" for N=6.)
                    Starting from the four grandparents with N=4 gives their
                    Gen 0..3 = 4 + 8 + 16 + 32 = 60 ancestors.
 
@@ -494,7 +496,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=__doc__,
     )
     parser.add_argument("--ids", required=True, help="One or more comma-separated FamilySearch person IDs, e.g. KWZX-DPL or KWZX-DPL,KWZX-DP5")
-    parser.add_argument("--generations", type=int, default=4, help="Total generations including the starting person: Gen 0..N-1 (default 4).")
+    parser.add_argument("--generations", type=int, default=6, help="Total levels including the starting person: Gen 0..N-1 (default 6 = Gen 0..5: five ancestor generations, through 3rd great-grandparents).")
     parser.add_argument("--refresh", action="store_true", help="Re-fetch every person from FamilySearch instead of using the cache.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output map JSON (default web/data/ancestry_map_data.json).")
     parser.add_argument("--standalone", action="store_true", help="Also regenerate ancestry_map_standalone.html.")

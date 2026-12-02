@@ -2,7 +2,7 @@
 
 *Find out where you came from.*  ·  <https://lineagecompass.com>  ·  support@lineagecompass.com
 
-**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines, a **"You (birthplace)" star** for the starting person, **Filter lines** (paternal / maternal / each grandparent's line) and a **double-ended timeline slider** for any time frame (e.g. 1800 – 1850). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
+**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines, a **"You (birthplace)" star** for the starting person, and a single **timeline slider** (drag or Play to watch the family build up through time). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
 
 - **Live demo / hosted site:** <https://ancestry-map.onrender.com>. It opens on an **upload-first landing page**: drop a `.ged` file and get a map, no account or install needed.
 - **Printable poster ($19):** a free watermarked preview of a frame-worthy 18×24 or 24×36 in poster, with full-resolution SVG / 300 DPI PNG / vector PDF downloads once unlocked (see *Printable posters*).
@@ -22,7 +22,7 @@
 4. In the **Starting person** panel → **FamilySearch Account**:
    - Open **App Key Setup**, paste a FamilySearch **App Key**, choose **Beta** or **Production**, then click **Save** (see "Get a FamilySearch App Key" below).
    - Click **Connect FamilySearch Account**, sign in on FamilySearch.org and accept.
-5. Back on the map you'll see *Signed in as …*. Click **Use my ID** (your own tree person) or type any person ID (e.g. `KWZX-DPL`, or several comma-separated), choose 2–8 generations (4 is a good first map) and click **Build Map**.
+5. Back on the map you'll see *Signed in as …*. Click **Use my ID** (your own tree person) or type any person ID (e.g. `KWZX-DPL`, or several comma-separated), choose how many ancestor generations (default: 5, to 3rd great-grandparents) and click **Build Map**.
 
 The access token is kept in memory and in `~/.ancestry-map/session.json` (0600, removed on **Sign out**). Use `--no-session-file` to keep it in memory only. FamilySearch tokens expire after inactivity, at most 24 hours; then just connect again.
 
@@ -79,7 +79,7 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
   - **RootsMagic `.rmtree` files upload natively** (RootsMagic 8–12 SQLite databases): after RootsMagic downloads your FamilySearch tree, drop the `.rmtree` straight in, with no GEDCOM export step. See [RootsMagic .rmtree import](#rootsmagic-rmtree-import).
   - **Show my birthplace** (on by default) keeps a living starting person on the map as an anonymous **★ You (birthplace)** pin. See [Privacy: living people](#privacy-living-people).
   - A **searchable starting-person picker** lets you type a name or surname to find anyone in the file (up to 5,000 candidates).
-  - A **generations selector (2–8, default 4)** sets how far back to map.
+  - An **ancestor-generations selector** (2–7, **default 5 = to 3rd great-grandparents**) sets how far back to map.
   - Progress messages show each stage, including `Mapping places (i / n)…`.
   - **Download this map (HTML)** saves a self-contained standalone copy, and **Map another file** starts over.
   - **Privacy:** your uploaded `.ged` is stored in a private (`0600`) temporary file for your session only (so you can pick another starting person without re-uploading), and the map lives in that session's memory. Both are deleted automatically after **4 hours of inactivity**, when you click **Clear my data** or sign out, or when the server restarts. They're never shared with other visitors. Only public place-name → coordinate lookups are shared and cached.
@@ -88,7 +88,7 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
   - **Privacy Policy** (`/privacy`) and **Terms of Service** (`/terms`) are linked in the panel and the timeline footer. They're rendered from the drafts in `docs/ops/` and still contain `[PLACEHOLDER]` fields for attorney review.
 - **Connect FamilySearch → Map My Tree** (optional): one click maps the signed-in person's own tree, or type any person ID. The **sign-in UI is hidden automatically while `FAMILYSEARCH_CLIENT_ID` is not configured** (the landing page is upload-only), and **appears by itself once the variable is set** (no code change; just redeploy/restart).
 - **Show sample map** returns to the demo family.
-- Hidden in hosted mode: App Key Setup, the developer browser fallback and the box owner's grandparent quick picks.
+- Hidden in hosted mode: App Key Setup, and the developer browser fallback.
 
 **How visitors are kept apart.** Each browser gets a random 256-bit `ancestry_session` cookie (`HttpOnly; SameSite=Lax`, plus `Secure` on https). The server keeps that visitor's OAuth state, access token, build progress, uploaded file and generated map **in memory**, keyed by the cookie. Visitors never share or overwrite each other's maps, so nobody sees someone else's living relatives. Idle sessions expire after `SESSION_TTL_HOURS` (default 4) and their temp files are deleted. **Sign out** also clears that visitor's map and upload. FamilySearch builds run in a throwaway temp directory (no person caches are kept on the server). The only shared file is `data/geocode_cache.json`, which holds public place names → coordinates and no personal records.
 
@@ -197,7 +197,7 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | Flag | Meaning |
 | --- | --- |
 | `--ids` | One or more comma-separated FamilySearch person IDs (`XXXX-XXX`). |
-| `--generations N` | Total generations **including the starting person(s)**: Gen 0 … Gen N-1 (default 4, max 10; >8 is stitched from several API calls). |
+| `--generations N` | Total generations **including the starting person(s)**: Gen 0 … Gen N-1 (default 6 = Gen 0..5, i.e. five ancestor generations; max 10; >8 is stitched from several API calls). |
 | `--source auto\|oauth\|browser` | `oauth` = your connected account (token from the running app's saved session). `browser` = developer fallback that reads through a locally signed-in Chromium with remote debugging. `auto` = oauth if signed in, otherwise browser if one is available. |
 | `--refresh` | Ignore cached person records and re-fetch. |
 | `--output PATH` | Map JSON (default `web/data/ancestry_map_data.json`). |
@@ -307,7 +307,7 @@ If you omit `--input`, the parser uses the first non-sample `.ged` file in `data
 
 ### RootsMagic .rmtree import
 
-`scripts/parse_rmtree.py` reads a RootsMagic 8–12 database directly with Python's built-in `sqlite3`. It produces the same tree as `parse_gedcom.py`, so the living filter, ★ birthplace, Filter lines, Place Health and posters all work the same.
+`scripts/parse_rmtree.py` reads a RootsMagic 8–12 database directly with Python's built-in `sqlite3`. It produces the same tree as `parse_gedcom.py`, so the living filter, ★ birthplace, Place Health and posters all work the same.
 
 ```bash
 python3 scripts/parse_rmtree.py --input "My Family.rmtree" --max-generations 5 --output data/parsed_tree.json
@@ -353,8 +353,8 @@ python3 scripts/geocode_places.py
 
 ### Uploaded trees: generations, instant rebuild, mobile
 
-- An uploaded `.ged` / `.rmtree` / `.zip` is mapped with **6 generations by default** (the 120-person cap still applies and drops whole generations; a summary pill says when it did). The RootsMagic/FamilySearch download guide still recommends **4 generations** because that downloads fastest. Living relatives are excluded, so a 4-generation view of a young person can hold only ~10 plottable ancestors; 6 holds many more.
-- A pill on the map reads e.g. "58 ancestors · 6 generations · 77 places · 4 living excluded".
+- **Depth, in plain English.** Gen 0 is you, Gen 1 parents, Gen 2 grandparents, Gen 3 great-grandparents, Gen 4 2nd great-, Gen 5 **3rd great-grandparents**. The UI counts *ancestor generations above you* and the API's `generations` parameter counts levels *including you*, so it is one more: the default `generations=6` is shown as **"5 ancestor gens (to 3rd great-grandparents)"**. Dropdown (identical for uploads and FamilySearch builds): `2 ancestor gens (to grandparents)` · `3 … (to great-grandparents)` · `4 … (to 2nd great-grandparents)` · **`5 ancestor gens (to 3rd great-grandparents)` (default)** · `6 … (to 4th great-grandparents)` · `7 … (to 5th great-grandparents)` (API values 3–8). The 120-person cap still applies and drops whole generations; the pill says when it did. The RootsMagic/FamilySearch download guide still recommends a 4-generation download because it is fastest. Living relatives are excluded, so a shallow view of a young person can hold only ~10 plottable ancestors; 5 ancestor gens holds many more.
+- A pill on the map reads e.g. "58 ancestors · 5 ancestor gens (to 3rd great-grandparents) · 77 places · 4 living excluded".
 - There is no Update Map button: changing **Generations**, picking another starting person, or toggling **Show my birthplace** rebuilds the map straight away, with a spinner in the panel, a toast on the map, and the controls locked until it finishes.
 - The control panel starts collapsed (a floating "☰ Controls" pill, or "Upload your tree" on a first hosted visit) and collapses again after every load so it never covers the map; the map refits its bounds.
 - The file picker has no extension filter on Android Chrome, which greys out `.rmtree` / unknown extensions; the type is validated on the server from the file's bytes.
@@ -446,20 +446,18 @@ The **Place Health · N** pill opens a drawer with All / Unstandardized / Missin
 - Layer toggles, a generation legend, and a **Fit visible ancestors** button.
 - **★ You (birthplace)**: the starting person's birthplace, when it's enabled (see Privacy).
 
-### Filter lines
+### Family-line metadata (no UI)
 
-Every person, marker and line is tagged with `side` (`paternal` / `maternal` / `both` for pedigree collapse / `root`), a primary `branchId` and all their `branchIds`. With one starting person, the lines are the four grandparent lines: **FF** Father's Father, **FM** Father's Mother, **MF** Mother's Father, **MM** Mother's Mother. A side-level `paternal` / `maternal` line stands in when a grandparent is unknown. With several starting people (e.g. four grandparents), each one gets their own line (`line1`…). The map JSON has a summary, `branches: [{id, label, side, surname, color, count}]`. Labels use deceased ancestors' surnames only.
-
-The **Filter lines** panel has just three choices, anchored on you: **All / Paternal / Maternal** (each Paternal/Maternal pill shows its ancestor count; the per-grandparent chips were removed because they pulled focus off the starting person). Pedigree-collapse ancestors (on both sides) and the ★ stay visible on either side. It filters the markers, lines, ancestor/connection counts, Place Health list and timeline playback, including in the standalone HTML. The ★ anchor always stays visible. On phones, the **Lines** button in the timeline opens the panel as a bottom sheet.
+Every person, marker and line is still tagged with `side` (`paternal` / `maternal` / `both` for pedigree collapse / `root`), a primary `branchId` and all their `branchIds` (the map JSON has a `branches` summary; posters use it for colours). The interactive Filter lines UI was removed to keep the template minimal; the full version (dual-handle timeline, All/Paternal/Maternal filter) is preserved at git tag `archive/pre-simplify-v1`.
 
 ### Timeline
 
-The timeline is a **double-ended range slider**: drag the left (start) and right (end) handles to pick a time frame, e.g. **1800 – 1850**.
+The timeline is **one slider**: drag it (or press **Play**) to show everything up to that year. It starts at the latest year, so the full timeline is visible.
 
-- The readout shows `start – end`, plus "Full span" or "N-year window". A filled track marks the window, and the handle you grab stays on top when the two meet.
-- A marker shows when its year falls inside the window. A life path or parent line shows when its years overlap the window, and grows toward the newer end while the end handle is before it. Undated places show only at full span.
-- **Full span** resets both handles. **Play** sweeps the end year forward from the earliest year at full span; with a narrower window, it slides the whole window forward. Pause and a speed control (0.5×–4×) are next to it.
-- Keyboard: Space plays or pauses; Left/Right arrows shift the window one year (Shift+arrow: 10 years). Each handle is a native range input, so it works with touch and screen readers.
+- The big readout is the year; the hint under it says "Full timeline" or "Drag or press Play".
+- A marker shows when its year is on or before the slider's year. A life path or parent line grows toward its newer end while the slider is before it. Undated places show only at the full timeline.
+- **Play** builds the story up from the earliest year to the latest (or continues from where the slider is), then stops; **Reset** returns to the full timeline. A speed control (0.5×–4×) sits next to them.
+- Keyboard: Space plays or pauses; Left/Right arrows step the year (Shift+arrow: 10 years). The slider is a native range input, so it works with touch and screen readers.
 
 ## Project layout
 

@@ -127,10 +127,6 @@ body {
   overflow-y: auto;
 }
 
-.lines-toggle {
-  display: none;
-}
-
 .side-panel h2 {
   margin: 0 0 10px;
   font-family: var(--serif);
@@ -363,73 +359,46 @@ body {
   white-space: nowrap;
 }
 
-/* Double-ended timeline: two range inputs share one track; only the thumbs take pointer events. */
-.range-dual {
-  --lo: 0%;
-  --hi: 100%;
-  position: relative;
-  height: 28px;
-  touch-action: none;
-}
-
-.range-track,
-.range-fill {
-  position: absolute;
-  top: 50%;
-  height: 4px;
-  margin-top: -2px;
-  border-radius: 999px;
-  pointer-events: none;
-}
-
-.range-track {
-  left: 0;
-  right: 0;
-  background: rgba(139, 122, 104, 0.45);
-}
-
-.range-fill {
-  left: var(--lo);
-  right: calc(100% - var(--hi));
-  background: linear-gradient(90deg, var(--copper), var(--gold));
-  box-shadow: 0 0 10px rgba(212, 178, 106, 0.35);
-}
-
-.range-input {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
+/* Single timeline slider: drag to choose the year; everything up to it is shown. */
+.year-slider {
+  --fill: 100%;
   width: 100%;
   height: 28px;
   margin: 0;
   appearance: none;
   -webkit-appearance: none;
   background: transparent;
-  pointer-events: none;
+  touch-action: none;
+  cursor: pointer;
   outline: none;
 }
 
-.range-input.is-top {
-  z-index: 3;
+.year-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, var(--copper), var(--gold)) 0 0 / var(--fill) 100% no-repeat,
+    rgba(139, 122, 104, 0.45);
 }
 
-.range-input::-webkit-slider-runnable-track {
-  height: 28px;
-  background: transparent;
+.year-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(139, 122, 104, 0.45);
 }
 
-.range-input::-moz-range-track {
-  height: 28px;
-  background: transparent;
+.year-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--copper), var(--gold));
 }
 
-.range-input::-webkit-slider-thumb {
+.year-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  pointer-events: auto;
   width: 22px;
   height: 22px;
-  margin-top: 3px;
+  margin-top: -9px;
   border-radius: 50%;
   background: var(--cream);
   border: 3px solid var(--gold);
@@ -437,8 +406,7 @@ body {
   cursor: grab;
 }
 
-.range-input::-moz-range-thumb {
-  pointer-events: auto;
+.year-slider::-moz-range-thumb {
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -448,24 +416,19 @@ body {
   cursor: grab;
 }
 
-.range-input:active::-webkit-slider-thumb {
+.year-slider:active::-webkit-slider-thumb {
   cursor: grabbing;
   transform: scale(1.08);
 }
 
-.range-input:focus-visible::-webkit-slider-thumb {
+.year-slider:focus-visible::-webkit-slider-thumb {
   outline: 2px solid var(--cream);
   outline-offset: 2px;
 }
 
-.range-input:focus-visible::-moz-range-thumb {
+.year-slider:focus-visible::-moz-range-thumb {
   outline: 2px solid var(--cream);
   outline-offset: 2px;
-}
-
-.year-value .yr-dash {
-  margin: 0 0.12em;
-  color: var(--gold);
 }
 
 .year-value {
@@ -476,59 +439,6 @@ body {
 .ctrl-btn:disabled {
   opacity: 0.45;
   cursor: default;
-}
-
-/* ---------- Family-line filter ---------- */
-.lines-summary {
-  margin-left: 4px;
-  color: var(--stone);
-  font-family: var(--sans);
-  font-size: 0.68rem;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-}
-
-.line-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.line-pill {
-  padding: 4px 10px;
-  border: 1px solid rgba(212, 178, 106, 0.45);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--cream-dim);
-  font-family: var(--sans);
-  font-size: 0.74rem;
-  cursor: pointer;
-}
-
-.line-pill.is-active {
-  background: var(--gold);
-  border-color: var(--gold);
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.line-pill:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-
-.line-n {
-  margin-left: 3px;
-  opacity: 0.75;
-  font-size: 0.7rem;
-}
-
-.lines-hint {
-  margin: 0;
-  color: var(--stone);
-  font-size: 0.72rem;
-  line-height: 1.35;
 }
 
 /* ---------- "You" birthplace anchor ---------- */
@@ -756,14 +666,16 @@ body {
   color: var(--stone);
 }
 
-.start-label-quick {
-  margin-top: 12px;
-}
-
 .start-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+#start-generations {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 .start-row-actions {
@@ -799,7 +711,6 @@ body {
 
 .start-input:focus,
 .start-select:focus,
-.quick-pick:focus-visible,
 .start-toggle:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
@@ -809,8 +720,7 @@ body {
   min-width: 108px;
 }
 
-.start-build:disabled,
-.quick-pick:disabled {
+.start-build:disabled {
   opacity: 0.55;
   cursor: progress;
 }
@@ -826,34 +736,6 @@ body {
 
 .start-refresh input {
   accent-color: var(--gold);
-}
-
-.quick-picks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.quick-pick {
-  padding: 5px 10px;
-  background: transparent;
-  color: var(--cream);
-  border: 1px solid rgba(212, 178, 106, 0.45);
-  border-radius: 999px;
-  font: 400 0.78rem var(--sans);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.quick-pick:hover:not(:disabled) {
-  background: var(--gold-soft);
-  border-color: var(--gold);
-}
-
-.quick-pick-all {
-  background: var(--gold-soft);
-  border-color: var(--gold);
-  font-weight: 500;
 }
 
 .start-progress {
@@ -1198,11 +1080,15 @@ body {
 }
 
 .gedcom-gens {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  gap: 5px;
+  width: 100%;
   font-size: 0.78rem;
   color: var(--cream-dim);
+}
+
+.gedcom-gens .start-select {
+  width: 100%;
 }
 
 .gedcom-hint {
@@ -1494,7 +1380,7 @@ body {
   }
 
   .map-toast {
-    top: 148px;
+    top: 160px;
     max-width: calc(100vw - 20px);
   }
 
@@ -1517,22 +1403,6 @@ body {
 
   .side-panel {
     display: none;
-  }
-
-  .lines-toggle:not([hidden]) {
-    display: inline-block;
-  }
-
-  .side-panel.is-open {
-    display: block;
-    top: auto;
-    left: 10px;
-    right: 10px;
-    bottom: 200px;
-    width: auto;
-    max-height: 46vh;
-    overflow-y: auto;
-    z-index: 650;
   }
 
   .timeline {
@@ -2237,7 +2107,28 @@ body.poster-open {
 @media (max-width: 860px) {
   /* Phones: the floating pills would cover the open panel, so show them when it's collapsed. */
   #app:has(#start-toggle[aria-expanded="true"]) .poster-btn,
+  #app:has(#start-toggle[aria-expanded="true"]) .map-toast,
   #app:has(#start-toggle[aria-expanded="true"]) .ph-pill {
     display: none;
+  }
+}
+
+/* Phones: a slim timeline bar (instructions and the living note live elsewhere on small screens). */
+@media (max-width: 860px) {
+  .slider-hint,
+  .timeline .living-note {
+    display: none;
+  }
+  .timeline {
+    gap: 4px;
+    padding: 8px 12px 6px;
+  }
+  .slider-caption {
+    margin-top: 0;
+    text-align: center;
+  }
+  .ph-pill,
+  .poster-btn {
+    bottom: 196px;
   }
 }

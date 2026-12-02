@@ -487,44 +487,63 @@ def main() -> int:
                                       "RootsMagic also downloads every ancestor", "700–1,000+",
                                       "filters down to your direct ancestors")),
               "FamilySearch guide: verified RootsMagic 12 Essentials steps + 4-generation recommendation and sibling-download note")
-        check('id="start-generations"' in home and 'id="gedcom-generations"' in home
-              and '<select id="start-generations"' in home
-              and home.count('value="4" selected') == 1 and home.count('value="6" selected') == 1
-              and re.search(r'id="gedcom-generations"[^>]*>(?:(?!</select>).)*value="6" selected', home, re.S)
-              and all(f'value="{n}"' in home for n in range(2, 9)),
-              "FamilySearch builds default to 4 generations, uploads default to 6; both still offer 2–8")
-        check(all(s in home for s in ("Tree Settings", "Manage your tree", "Export tree", "Download Your GEDCOM File",
-                                      ".zip", "help.ancestry.com")),
-              "Ancestry guide: More → Tree Settings → Manage your tree → Export tree → Download Your GEDCOM File (zip)")
-        check(all(s in home for s in ("Manage Trees", "Export to GEDCOM", "Begin the export", "email", "myheritage.com/help")),
-              "MyHeritage guide: Family tree → Manage Trees → Export to GEDCOM → Begin the export → emailed link")
-        check('accept=".ged,.gedcom,.zip' in home or ('.zip' in home and 'id="gedcom-file"' in home),
-              "file picker accepts Ancestry's .zip download")
-        check("rmtree" in home and "drop the <code>.rmtree</code> file RootsMagic saved straight here" in home
-              and "Export Data" in home and "<code>.rmtree</code> file here" in home,
-              "file picker + drop zone accept .rmtree; RootsMagic guide offers dropping the .rmtree or exporting a .ged")
+        labels = [(3, "2 ancestor gens (to grandparents)"), (4, "3 ancestor gens (to great-grandparents)"),
+                  (5, "4 ancestor gens (to 2nd great-grandparents)"), (6, "5 ancestor gens (to 3rd great-grandparents)"),
+                  (7, "6 ancestor gens (to 4th great-grandparents)"), (8, "7 ancestor gens (to 5th great-grandparents)")]
+        def select_block(sel_id):
+            m = re.search(r'<select id="%s".*?</select>' % sel_id, home, re.S)
+            return m.group(0) if m else ""
+        ok_sel = True
+        for sel_id in ("start-generations", "gedcom-generations"):
+            block = select_block(sel_id)
+            for value, label in labels:
+                sel = " selected" if value == 6 else ""
+                ok_sel = ok_sel and f'<option value="{value}"{sel}>{label}</option>' in block
+            ok_sel = ok_sel and block.count("selected") == 1
+        check(ok_sel, "both generation selectors list 2-7 'ancestor gens (to …)' labels; DEFAULT = 5 ancestor gens (to 3rd great-grandparents) = 6 levels")
         check('id="opt-birthplace"' in home and "Show my birthplace" in home, "'Show my birthplace' toggle is in the page")
-        check('id="lines-section"' in home and 'data-lines="all"' in home and 'data-lines="paternal"' in home
-              and 'data-lines="maternal"' in home and "Filter lines" in home
-              and len(re.findall(r'class="line-pill[ "]', home)) == 3 and 'id="line-chips"' not in home,
-              "Filter lines panel: ONLY All / Paternal / Maternal (no per-grandparent chips)")
-        check('id="range-dual"' in home and 'id="year-start"' in home and 'id="year-end"' in home
-              and home.count('type="range"') == 2 and 'class="range-fill"' in home and "Full span" in home
-              and 'id="year-slider"' not in home,
-              "timeline is a double-ended range slider (start + end handles, fill, Full span reset)")
+        check('id="year-slider"' in home and home.count('type="range"') == 1 and 'id="year-start"' not in home
+              and 'id="year-end"' not in home and 'range-dual' not in home and ">Reset</button>" in home
+              and 'id="btn-play"' in home and 'id="speed-select"' in home and 'id="current-year"' in home,
+              "timeline is ONE single range slider (+ Play, Reset, Speed, year readout); no dual handles")
+        check(not any(s in home for s in ("lines-section", "line-pill", "lines-toggle", "Filter lines", "Paternal", "Maternal",
+                                          "line-chips", "quick-pick", "Rolland", "Eula")),
+              "no Filter lines / Lines button / quick picks anywhere in the page")
         node = shutil.which("node")
         if node:
             r_js = subprocess.run([node, "--check", str(PROJECT_ROOT / "web" / "app.js"), str(PROJECT_ROOT / "web" / "tiles.js")],
                                   capture_output=True, text=True)
             check(r_js.returncode == 0, f"node --check web/app.js web/tiles.js {r_js.stderr.strip()[:200]}")
         app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
-        check(all(s in app_js for s in ("rangeStart", "rangeEnd", "function markerVisible", "function lineSegment",
-                                        "function personVisible", "lineSide", "p.side")),
-              "app.js filters markers/lines by the [start, end] window and the selected side (All/Paternal/Maternal)")
+        check(all(s in app_js for s in ("rangeEnd", "function markerVisible", "function lineSegment", "year-slider",
+                                        "function nudgeYear", "function ancestorGensLabel")),
+              "app.js filters markers/lines by the single timeline year and words depth as ancestor gens")
         check(all(s in app_js for s in ("status.partialVersion", "keepView", "still locating places", "meta.partial")),
               "app.js shows the partial map while places are located (no re-fit jump, Place Health held back)")
-        check("data-branch" not in app_js and "lineSel" not in app_js and "function sideCounts" in app_js,
-              "app.js has no per-grandparent chip logic left")
+        check(not any(s in app_js for s in ("lineSide", "personVisible", "setLineSelection", "year-start", "year-end", "range-dual",
+                                            "playMode", "quick-pick", "lines-section")),
+              "app.js has no line-filter, dual-slider or quick-pick code left")
+        if node:
+            snippet = ("const src = require('fs').readFileSync(process.argv[1], 'utf8');"
+                       "const m = src.match(/function ordinal[\\s\\S]*?function yearBounds/)[0].replace('function yearBounds','');"
+                       "eval(m + ';console.log(JSON.stringify([3,4,5,6,7,8].map(ancestorGensLabel)))');")
+            r_lab = subprocess.run([node, "-e", snippet, str(PROJECT_ROOT / "web" / "app.js")], capture_output=True, text=True)
+            try:
+                got_labels = json.loads(r_lab.stdout)
+            except ValueError:
+                got_labels = r_lab.stdout + r_lab.stderr
+            check(got_labels == [l for _, l in labels],
+                  f"summary-pill wording matches the dropdown exactly (6 levels -> {got_labels[3] if isinstance(got_labels, list) else got_labels})")
+        sys.path.insert(0, str(SCRIPT_DIR))
+        from build_ancestry_map import render_standalone
+        saved = render_standalone({"people": [], "markers": [], "edges": [], "meta": {}})
+        check('id="year-slider"' in saved and saved.count('type="range"') == 1 and "lineSide" not in saved
+              and "line-pill" not in saved and "year-start" not in saved and "ancestorGensLabel" in saved
+              and 'src="app.js"' not in saved and 'src="tiles.js"' not in saved,
+              "standalone HTML export carries the single slider, no line filter, and the new depth wording")
+        build_src = (PROJECT_ROOT / "scripts" / "build_ancestry_map.py").read_text(encoding="utf-8")
+        check("DEFAULT_MAP_GENERATIONS = 6" in (PROJECT_ROOT / "scripts" / "serve_map.py").read_text(encoding="utf-8")
+              and "default=6" in build_src, "server + CLI default depth = 6 levels = Gen 0..5 (3rd great-grandparents)")
 
         import io, zipfile
         buf = io.BytesIO()

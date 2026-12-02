@@ -34,7 +34,7 @@ API
     GET  /api/status             this visitor's build state + dataset summary
     GET  /api/map-data           this visitor's map JSON (sample map until they make one)
     GET  /api/map-standalone     this visitor's map as one self-contained HTML download
-    POST /api/build              {"ids": [...], "generations": 4, "refresh": false, "source": "auto|oauth|browser"}
+    POST /api/build              {"ids": [...], "generations": 6, "refresh": false, "source": "auto|oauth|browser"}
     POST /api/upload-gedcom      raw body (Content-Type: application/octet-stream + X-Filename header)
                                  or JSON {"filename", "content", "maxGenerations"}; optional ?generations=N
     GET  /api/gedcom             uploaded file summary + candidate starting people
@@ -577,9 +577,10 @@ def _flag(value: Any, default: bool) -> bool:
     return str(value).strip().lower() not in ("0", "false", "no", "off")
 
 
-# Uploaded trees are shown 6 generations deep unless the visitor picks otherwise: a 4-generation
-# download (the guide's recommendation) shows all of it, and a deeper file isn't cut to ~10 people
-# when parents/grandparents are living. ANCESTRY_MAP_MAX_PEOPLE still caps the size.
+# Default depth: 6 levels counting the starting person = Gen 0..5 = five ancestor generations above
+# you (parents, grandparents, great-, 2nd great-, 3rd great-grandparents). The UI words this as
+# "5 ancestor gens (to 3rd great-grandparents)". A deeper file isn't cut to ~10 people when parents
+# and grandparents are living. ANCESTRY_MAP_MAX_PEOPLE still caps the size.
 DEFAULT_MAP_GENERATIONS = 6
 
 TREE_EXTS = (".ged", ".gedcom", ".rmtree")
@@ -1233,7 +1234,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _build(self, v: Visitor, payload: dict[str, Any]) -> None:
         try:
             ids = parse_ids(payload.get("ids") if payload.get("ids") is not None else payload.get("id", ""))
-            generations = int(payload.get("generations", 4))
+            generations = int(payload.get("generations") or DEFAULT_MAP_GENERATIONS)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             if hosted() and len(ids) > 4:

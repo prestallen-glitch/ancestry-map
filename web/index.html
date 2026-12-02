@@ -75,14 +75,13 @@
           <label class="start-label" for="start-ids">FamilySearch person ID <small>(or several, comma-separated)</small></label>
           <div class="start-row">
             <input id="start-ids" class="start-input" type="text" name="ids" placeholder="e.g. KWZX-DPL" spellcheck="false" autocapitalize="characters">
-            <select id="start-generations" class="start-select" aria-label="Generation depth">
-              <option value="2">2 gens</option>
-              <option value="3">3 gens</option>
-              <option value="4" selected>4 gens</option>
-              <option value="5">5 gens</option>
-              <option value="6">6 gens</option>
-              <option value="7">7 gens</option>
-              <option value="8">8 gens</option>
+            <select id="start-generations" class="start-select" aria-label="Ancestor generations">
+              <option value="3">2 ancestor gens (to grandparents)</option>
+              <option value="4">3 ancestor gens (to great-grandparents)</option>
+              <option value="5">4 ancestor gens (to 2nd great-grandparents)</option>
+              <option value="6" selected>5 ancestor gens (to 3rd great-grandparents)</option>
+              <option value="7">6 ancestor gens (to 4th great-grandparents)</option>
+              <option value="8">7 ancestor gens (to 5th great-grandparents)</option>
             </select>
           </div>
           <div class="start-row start-row-actions">
@@ -92,19 +91,9 @@
             </label>
           </div>
         </form>
-        <div id="quick-picks-wrap">
-        <p class="start-label start-label-quick">Quick picks</p>
-        <div class="quick-picks">
-          <button type="button" class="quick-pick" data-ids="KWZX-DPL" title="KWZX-DPL">Rolland Christensen</button>
-          <button type="button" class="quick-pick" data-ids="KWZX-DP5" title="KWZX-DP5">Iris White</button>
-          <button type="button" class="quick-pick" data-ids="KWZW-543" title="KWZW-543">Robert Allen</button>
-          <button type="button" class="quick-pick" data-ids="KWZW-547" title="KWZW-547">Eula Pendleton</button>
-          <button type="button" class="quick-pick quick-pick-all" data-ids="KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547">All 4 Grandparents</button>
-        </div>
-        </div>
         <section id="gedcom" class="gedcom" aria-label="Upload a family tree file" hidden>
           <div id="gedcom-hero" class="gedcom-hero">
-            <h2 id="gedcom-title" class="gedcom-title">Upload your family tree (.ged or .rmtree)</h2>
+            <h2 id="gedcom-title" class="gedcom-title">Upload your tree</h2>
             <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-privacy">
               <input type="file" id="gedcom-file" hidden>
               <svg class="gedcom-drop-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -124,8 +113,12 @@
             <div class="gedcom-update">
               <label class="gedcom-gens" for="gedcom-generations">Generations
                 <select id="gedcom-generations" class="start-select">
-                  <option value="2">2</option><option value="3">3</option><option value="4">4</option>
-                  <option value="5">5</option><option value="6" selected>6</option><option value="7">7</option><option value="8">8</option>
+                  <option value="3">2 ancestor gens (to grandparents)</option>
+                  <option value="4">3 ancestor gens (to great-grandparents)</option>
+                  <option value="5">4 ancestor gens (to 2nd great-grandparents)</option>
+                  <option value="6" selected>5 ancestor gens (to 3rd great-grandparents)</option>
+                  <option value="7">6 ancestor gens (to 4th great-grandparents)</option>
+                  <option value="8">7 ancestor gens (to 5th great-grandparents)</option>
                 </select>
               </label>
             </div>
@@ -151,7 +144,7 @@
                 <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>. We strongly recommend starting with <strong>4 generations of ancestors</strong> and <strong>0 descendants</strong> for a fast first map (downloads in about a minute). Then click <strong>Import</strong>.</li>
                 <li>Once the download finishes, <strong>drop the <code>.rmtree</code> file RootsMagic saved straight here</strong> (no export needed). Or, if you prefer, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and drop the <code>.ged</code> file instead.</li>
               </ol>
-              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload, and shows up to 6 generations of whatever your file holds (change it any time).</p>
+              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload, and shows 5 ancestor generations (to 3rd great-grandparents) of whatever your file holds (change it any time).</p>
               <p class="guide-src">Steps from <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic’s FamilySearch guide</a>.</p>
             </div>
             <div id="panel-anc" class="guide-panel" role="tabpanel" aria-labelledby="tab-anc" hidden>
@@ -178,7 +171,7 @@
         </section>
         <label id="opt-birthplace-wrap" class="opt-birthplace" title="Adds a ★ at your own birthplace so your parents' and grandparents' lines start from you. Other living relatives always stay hidden.">
           <input type="checkbox" id="opt-birthplace" checked>
-          <span><strong>Show my birthplace</strong> <small>Only yours, as a ★. Other living relatives always stay hidden.</small></span>
+          <span><strong>Show my birthplace</strong> <small>A ★ at your own birthplace. Other living relatives stay hidden.</small></span>
         </label>
         <div id="start-extra" class="start-extra" hidden>
           <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another file</button>
@@ -324,15 +317,6 @@
           <small>birth → parent’s birth</small>
         </label>
       </section>
-      <section id="lines-section" class="lines-section" aria-label="Filter family lines" hidden>
-        <h2>Filter lines <small id="lines-summary" class="lines-summary"></small></h2>
-        <div class="line-pills" role="group" aria-label="Quick line filters">
-          <button type="button" class="line-pill is-active" data-lines="all" aria-pressed="true">All</button>
-          <button type="button" class="line-pill" data-lines="paternal" aria-pressed="false">Paternal <span class="line-n"></span></button>
-          <button type="button" class="line-pill" data-lines="maternal" aria-pressed="false">Maternal <span class="line-n"></span></button>
-        </div>
-        <p class="lines-hint">Everyone traced back from you, or only your father's or mother's side.</p>
-      </section>
       <section>
         <h2>Generations</h2>
         <ul id="generation-legend" class="legend"></ul>
@@ -342,16 +326,15 @@
 
     <footer class="timeline" aria-label="Timeline">
       <div class="year-readout">
-        <p class="year-label">Showing</p>
+        <p class="year-label">Showing through</p>
         <p id="current-year" class="year-value" aria-live="polite">—</p>
-        <p id="year-hint" class="year-hint">Full span</p>
+        <p id="year-hint" class="year-hint">Full timeline</p>
       </div>
 
       <div class="timeline-main">
         <div class="timeline-controls">
-          <button type="button" id="btn-play" class="ctrl-btn" aria-pressed="false" title="Full span: watch the family build up from the earliest year. A narrower window: slide it forward through time.">Play</button>
-          <button type="button" id="btn-reset" class="ctrl-btn ghost" title="Show every year again">Full span</button>
-          <button type="button" id="lines-toggle" class="ctrl-btn ghost lines-toggle" aria-expanded="false" hidden>Lines</button>
+          <button type="button" id="btn-play" class="ctrl-btn" aria-pressed="false" title="Watch the family build up from the earliest year">Play</button>
+          <button type="button" id="btn-reset" class="ctrl-btn ghost" title="Show the full timeline again">Reset</button>
           <label class="speed">
             Speed
             <select id="speed-select" aria-label="Playback speed">
@@ -367,15 +350,10 @@
 
         <div class="slider-wrap">
           <span id="label-start" class="slider-end">Past</span>
-          <div id="range-dual" class="range-dual">
-            <div class="range-track" aria-hidden="true"></div>
-            <div class="range-fill" aria-hidden="true"></div>
-            <input type="range" id="year-start" class="range-input range-start" min="1800" max="2026" value="1800" step="1" aria-label="Start year">
-            <input type="range" id="year-end" class="range-input range-end is-top" min="1800" max="2026" value="2026" step="1" aria-label="End year">
-          </div>
+          <input type="range" id="year-slider" class="year-slider" min="1800" max="2026" value="2026" step="1" aria-label="Timeline: everything up to this year is shown">
           <span id="label-end" class="slider-end">Present</span>
         </div>
-        <p class="slider-caption">Drag either end to pick a time frame, e.g. 1800–1850. Undated places show at full span.
+        <p class="slider-caption"><span class="slider-hint">Drag the slider or press Play to watch your family’s story build up through time.</span>
           <span class="legal-links footer-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a> · <span class="footer-copy">© 2026 Lineage Compass</span></span></p>
       </div>
     </footer>
