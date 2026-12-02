@@ -59,6 +59,7 @@ FamilySearch and as an environment variable for the build subprocess.
 from __future__ import annotations
 
 import argparse
+import base64
 import gzip
 import hashlib
 import html
@@ -73,6 +74,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 import webbrowser
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -88,6 +90,7 @@ import familysearch_oauth as fso  # noqa: E402
 import parse_gedcom
 import parse_rmtree  # noqa: E402
 import lineage_branches  # noqa: E402
+import geocode_places  # noqa: E402
 from md_render import legal_page  # noqa: E402
 import brand  # noqa: E402
 import poster_entitlement as pe  # noqa: E402
@@ -313,8 +316,45 @@ def _sweeper() -> None:
 # ------------------------------------------------------------------- maps
 
 
+MAX_SAMPLE_JSON_BYTES = 8 * 1024 * 1024  # decompressed cap for DEFAULT_SAMPLE_JSON_GZ_B64
+
+
+def decode_sample_json(encoded: str) -> dict[str, Any] | None:
+    """Decode a gzip-compressed, base64-encoded map JSON (DEFAULT_SAMPLE_JSON_GZ_B64).
+
+    Returns None (so the built-in "Example Family" is used) when the text is empty, is not
+    valid base64/gzip/JSON, is too large once unpacked, or is not a map (no markers list).
+    """
+    text = "".join((encoded or "").split())
+    if not text:
+        return None
+    try:
+        raw = base64.b64decode(text, validate=True)
+        unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        body = unpacker.decompress(raw, MAX_SAMPLE_JSON_BYTES + 1)
+        if len(body) > MAX_SAMPLE_JSON_BYTES or unpacker.unconsumed_tail:
+            return None
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, zlib.error, OSError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("markers"), list) or not isinstance(data.get("yearBounds"), dict):
+        return None
+    data["isExampleData"] = True  # always presented as the example, never as the visitor's own map
+    return data
+
+
 def example_map() -> dict[str, Any] | None:
+    """The map every visitor sees until they upload their own.
+
+    If the DEFAULT_SAMPLE_JSON_GZ_B64 environment variable holds a valid map it is used;
+    otherwise (unset, empty or unreadable) the built-in "Example Family" from
+    data/sample_ancestry.ged is. Remove the variable to flip back, no code change needed.
+    """
     if _example_cache["data"] is None:
+        override = decode_sample_json(os.environ.get("DEFAULT_SAMPLE_JSON_GZ_B64") or "")
+        if override is not None:
+            _example_cache["data"] = override
+            return override
         try:
             _example_cache["data"] = json.loads(EXAMPLE_MAP_PATH.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -1406,7 +1446,8 @@ def ensure_example_map() -> None:
     if EXAMPLE_MAP_PATH.exists():
         try:  # rebuild maps made before Place Health / the living-person filter existed
             current = json.loads(EXAMPLE_MAP_PATH.read_text(encoding="utf-8"))
-            if "placeHealth" in current and "livingExcludedCount" in current.get("meta", {}) and "branches" in current:
+            if ("placeHealth" in current and "livingExcludedCount" in current.get("meta", {}) and "branches" in current
+                    and int(current.get("meta", {}).get("mapSchema") or 0) >= geocode_places.MAP_SCHEMA):
                 return
         except (OSError, ValueError):
             pass

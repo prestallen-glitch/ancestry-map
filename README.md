@@ -2,7 +2,7 @@
 
 *Find out where you came from.*  ·  <https://lineagecompass.com>  ·  support@lineagecompass.com
 
-**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of ancestors' **burial and birth places**, with life paths, parent lines, a **"You (birthplace)" star** for the starting person, and a single **timeline slider** (drag or Play to watch the family build up through time). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
+**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of where your ancestors were **born**: one birthplace pin per ancestor, subtle curved lines from each child to their parents (one **Show lines** switch), a **"You (birthplace)" star** for the starting person, and a single **timeline slider** that runs backward in time (drag or Play to watch the family unfold from you back to the earliest ancestor). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
 
 - **Live demo / hosted site:** <https://ancestry-map.onrender.com>. It opens on an **upload-first landing page**: drop a `.ged` file and get a map, no account or install needed.
 - **Printable poster ($19):** a free watermarked preview of a frame-worthy 18×24 or 24×36 in poster, with full-resolution SVG / 300 DPI PNG / vector PDF downloads once unlocked (see *Printable posters*).
@@ -122,6 +122,7 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
 | `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID` | none | Stripe Checkout (one-time $19 price). The payment is verified server-side on return before anything unlocks. |
 | `PADDLE_API_KEY`, `PADDLE_PRICE_ID`, `PADDLE_CLIENT_TOKEN`, `PADDLE_ENV` | none | Paddle configuration (stub: shows "coming soon" until the Paddle flow is wired). |
 | `POSTER_PREVIEW_UNLOCK_CODE` | none | Enables `POST /api/poster/unlock` with this code (testing/press before checkout is live). Local mode always allows a test unlock. |
+| `DEFAULT_SAMPLE_JSON_GZ_B64` | none | Optional: a gzip-compressed, base64-encoded map JSON that replaces the built-in "Example Family" as the default map every visitor sees (and what **Try sample map** / **Clear my data** return to). Unset, empty or unreadable = the built-in Example Family from `data/sample_ancestry.ged`. See "Swapping the default example map" below. |
 | `POSTER_TOKEN_SECRET` | random per start | HMAC key for short-lived poster download tokens. |
 | `POSTER_PNG_DPI`, `POSTER_PNG_MAX_PIXELS` | `300`, `40000000` | PNG export resolution and the pixel cap that keeps rendering under Render's 512 MB (18×24 → 300 DPI, 24×36 → 210 DPI). |
 
@@ -411,7 +412,7 @@ The map JSON reports `meta.livingExcludedCount` and `meta.rootIsLiving`. The pic
 
 - **Renderer** (`scripts/poster_renderer.py`) draws the poster as SVG straight from the session's map JSON, which already has living people removed. It filters them again defensively and never writes tree data to disk: export conversions run in a private temporary folder that is deleted at once.
   - Auto-framed Mercator view with smart padding, a graticule, and land, lakes, borders and state lines from **Natural Earth (public domain)** in `data/natural_earth_land.geojson` (see `data/NATURAL_EARTH_LICENSE.txt`). Coastlines get engraved water lines. **No third-party raster tiles**, so there's no print-rights question.
-  - Migration arcs colored by generation (delicate quadratic curves: lift ≈ 7.5% of the chord, capped at 15 pt, so transatlantic hops stay low; fine lines with a soft halo and tiny direction chevrons, always beneath the pins), birth (●) and burial (◆) pins, and up to 20 or 28 collision-free place callouts (busiest hubs first, steered clear of arc lines). Framing adapts to the tree: a minimum ~6° window for single-state trees, ~10–14% padding for regional/continental trees, ~8–12% for transatlantic/worldwide ones.
+  - Migration arcs colored by generation (delicate quadratic curves: lift ≈ 7.5% of the chord, capped at 15 pt, so transatlantic hops stay low; fine lines with a soft halo and tiny direction chevrons, always beneath the pins), birth (●) pins (plus burial (◆) pins only if a map contains them), and up to 20 or 28 collision-free place callouts (busiest hubs first, steered clear of arc lines). Framing adapts to the tree: a minimum ~6° window for single-state trees, ~10–14% padding for regional/continental trees, ~8–12% for transatlantic/worldwide ones.
   - Header: compass-rose emblem, family title (default "The *Surname* Family" or "Our Family Lineage"), subtitle and date span. Below the map: a register of places when there's room, a summary line, a generation legend and a small Lineage Compass maker mark.
 - **Exports** via `rsvg-convert`:
   - **SVG** with text converted to outlines, so it's font-independent at any size.
@@ -439,12 +440,10 @@ The **Place Health · N** pill opens a drawer with All / Unstandardized / Missin
 
 ## What the map shows
 
-- **Burial markers** (headstone icons) for each ancestor’s burial place, falling back to the death place when no burial coordinates exist.
-- **Birth markers** (ringed gold/colored dots).
-- **Life paths** — solid copper lines from burial (or death) back to birth. As the year slides into a person’s lifetime, the line grows from the burial place toward the birthplace.
-- **Parent lines** — dashed blue-gray lines from a person’s birthplace to each parent’s birthplace (or death/burial place if a birth place is missing).
-- Layer toggles, a generation legend, and a **Fit visible ancestors** button.
-- **★ You (birthplace)**: the starting person's birthplace, when it's enabled (see Privacy).
+- **Birthplace pins only** — one ringed dot per mapped ancestor, coloured by generation. Death and burial places stay in each person record (Place Health and living-person detection use them) but are never plotted.
+- **One curved line per parent link** — a subtle, semi-transparent solid arc from a child's birthplace to each parent's birthplace (a parent with no birthplace, or a living parent who is kept private, is skipped: the line runs to the nearest ancestor above who has one). The arcs are quadratic Béziers sampled in Web Mercator space (22 segments, lift ≈ 8.5% of the length, always bowing north), coloured by generation. A single **Show lines** switch (on by default) hides or shows them.
+- A generation legend and a **Fit visible ancestors** button.
+- **★ You (birthplace)**: the starting person's birthplace, when it's enabled (see Privacy). It is always visible.
 
 ### Family-line metadata (no UI)
 
@@ -452,12 +451,23 @@ Every person, marker and line is still tagged with `side` (`paternal` / `materna
 
 ### Timeline
 
-The timeline is **one slider**: drag it (or press **Play**) to show everything up to that year. It starts at the latest year, so the full timeline is visible.
+The timeline is **one slider that runs backward in time**: the **latest year is on the left** (today: only your ★ birthplace) and the **earliest birth year is on the right** (every ancestor). It **starts at the right end**, so the full ancestry is visible as soon as the map loads.
 
-- The big readout is the year; the hint under it says "Full timeline" or "Drag or press Play".
-- A marker shows when its year is on or before the slider's year. A life path or parent line grows toward its newer end while the slider is before it. Undated places show only at the full timeline.
-- **Play** builds the story up from the earliest year to the latest (or continues from where the slider is), then stops; **Reset** returns to the full timeline. A speed control (0.5×–4×) sits next to them.
-- Keyboard: Space plays or pauses; Left/Right arrows step the year (Shift+arrow: 10 years). The slider is a native range input, so it works with touch and screen readers.
+- The readout shows the span as `2026 → 1865` (latest → the year you have reached); the hint under it says "Full timeline", "Just you" or "Drag or press Play".
+- At cutoff year `T` a birthplace shows when its year is **≥ T** (the ★ always shows); a curved line shows once **both** ends are visible. Undated places show only at the full timeline.
+- **Play** from the right end first rewinds to the left, then sweeps rightward, unfolding ancestors generation by generation (or continues from where the slider is); **Reset** returns to the full timeline. A speed control (0.5×–4×) sits next to them.
+- Keyboard: Space plays or pauses; Right/Left arrows move the slider (right = further back in time; Shift+arrow: 10 years). The slider is a native range input, so it works with touch and screen readers.
+
+### Swapping the default example map (`DEFAULT_SAMPLE_JSON_GZ_B64`)
+
+By default every hosted visitor sees the fictional **"Example Family"** built from `data/sample_ancestry.ged`. A site operator can show a different default map **without touching git** by setting one environment variable on the host:
+
+```bash
+# build a map JSON any way you like (e.g. download /api/map-data after uploading a tree), then:
+python3 -c "import gzip,base64,sys; print(base64.b64encode(gzip.compress(open(sys.argv[1],'rb').read(), 9)).decode())" map.json
+```
+
+Put that text in `DEFAULT_SAMPLE_JSON_GZ_B64` (a typical 58-ancestor map is ≈ 13 KB). The server decodes it once (8 MB unpacked cap), marks it as example data, and uses it for the first load, `POST /api/sample` (**Try sample map**) and **Clear my data**. **Delete the variable (or leave it empty) and the built-in Example Family is back, with zero code changes**; a value that is not valid base64 + gzip + map JSON is ignored the same way. Keep personal data out of the public repo: the variable lives only in the host's settings.
 
 ## Project layout
 
@@ -492,7 +502,7 @@ ancestry-map/
 
 Date years are best-effort integers from strings such as `14 MAR 1885`, `ABT 1842`, `BEF 1910`, `BET 1820 AND 1825`, `1890`, and ISO `1885-03-14`. Ranges use the midpoint.
 
-Output (`data/parsed_tree.json`) includes `people`, `life_edges` (burial/death → birth), and `lineage_edges` (a person’s birth place → each parent’s birth place, with death/burial as fallback when a birth place is missing). Only the starting person and their direct ancestors are included.
+Output (`data/parsed_tree.json`) includes `people`, `life_edges` (burial/death → birth, kept in the parsed tree but not plotted) and `lineage_edges` (parent links). `geocode_places.py` turns them into the map JSON: birthplace markers only, and one `lineage` edge per child/parent pair running birthplace → birthplace. Only the starting person and their direct ancestors are included.
 
 ## Local server caveats
 

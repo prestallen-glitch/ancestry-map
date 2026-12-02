@@ -937,8 +937,13 @@ def draw_legend(prep: dict[str, Any], th: dict[str, Any], s: float, cx: float, y
         for i in range(0, len(gens), per):
             row(gens[i:i + per], y + (i // per) * 20 * s)
         y += (math.ceil(len(gens) / per)) * 20 * s
-    keys = [("birth", th["muted"], "Birthplace"), ("burial", th["muted"], "Burial place"),
-            ("gen", th["muted"], "Child → parent migration"), ("life", th["muted"], "Birth → burial")]
+    # Only list what the map actually plots (current maps are birthplaces + parent links only).
+    keys = [("birth", th["muted"], "Birthplace")]
+    if any(m.get("kind") == "burial" for m in prep["markers"]):
+        keys.append(("burial", th["muted"], "Burial place"))
+    keys.append(("gen", th["muted"], "Child → parent migration"))
+    if any(e.get("kind") == "life" for e in prep["edges"]):
+        keys.append(("life", th["muted"], "Birth → burial"))
     if prep.get("anchor"):
         keys.insert(0, ("anchor", th["accent"], "You (birthplace)"))
     row(keys, y + 6 * s)

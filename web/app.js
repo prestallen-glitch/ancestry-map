@@ -1,4 +1,4 @@
-/* Lineage Compass: reverse-chronological Leaflet map of where your ancestors were born and buried. */
+/* Lineage Compass: a Leaflet map of where your ancestors were born, unfolding backward in time from you. */
 (function () {
   "use strict";
 
@@ -13,6 +13,9 @@
     "#b8876b",
   ];
 
+  const ARC_STEPS = 22; // interpolated points per arc
+  const ARC_LIFT = 0.085; // arc height as a fraction of its length
+
   const SPEED_YEARS_PER_SEC = {
     0.5: 8,
     1: 16,
@@ -22,21 +25,16 @@
 
   const state = {
     data: null,
-    rangeStart: null, // earliest year of the map (fixed)
-    rangeEnd: null, // the single timeline slider: everything up to this year is shown
+    // The single timeline slider runs BACKWARD in time: far left = the latest year (just you),
+    // far right = the earliest birth year (every ancestor). `cutoff` is the year T: a birthplace
+    // shows when its year >= T.
+    cutoff: null,
     playing: false,
     speed: 1,
     lastTs: 0,
-    layersEnabled: {
-      burial: true,
-      birth: true,
-      life: true,
-      lineage: true,
-    },
+    showLines: true,
     items: {
-      burial: [],
       birth: [],
-      life: [],
       lineage: [],
     },
   };
@@ -96,36 +94,47 @@
     return { min: min, max: max };
   }
 
+  // Full timeline = the cutoff has reached the earliest year (slider at the far right).
   function isFullSpan() {
-    const { max } = yearBounds();
-    return state.rangeEnd >= max;
+    const { min } = yearBounds();
+    return state.cutoff <= min;
   }
 
-  // The single timeline slider sets the end year; the start is always the earliest year on the map.
-  function setRange(_start, end) {
+  function sliderSpan() {
     const { min, max } = yearBounds();
-    state.rangeStart = min;
-    state.rangeEnd = Math.min(max, Math.max(min, Number(end)));
+    return Math.max(max - min, 1);
+  }
+
+  // Slider value 0 = latest year (left), value span = earliest year (right).
+  function setCutoff(year) {
+    const { min, max } = yearBounds();
+    state.cutoff = Math.min(max, Math.max(min, Number(year)));
     const slider = document.getElementById("year-slider");
     if (slider) {
-      slider.value = String(Math.round(state.rangeEnd));
+      const value = Math.round(max - state.cutoff);
+      slider.value = String(value);
       slider.setAttribute("aria-valuenow", slider.value);
-      slider.setAttribute("aria-valuetext", "Up to " + slider.value);
-      const span = Math.max(max - min, 1);
-      slider.style.setProperty("--fill", (((state.rangeEnd - min) / span) * 100).toFixed(3) + "%");
+      slider.setAttribute("aria-valuetext", "Showing " + max + " back to " + Math.round(state.cutoff));
+      slider.style.setProperty("--fill", ((value / sliderSpan()) * 100).toFixed(3) + "%");
     }
     renderRangeReadout();
   }
 
+  function cutoffFromSlider(value) {
+    const { max } = yearBounds();
+    return max - Number(value);
+  }
+
   function renderRangeReadout() {
-    const e = Math.round(state.rangeEnd);
+    const { max } = yearBounds();
+    const t = Math.round(state.cutoff);
     const el = document.getElementById("current-year");
     if (el) {
-      el.textContent = String(e);
-      el.setAttribute("aria-label", "Showing everything up to " + e);
+      el.textContent = max + " \u2192 " + t;
+      el.setAttribute("aria-label", "Showing " + t + " to " + max);
     }
     const hint = document.getElementById("year-hint");
-    if (hint) hint.textContent = isFullSpan() ? "Full timeline" : "Drag or press Play";
+    if (hint) hint.textContent = isFullSpan() ? "Full timeline" : t >= max ? "Just you" : "Drag or press Play";
     const reset = document.getElementById("btn-reset");
     if (reset) reset.disabled = isFullSpan() && !state.playing;
   }
@@ -163,39 +172,17 @@
       );
     }
     const gen = generationLabel(marker.generation, marker.generationLabel);
-    const rows = [
-      ["Born", formatYearDate(person.birth), formatPlace(person.birth)],
-      ["Died", formatYearDate(person.death), formatPlace(person.death)],
-      ["Buried", formatYearDate(person.burial), formatPlace(person.burial)],
-    ];
-    let body = "";
-    rows.forEach(function (row) {
-      const hasPlace = row[2] && row[2] !== "Unknown";
-      const hasDate = row[1] && row[1] !== "—";
-      if (!hasPlace && !hasDate) return;
-      body +=
-        "<dt>" +
-        row[0] +
-        "</dt><dd>" +
-        (hasDate ? row[1] : "") +
-        (hasDate && hasPlace ? " · " : "") +
-        (hasPlace ? row[2] : "") +
-        "</dd>";
-    });
-    const kind = marker.kind === "burial" ? "Burial place" : "Birth place";
+    const born = person.birth || marker;
+    const when = formatYearDate(born);
+    const where = formatPlace(born);
+    const hasDate = when && when !== "\u2014";
+    const hasPlace = where && where !== "Unknown";
+    const body = "<dt>Born</dt><dd>" + escapeHtml((hasDate ? when : "") + (hasDate && hasPlace ? " \u00b7 " : "") + (hasPlace ? where : "")) + "</dd>";
     return (
       '<div class="popup-card">' +
-      "<h3>" +
-      escapeHtml(person.name || marker.name || "Unknown") +
-      "</h3>" +
-      '<p class="gen">' +
-      escapeHtml(gen) +
-      " · " +
-      kind +
-      "</p>" +
-      "<dl>" +
-      body +
-      "</dl></div>"
+      "<h3>" + escapeHtml(person.name || marker.name || "Unknown") + "</h3>" +
+      '<p class="gen">' + escapeHtml(gen) + " \u00b7 Birthplace</p>" +
+      "<dl>" + body + "</dl></div>"
     );
   }
 
@@ -205,23 +192,6 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
-  }
-
-  function burialIcon(color) {
-    const svg =
-      '<svg width="24" height="30" viewBox="0 0 24 30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-      '<path d="M5 10.5C5 5.8 8.4 3 12 3s7 2.8 7 7.5V26H5V10.5Z" fill="' +
-      color +
-      '" stroke="#1a1714" stroke-width="1.4"/>' +
-      '<path d="M12 8v8M8.5 12H15.5" stroke="#1a1714" stroke-width="1.4" stroke-linecap="round"/>' +
-      "</svg>";
-    return L.divIcon({
-      className: "marker-icon",
-      html: svg,
-      iconSize: [24, 30],
-      iconAnchor: [12, 28],
-      popupAnchor: [0, -24],
-    });
   }
 
   function birthIcon(color) {
@@ -258,46 +228,51 @@
     });
   }
 
-  function eventYear(event, fallback) {
-    if (event && event.year != null && Number.isFinite(event.year)) return event.year;
-    return fallback;
-  }
-
   function markerYear(marker) {
     return marker && marker.year != null && Number.isFinite(marker.year) ? marker.year : null;
   }
 
-  // A pin shows when its year falls inside the window. Undated pins show at full span only.
+  // A birthplace shows once the cutoff has reached its year (year >= T). The starting person's
+  // star is always visible; undated pins appear only when the full timeline is showing.
   function markerVisible(marker) {
+    if (marker && marker.anchor) return true;
     const y = markerYear(marker);
     if (y == null) return isFullSpan();
-    return y >= state.rangeStart && y <= state.rangeEnd;
+    return y >= state.cutoff;
   }
 
-  function interpolatePoint(from, to, t) {
-    return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+  /* ---------- Curved arcs ---------- */
+
+  // Sample a quadratic Bezier between two places in Web Mercator space, so a long hop bows
+  // gently (about 8% of its length, always toward the north) instead of ballooning.
+  function mercY(lat) {
+    const clamped = Math.max(-85, Math.min(85, lat));
+    return (Math.log(Math.tan(Math.PI / 4 + (clamped * Math.PI) / 360)) * 180) / Math.PI;
   }
 
-  // A line shows when its time span [older end, newer end] overlaps the window. While the
-  // window's end is still before the newer end, the line grows from the older end toward
-  // it (so Play draws each journey forward in time).
-  function lineSegment(edge) {
-    const a = [edge.from.lat, edge.from.lon];
-    const b = [edge.to.lat, edge.to.lon];
-    if (a[0] === b[0] && a[1] === b[1]) return null;
-    let ya = eventYear(edge.from, null);
-    let yb = eventYear(edge.to, null);
-    if (ya == null && yb == null) return isFullSpan() ? [a, b] : null;
-    if (ya == null) ya = yb;
-    if (yb == null) yb = ya;
-    const older = ya <= yb ? a : b;
-    const newer = ya <= yb ? b : a;
-    const yo = Math.min(ya, yb);
-    const yn = Math.max(ya, yb);
-    if (yn < state.rangeStart || yo > state.rangeEnd) return null;
-    if (state.rangeEnd >= yn || yn === yo) return [older, newer];
-    const t = (state.rangeEnd - yo) / (yn - yo);
-    return [older, interpolatePoint(older, newer, Math.min(1, Math.max(0, t)))];
+  function unmercY(y) {
+    return ((2 * Math.atan(Math.exp((y * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI;
+  }
+
+  function curvePoints(from, to, steps, lift) {
+    const x0 = from[1], y0 = mercY(from[0]);
+    const x1 = to[1], y1 = mercY(to[0]);
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    if (!len) return [from, to];
+    let nx = -dy / len, ny = dx / len;
+    if (ny < 0 || (Math.abs(ny) < 1e-9 && nx < 0)) { nx = -nx; ny = -ny; }
+    // A quadratic Bezier peaks at half its control offset: 2 * lift * len puts the peak at lift * len.
+    const cx = (x0 + x1) / 2 + nx * len * lift * 2;
+    const cy = (y0 + y1) / 2 + ny * len * lift * 2;
+    const pts = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps, u = 1 - t;
+      const x = u * u * x0 + 2 * u * t * cx + t * t * x1;
+      const y = u * u * y0 + 2 * u * t * cy + t * t * y1;
+      pts.push([unmercY(y), x]);
+    }
+    return pts;
   }
 
   function setOnMap(layer, visible) {
@@ -307,44 +282,31 @@
     if (!visible && onMap) map.removeLayer(layer);
   }
 
-  /* ---------- Family-line filter ---------- */
-
   function updateVisibility() {
-    let connections = 0;
-    const seenPeople = new Set();
-
-    ["burial", "birth"].forEach(function (kind) {
-      state.items[kind].forEach(function (item) {
-        const show = state.layersEnabled[kind] && markerVisible(item.meta);
-        setOnMap(item.layer, show);
-        if (show) seenPeople.add(item.meta.personId);
-      });
+    const visibleIds = new Set();
+    state.items.birth.forEach(function (item) {
+      const show = markerVisible(item.meta);
+      setOnMap(item.layer, show);
+      if (show) visibleIds.add(item.meta.personId);
     });
 
-    ["life", "lineage"].forEach(function (kind) {
-      state.items[kind].forEach(function (item) {
-        const segment = state.layersEnabled[kind] ? lineSegment(item.meta) : null;
-        const show = !!segment;
-        if (show) {
-          item.layer.setLatLngs(segment);
-          connections += 1;
-          if (item.meta.personId) seenPeople.add(item.meta.personId);
-          if (item.meta.childId) seenPeople.add(item.meta.childId);
-          if (item.meta.parentId) seenPeople.add(item.meta.parentId);
-        }
-        setOnMap(item.layer, show);
-      });
+    // An arc shows once BOTH ends are visible (child year >= T and parent year >= T).
+    let connections = 0;
+    state.items.lineage.forEach(function (item) {
+      const both = visibleIds.has(item.meta.childId) && visibleIds.has(item.meta.parentId);
+      if (both) connections += 1;
+      setOnMap(item.layer, both && state.showLines);
     });
 
     let ancestors = 0;
-    seenPeople.forEach(function (id) {
+    visibleIds.forEach(function (id) {
       const p = personById(id);
       if (!p || !p.isRootAnchor) ancestors += 1;
     });
     renderRangeReadout();
     document.getElementById("counts").textContent =
       ancestors + " ancestor" + (ancestors === 1 ? "" : "s") +
-      " · " +
+      " \u00b7 " +
       connections + " connection" + (connections === 1 ? "" : "s");
   }
 
@@ -388,7 +350,7 @@
   }
 
   function clearMapItems() {
-    ["burial", "birth", "life", "lineage"].forEach(function (kind) {
+    ["birth", "lineage"].forEach(function (kind) {
       state.items[kind].forEach(function (item) {
         if (map.hasLayer(item.layer)) map.removeLayer(item.layer);
       });
@@ -403,41 +365,36 @@
     const edges = state.data.edges || [];
 
     markers.forEach(function (marker) {
+      if (marker.kind && marker.kind !== "birth") return; // birthplaces only
       const color = generationColor(marker.generation);
       const layer = L.marker([marker.lat, marker.lon], {
-        icon: marker.anchor ? anchorIcon() : marker.kind === "burial" ? burialIcon(color) : birthIcon(color),
-        zIndexOffset: marker.anchor ? 900 : marker.kind === "burial" ? 400 : 200,
+        icon: marker.anchor ? anchorIcon() : birthIcon(color),
+        zIndexOffset: marker.anchor ? 900 : 200,
         keyboard: true,
-        title: marker.anchor ? "You — birthplace" : (marker.name || "Ancestor") + " — " + (marker.kind === "burial" ? "burial" : "birth"),
+        title: marker.anchor ? "You \u2014 birthplace" : (marker.name || "Ancestor") + " \u2014 birthplace",
       });
       layer.bindPopup(popupHtml(marker), { maxWidth: 320 });
-      state.items[marker.kind].push({ layer: layer, meta: marker });
+      state.items.birth.push({ layer: layer, meta: marker });
       allPoints.push([marker.lat, marker.lon]);
     });
 
     edges.forEach(function (edge) {
-      const isLife = edge.kind === "life";
-      const layer = L.polyline(
-        [
-          [edge.from.lat, edge.from.lon],
-          [edge.to.lat, edge.to.lon],
-        ],
-        {
-          color: isLife ? "#e0a45a" : "#7ea0b8",
-          weight: isLife ? 2.4 : 2,
-          opacity: isLife ? 0.9 : 0.8,
-          dashArray: isLife ? null : "6 7",
-          lineCap: "round",
-          lineJoin: "round",
-          interactive: true,
-        }
-      );
-      const title = isLife
-        ? (edge.name || "Ancestor") + " — life path"
-        : (edge.childName || "Child") + " → " + (edge.parentName || "Parent") +
-          (edge.bridged ? " (through a living parent, kept private)" : "");
+      if (edge.kind === "life") return; // no life paths: one clean curved line per parent link
+      const pts = curvePoints([edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon], ARC_STEPS, ARC_LIFT);
+      const layer = L.polyline(pts, {
+        color: generationColor(edge.generation),
+        weight: 2,
+        opacity: 0.58,
+        dashArray: null,
+        smoothFactor: 0, // keep every sampled point so the curve stays smooth
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: true,
+      });
+      const title = (edge.childName || "Child") + " \u2192 " + (edge.parentName || "Parent") +
+        (edge.bridged ? " (through a parent who is not shown)" : "");
       layer.bindPopup(escapeHtml(title));
-      state.items[isLife ? "life" : "lineage"].push({ layer: layer, meta: edge });
+      state.items.lineage.push({ layer: layer, meta: edge });
       allPoints.push([edge.from.lat, edge.from.lon], [edge.to.lat, edge.to.lon]);
     });
 
@@ -487,25 +444,26 @@
   function configureTimeline() {
     const { min, max } = yearBounds();
     const slider = document.getElementById("year-slider");
-    slider.min = String(min);
-    slider.max = String(max);
+    slider.min = "0";
+    slider.max = String(sliderSpan());
     slider.step = "1";
-    slider.setAttribute("aria-valuemin", String(min));
-    slider.setAttribute("aria-valuemax", String(max));
-    document.getElementById("label-start").textContent = String(min);
-    document.getElementById("label-end").textContent = String(max);
-    setRange(min, max); // start with the full timeline visible
+    slider.setAttribute("aria-valuemin", "0");
+    slider.setAttribute("aria-valuemax", String(sliderSpan()));
+    document.getElementById("label-start").textContent = String(max); // left: the latest year
+    document.getElementById("label-end").textContent = String(min); // right: the earliest year
+    setCutoff(min); // start with every ancestor visible
   }
 
+  // Positive delta = later in the slider (further back in time).
   function nudgeYear(delta) {
-    setRange(state.rangeStart, state.rangeEnd + delta);
+    setCutoff(state.cutoff - delta);
     updateVisibility();
   }
 
   function bindControls() {
     document.getElementById("year-slider").addEventListener("input", function (event) {
       stopPlayback();
-      setRange(state.rangeStart, Number(event.target.value));
+      setCutoff(cutoffFromSlider(event.target.value));
       updateVisibility();
     });
 
@@ -517,8 +475,7 @@
 
     document.getElementById("btn-reset").addEventListener("click", function () {
       stopPlayback();
-      const { min, max } = yearBounds();
-      setRange(min, max);
+      setCutoff(yearBounds().min); // back to the full timeline
       updateVisibility();
     });
 
@@ -526,16 +483,9 @@
       state.speed = Number(event.target.value) || 1;
     });
 
-    [
-      ["toggle-burial", "burial"],
-      ["toggle-birth", "birth"],
-      ["toggle-life", "life"],
-      ["toggle-lineage", "lineage"],
-    ].forEach(function (pair) {
-      document.getElementById(pair[0]).addEventListener("change", function (event) {
-        state.layersEnabled[pair[1]] = !!event.target.checked;
-        updateVisibility();
-      });
+    document.getElementById("toggle-lines").addEventListener("change", function (event) {
+      state.showLines = !!event.target.checked;
+      updateVisibility();
     });
 
     document.getElementById("fit-visible").addEventListener("click", function () {
@@ -549,7 +499,7 @@
         if (state.playing) stopPlayback();
         else startPlayback();
       } else if (event.code === "ArrowRight" || event.code === "ArrowLeft") {
-        // Step the timeline later (right) or earlier (left); Shift = 10 years.
+        // Right arrow = further back in time (slider right); Left = toward today. Shift = 10 years.
         event.preventDefault();
         stopPlayback();
         const step = event.shiftKey ? 10 : 1;
@@ -563,7 +513,7 @@
   }
 
   // Keep the family clear of the floating panels: the Controls panel (only when it's open on a
-  // wide screen), the layers panel on the right and the timeline at the bottom. Phones only
+  // wide screen), the legend on the right and the timeline at the bottom. Phones only
   // have the header at the top and the timeline at the bottom.
   function fitPadding() {
     if (isMobileView()) return { paddingTopLeft: [24, 130], paddingBottomRight: [24, 230] };
@@ -574,19 +524,15 @@
 
   function fitVisible(maxZoom) {
     const points = [];
-    ["burial", "birth"].forEach(function (kind) {
-      state.items[kind].forEach(function (item) {
-        if (map.hasLayer(item.layer)) points.push(item.layer.getLatLng());
-      });
+    state.items.birth.forEach(function (item) {
+      if (map.hasLayer(item.layer)) points.push(item.layer.getLatLng());
     });
-    ["life", "lineage"].forEach(function (kind) {
-      state.items[kind].forEach(function (item) {
-        if (map.hasLayer(item.layer)) {
-          item.layer.getLatLngs().forEach(function (ll) {
-            points.push(ll);
-          });
-        }
-      });
+    state.items.lineage.forEach(function (item) {
+      if (map.hasLayer(item.layer)) {
+        item.layer.getLatLngs().forEach(function (ll) {
+          points.push(ll);
+        });
+      }
     });
     if (points.length) {
       const pad = fitPadding();
@@ -597,10 +543,10 @@
     }
   }
 
-  // Play: the story builds up from the earliest year (or continues from where the slider is).
+  // Play: the family unfolds backward in time from you. At the right end it first rewinds to the
+  // left (today, just you); otherwise it continues from where the slider is.
   function startPlayback() {
-    const { min } = yearBounds();
-    if (isFullSpan()) setRange(min, min);
+    if (isFullSpan()) setCutoff(yearBounds().max);
     updateVisibility();
     state.playing = true;
     state.lastTs = 0;
@@ -617,7 +563,7 @@
     if (!btn) return;
     btn.textContent = "Play";
     btn.setAttribute("aria-pressed", "false");
-    if (state.rangeStart != null) renderRangeReadout();
+    if (state.cutoff != null) renderRangeReadout();
   }
 
   function tick(ts) {
@@ -626,11 +572,10 @@
     const elapsed = (ts - state.lastTs) / 1000;
     state.lastTs = ts;
     const rate = SPEED_YEARS_PER_SEC[state.speed] || SPEED_YEARS_PER_SEC[1];
-    const { max } = yearBounds();
-    const step = rate * elapsed;
-    const e = state.rangeEnd + step;
-    const done = e >= max;
-    setRange(state.rangeStart, done ? max : e);
+    const { min } = yearBounds();
+    const next = state.cutoff - rate * elapsed;
+    const done = next <= min;
+    setCutoff(done ? min : next);
     updateVisibility();
     if (done) {
       stopPlayback();
@@ -999,9 +944,8 @@
       }
       clearGedcom();
       await reloadMapData();
-      setPanelStatus("Playing the sample family forward through time. Drag either end of the timeline or press Pause to explore.", "ok");
+      setPanelStatus("Unfolding the sample family backward in time. Drag the timeline or press Pause to explore.", "ok");
       stopPlayback();
-      setRange(yearBounds().min, yearBounds().max);
       startPlayback();
       setPanelCollapsed(true, true);
     });
@@ -1360,8 +1304,8 @@
       ? "Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map."
       : "Stays on this computer; it replaces the map shown here. Living people are left off the map.";
     panelEl("hosted-intro").textContent = !configured
-      ? "See where your ancestors were born and buried, and how your family moved over time. Upload a family tree file to get started."
-      : "See where your ancestors were born and buried, and how your family moved over time. Connect FamilySearch, or upload a family tree file.";
+      ? "See where your ancestors were born, and how your family moved over time. Upload a family tree file to get started."
+      : "See where your ancestors were born, and how your family moved over time. Connect FamilySearch, or upload a family tree file.";
     if (status && status.maxUploadMb) panelEl("gedcom-max").textContent = String(status.maxUploadMb);
     syncExtra();
     panelEl("sample-btn").hidden = !hosted;
@@ -1620,13 +1564,13 @@
   }
 
   function focusPerson(personId) {
-    const items = state.items.burial.concat(state.items.birth).filter(function (item) {
+    const items = state.items.birth.filter(function (item) {
       return item.meta.personId === personId;
     });
     if (!items.length || !map) return false;
     // Show the full time span and every family line so the pin is on the map.
     stopPlayback();
-    setRange(yearBounds().min, yearBounds().max);
+    setCutoff(yearBounds().min);
     updateVisibility();
     const target = items.find(function (item) { return map.hasLayer(item.layer); }) || items[0];
     if (!map.hasLayer(target.layer)) target.layer.addTo(map);

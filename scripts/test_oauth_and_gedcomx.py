@@ -496,7 +496,7 @@ def main() -> int:
         check(any(p["id"] == pid_for("A", 2) for p in out["people"]) and any(m["personId"] == pid_for("A", 4) for m in out["markers"]),
               "the living root's deceased parents and grandparents are still mapped")
         kinds = {(m["kind"]) for m in out["markers"]}
-        check(len(out["markers"]) >= 28 and kinds == {"birth", "burial"}, f"birth + burial markers ({len(out['markers'])})")
+        check(len(out["markers"]) >= 14 and kinds == {"birth"}, f"birthplace markers only, no burial/death pins ({len(out['markers'])})")
         ph = out.get("placeHealth") or {}
         fs_unstd = [i for i in ph.get("issues", []) if i["category"] == "unstandardized"]
         check(fs_unstd and all(i["editUrl"] == f"https://www.familysearch.org/tree/person/details/{i['fsId']}" for i in fs_unstd)
@@ -507,8 +507,8 @@ def main() -> int:
         leaks = [m.start() for m in re.finditer("Alice Root", standalone)]
         check(not leaks and f'"personId": "{root_pid}"' not in standalone and f'"id": "{root_pid}"' not in standalone,
               f"standalone HTML export never contains the living root's name or records ({len(leaks)} name hits)")
-        check(any(e["kind"] == "lineage" for e in out["edges"]) and any(e["kind"] == "life" for e in out["edges"]),
-              "life paths and parent lines generated")
+        check(any(e["kind"] == "lineage" for e in out["edges"]) and not any(e["kind"] == "life" for e in out["edges"]),
+              "parent lines generated, no life paths")
         labels = {p["generationLabel"] for p in out["people"]}
         check(labels == {"Parents", "Grandparents", "Great-grandparents"}, f"generation labels {sorted(labels)}")
         check((tmp / "out" / "standalone.html").exists(), "standalone HTML regenerated")

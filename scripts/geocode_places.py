@@ -466,17 +466,22 @@ PARTIAL_INTERVAL_SECONDS = float(os.environ.get("ANCESTRY_MAP_PARTIAL_SECONDS") 
 
 
 def prioritize_places(tree: dict[str, Any], places: list[str]) -> list[str]:
-    """Order places by the closest generation that uses them (stable), so partial maps show nearest kin first."""
+    """Order places so partial maps show the nearest kin's *birthplaces* first (stable).
+
+    The interactive map plots birthplaces only, so birth places sort ahead of death/burial
+    places (which are still located for Place Health, just later).
+    """
     best: dict[str, int] = {}
     for person in tree.get("people", []):
         gen = person.get("generation")
         gen = gen if isinstance(gen, int) else 99
         for key in ("birth", "death", "burial"):
             text = normalize_place((person.get(key) or {}).get("place"))
-            if text and gen < best.get(text, 100):
-                best[text] = gen
+            rank = gen if key == "birth" else 100 + gen
+            if text and rank < best.get(text, 1000):
+                best[text] = rank
     order = {place: i for i, place in enumerate(places)}
-    return sorted(places, key=lambda place: (best.get(place, 100), order[place]))
+    return sorted(places, key=lambda place: (best.get(place, 1000), order[place]))
 
 
 def place_candidates(place: str) -> list[str]:
@@ -1021,6 +1026,82 @@ def generation_label(generation: int | None, scheme: str | None = None) -> str |
     return f"{generation - 2}x Great-grandparents"
 
 
+# Version of the map JSON layout: 2 = birthplaces only + one curved parent link per pair (no burial pins / life paths).
+MAP_SCHEMA = 2
+
+
+def birth_lineage_edges(
+    tree: dict[str, Any],
+    person_index: dict[str, dict[str, Any]],
+    living_ids: set[Any],
+) -> list[dict[str, Any]]:
+    """Child birthplace -> parent birthplace links (one per child/parent pair).
+
+    A parent with no located birthplace (or an excluded living parent) is skipped: the
+    link runs straight to the nearest ancestor above them that has one. Links whose two
+    ends are the same spot are dropped (nothing to draw).
+    """
+    parents_of: dict[str, list[tuple[str, Any]]] = {}
+    for lin in tree.get("lineage_edges", []):
+        c, p = lin.get("childId"), lin.get("parentId")
+        if c in living_ids and not (person_index.get(c) or {}).get("isRootAnchor"):
+            continue
+        if p in living_ids:
+            continue
+        parents_of.setdefault(c, []).append((p, lin.get("relationship")))
+
+    def located(pid: str) -> bool:
+        person = person_index.get(pid)
+        return bool(person) and has_coords(person.get("birth"))
+
+    def reach(pid: str, rel: Any, depth: int = 0) -> list[tuple[str, Any, bool]]:
+        if pid not in person_index or depth > 12:
+            return []
+        if located(pid):
+            return [(pid, rel, depth > 0)]
+        found: list[tuple[str, Any, bool]] = []
+        for up, _r in parents_of.get(pid, []):
+            found.extend((a, rel, True) for a, _x, _y in reach(up, rel, depth + 1))
+        return found
+
+    edges: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for child_id, ups in parents_of.items():
+        if not located(child_id):
+            continue
+        child = person_index[child_id]
+        for parent_id, rel in ups:
+            for target, relationship, skipped in reach(parent_id, rel):
+                key = (child_id, target)
+                if key in seen or target == child_id:
+                    continue
+                seen.add(key)
+                parent = person_index[target]
+                frm, to = child["birth"], parent["birth"]
+                if (frm["lat"], frm["lon"]) == (to["lat"], to["lon"]):
+                    continue
+                bridged = skipped or any(lin.get("bridged") and lin.get("childId") == child_id and lin.get("parentId") == target
+                                         for lin in tree.get("lineage_edges", []))
+                edges.append(
+                    {
+                        "id": f"lineage:{child_id}:{target}",
+                        "kind": "lineage",
+                        "childId": child_id,
+                        "parentId": target,
+                        "relationship": relationship,
+                        **({"bridged": True} if bridged else {}),
+                        "childName": child.get("name"),
+                        "parentName": parent.get("name"),
+                        "generation": parent.get("generation"),
+                        "from": {"lat": frm["lat"], "lon": frm["lon"], "place": frm.get("place"),
+                                 "year": frm.get("year"), "kind": "birth", "personId": child_id},
+                        "to": {"lat": to["lat"], "lon": to["lon"], "place": to.get("place"),
+                               "year": to.get("year"), "kind": "birth", "personId": target},
+                    }
+                )
+    return edges
+
+
 def build_map_data(
     tree: dict[str, Any],
     lookup: dict[str, dict[str, Any] | None],
@@ -1044,89 +1125,40 @@ def build_map_data(
         people_out.append(enriched)
         person_index[person["id"]] = enriched
 
-        for kind, ev in (("birth", enriched.get("birth")), ("burial", enriched.get("burial"))):
-            # If burial coordinates are missing, fall back to death for a burial-style marker.
-            if kind == "burial" and not has_coords(ev):
-                ev = enriched.get("death")
-                if has_coords(ev):
-                    ev = dict(ev)
-                    ev["kind_fallback"] = "death"
-            if not has_coords(ev):
-                continue
-            year = ev.get("year")
-            markers.append(
-                {
-                    "id": f"{kind}:{person['id']}",
-                    "personId": person["id"],
-                    "kind": kind,
-                    "lat": ev["lat"],
-                    "lon": ev["lon"],
-                    "place": ev.get("place"),
-                    "displayName": ev.get("displayName"),
-                    "year": year,
-                    "date": ev.get("date"),
-                    "name": person.get("name"),
-                    "generation": person.get("generation"),
-                    "generationLabel": enriched.get("generationLabel"),
-                    "usedDeathFallback": ev.get("kind_fallback") == "death",
-                    **({"anchor": True, "anchorLabel": "You (birthplace)"} if person.get("isRootAnchor") else {}),
-                }
-            )
-
-    edges: list[dict[str, Any]] = []
-    for life in tree.get("life_edges", []):
-        if life.get("personId") in living_ids:
+        # The interactive map plots BIRTHPLACES only: one pin per mapped ancestor (plus the
+        # starting person's gold star). Death/burial stay in the person record for Place
+        # Health and living-person detection but are never plotted.
+        ev = enriched.get("birth")
+        if not has_coords(ev):
             continue
-        frm = attach_coords(life.get("from"), lookup)
-        to = attach_coords(life.get("to"), lookup)
-        if not has_coords(frm) or not has_coords(to):
-            continue
-        person = person_index.get(life["personId"], {})
-        edges.append(
+        markers.append(
             {
-                "id": f"life:{life['personId']}",
-                "kind": "life",
-                "personId": life["personId"],
+                "id": f"birth:{person['id']}",
+                "personId": person["id"],
+                "kind": "birth",
+                "lat": ev["lat"],
+                "lon": ev["lon"],
+                "place": ev.get("place"),
+                "displayName": ev.get("displayName"),
+                "year": ev.get("year"),
+                "date": ev.get("date"),
                 "name": person.get("name"),
                 "generation": person.get("generation"),
-                "from": frm,
-                "to": to,
+                "generationLabel": enriched.get("generationLabel"),
+                **({"anchor": True, "anchorLabel": "You (birthplace)"} if person.get("isRootAnchor") else {}),
             }
         )
 
-    for lin in tree.get("lineage_edges", []):
-        if lin.get("childId") in living_ids or lin.get("parentId") in living_ids:
-            continue
-        frm = attach_coords(lin.get("from"), lookup)
-        to = attach_coords(lin.get("to"), lookup)
-        if not has_coords(frm) or not has_coords(to):
-            continue
-        child = person_index.get(lin["childId"], {})
-        parent = person_index.get(lin["parentId"], {})
-        edges.append(
-            {
-                "id": f"lineage:{lin['childId']}:{lin['parentId']}",
-                "kind": "lineage",
-                "childId": lin["childId"],
-                "parentId": lin["parentId"],
-                "relationship": lin.get("relationship"),
-                **({"bridged": True} if lin.get("bridged") else {}),
-                "childName": child.get("name"),
-                "parentName": parent.get("name"),
-                "generation": parent.get("generation"),
-                "from": frm,
-                "to": to,
-            }
-        )
+    edges = birth_lineage_edges(tree, person_index, living_ids)
 
     years: list[int] = []
     for person in people_out:
-        for ev in (person.get("birth"), person.get("death"), person.get("burial")):
-            if ev and ev.get("year") is not None:
-                years.append(int(ev["year"]))
+        ev = person.get("birth")  # the timeline is the birth years of the plotted birthplaces
+        if ev and has_coords(ev) and ev.get("year") is not None:
+            years.append(int(ev["year"]))
     year_min = min(years) if years else 1800
-    # Timeline starts at "present" or the most recent death, whichever is later-looking.
-    # Use the current year so a living starting person still has a present-day left edge.
+    # The slider runs from the current year (left: just you) back to the earliest birth year
+    # (right: every ancestor), so the latest year is always at least this year.
     current_year = datetime.now().year
     year_max = max(years + [current_year]) if years else current_year
 
@@ -1140,6 +1172,7 @@ def build_map_data(
             "geocodedPlaceCount": sum(1 for place in lookup.values() if place),
             "placeCount": len(lookup),
             "ungeocodedPlaces": ungeocoded,
+            "mapSchema": MAP_SCHEMA,
             "markerCount": len(markers),
             "edgeCount": len(edges),
             "mapGeneratedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

@@ -31,6 +31,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import geocode_places  # noqa: E402
+import serve_map  # noqa: E402
 from test_oauth_and_gedcomx import CLIENT_ID, USERS, Mock, MockHandler, OPENER, free_port  # noqa: E402
 
 SAMPLE_GED = PROJECT_ROOT / "data" / "sample_ancestry.ged"
@@ -515,9 +517,9 @@ def main() -> int:
                                   capture_output=True, text=True)
             check(r_js.returncode == 0, f"node --check web/app.js web/tiles.js {r_js.stderr.strip()[:200]}")
         app_js = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
-        check(all(s in app_js for s in ("rangeEnd", "function markerVisible", "function lineSegment", "year-slider",
+        check(all(s in app_js for s in ("state.cutoff", "function markerVisible", "function curvePoints", "year-slider",
                                         "function nudgeYear", "function ancestorGensLabel")),
-              "app.js filters markers/lines by the single timeline year and words depth as ancestor gens")
+              "app.js filters pins/arcs by the single timeline year and words depth as ancestor gens")
         check(all(s in app_js for s in ("status.partialVersion", "keepView", "still locating places", "meta.partial")),
               "app.js shows the partial map while places are located (no re-fit jump, Place Health held back)")
         check(not any(s in app_js for s in ("lineSide", "personVisible", "setLineSelection", "year-start", "year-end", "range-dual",
@@ -692,7 +694,9 @@ def main() -> int:
         check("Livingroot" not in mg_txt and "Rosa" not in mg_txt and "Livingdad" not in mg_txt and "Orem" not in mg_txt
               and "KWZX-AAA" not in mg_txt and "Estimatedliving" not in mg_txt,
               "no living names, IDs or living relatives' places in the map data")
-        check(any(m["personId"] == "@I4@" for m in mg.get("markers", [])), "deceased grandparent of the living root is on the map")
+        check("@I4@" in mapped and all(m["kind"] == "birth" for m in mg.get("markers", []))
+              and not any(m["personId"] == "@I4@" for m in mg.get("markers", [])),
+              "deceased grandparent of the living root is in the map's people; only birthplaces are ever plotted (his burial place is not a pin)")
         check(meta.get("rootNames") == ["you (living: birthplace only)"], "living root's name is not in the map data")
         ph = mg.get("placeHealth") or {}
         issues = ph.get("issues") or []
@@ -816,6 +820,135 @@ def main() -> int:
               and 'id="gedcom-root-go"' not in home and "Update Map" not in home
               and all(i in home for i in ('id="map-summary"', 'id="map-toast"', 'id="gedcom-busy"')),
               "markup: panel starts collapsed, no hidden Update Map step, summary pill + toast + busy line present")
+
+
+        # ------------------------------------------------------------------
+        print("\n[8c] simple-v1: reversed slider, birthplaces only, curved arcs, one Show lines switch", flush=True)
+        check(all(x not in home for x in ("Layers", "toggle-burial", "toggle-birth", "toggle-life", "toggle-lineage",
+                                          "Life paths", "Parent lines", "Burial places", "swatch-")),
+              "no 4-checkbox Layers panel, burial/life/parent-line toggles or swatches in the page")
+        check(home.count('id="toggle-lines"') == 1 and home.count("Show lines") >= 1 and 'role="switch"' in home
+              and re.search(r'id="toggle-lines"[^>]*\bchecked\b', home) is not None,
+              "exactly ONE 'Show lines' switch, checked (ON) by default")
+        check(re.search(r'<span id="label-start"[^>]*>[^<]*</span>\s*<input type="range" id="year-slider"[^>]*min="0"', home) is not None
+              and home.index('id="label-start"') < home.index('id="year-slider"') < home.index('id="label-end"'),
+              "reversed slider markup: range starts at 0 (latest year) with the left label before and the earliest-year label after it")
+        check("Showing</p>" in home and "burial" not in home.split('id="start-panel"')[0].lower()
+              and "burial" not in home.split('<footer class="timeline"')[1].lower(),
+              "page header and timeline no longer talk about burial places")
+        check(all(x in app_js for x in ("function setCutoff", "function cutoffFromSlider", "state.cutoff - rate * elapsed",
+                                        "setCutoff(yearBounds().max)", "y >= state.cutoff", "marker.anchor) return true",
+                                        "\\u2192 ")),
+              "app.js: cutoff year T runs backward; pins show when year >= T (star always); Play rewinds left then sweeps right")
+        check(all(x in app_js for x in ("function curvePoints", "mercY", "ARC_STEPS = 22", "ARC_LIFT = 0.085", "dashArray: null",
+                                        "weight: 2,", "opacity: 0.58", "visibleIds.has(item.meta.childId) && visibleIds.has(item.meta.parentId)",
+                                        "state.showLines", 'getElementById("toggle-lines")')),
+              "app.js: one solid curved arc per parent link, drawn only when both ends are visible, gated by Show lines")
+        check(not any(x in app_js for x in ("burialIcon", "toggle-burial", "toggle-life", "toggle-lineage", "layersEnabled",
+                                            "lineSegment", "setRange(", "rangeEnd", "isLife")),
+              "app.js has no burial icon, layer toggles, life paths, dashed lines or the old forward-in-time range code")
+        if node:
+            src = app_js[app_js.index("  function mercY"):app_js.index("  function setOnMap")]
+            probe = ("const out=(function(){" + src + "\nconst a=[40.76,-111.89],b=[55.68,12.57];"
+                     "const pts=curvePoints(a,b,22,0.085);"
+                     "const dx=mercY(b[0])-mercY(a[0]),dy2=b[1]-a[1];const len=Math.hypot(dx,dy2);"
+                     "let peak=0;for(const p of pts){const ux=p[1]-a[1],uy=mercY(p[0])-mercY(a[0]);"
+                     "const cross=Math.abs(ux*dx-uy*dy2)/len;if(cross>peak)peak=cross;}"
+                     "return JSON.stringify({n:pts.length,first:pts[0],last:pts[pts.length-1],peakFrac:peak/len,"
+                     "same:curvePoints([1,2],[1,2],22,0.085).length});})();console.log(out);")
+            r_c = subprocess.run([node, "-e", probe], capture_output=True, text=True)
+            try:
+                cv = json.loads(r_c.stdout.strip().splitlines()[-1])
+            except (ValueError, IndexError):
+                cv = {}
+            check(cv.get("n") == 23 and abs(cv["first"][0] - 40.76) < 1e-6 and abs(cv["last"][1] - 12.57) < 1e-6
+                  and 0.075 < cv["peakFrac"] < 0.095 and cv.get("same") == 2,
+                  f"curvePoints: 23 points (22 segments), exact ends, ~8.5% perpendicular lift ({cv})")
+
+        # Birthplaces only + one curved link per parent pair, skipping parents that are not shown
+        place = lambda name, lat, lon: {"lat": lat, "lon": lon, "display_name": name}
+        lookup = {"Provo": place("Provo", 40.23, -111.66), "Bergen": place("Bergen", 60.39, 5.32), "Oslo": place("Oslo", 59.91, 10.75),
+                  "Cork": place("Cork", 51.9, -8.47), "Salt Lake": place("Salt Lake", 40.76, -111.89)}
+
+        def person(pid, name, gen, birth=None, death=None, burial=None, **extra):
+            ev = lambda pl, y: {"place": pl, "year": y} if pl else None
+            return {"id": pid, "name": name, "generation": gen, "living": False, "birth": ev(*birth) if birth else None,
+                    "death": ev(*death) if death else None, "burial": ev(*burial) if burial else None, **extra}
+
+        tree = {"meta": {}, "people": [
+            person("R", "You", 0, ("Provo", 1990), isRootAnchor=True),
+            person("P", "Pa Testfather", 1, ("Salt Lake", 1960), ("Provo", 2020), ("Provo", 2020)),
+            person("GP", "Gran Testfather", 2, None, ("Bergen", 1990), ("Bergen", 1990)),  # no birthplace: skipped over
+            person("GGP", "Great Testfather", 3, ("Bergen", 1880), ("Oslo", 1950), ("Oslo", 1950)),
+            person("M", "Ma Testmother", 1, ("Cork", 1962), ("Cork", 2019), ("Oslo", 2019)),
+            person("L", "Living Person", 1, ("Oslo", 1970), living=True)],
+            "life_edges": [{"personId": "P", "from": {"kind": "burial", "place": "Provo"}, "to": {"kind": "birth", "place": "Salt Lake"}}],
+            "lineage_edges": [
+                {"childId": "R", "parentId": "P", "relationship": "father"},
+                {"childId": "R", "parentId": "M", "relationship": "mother"},
+                {"childId": "R", "parentId": "L", "relationship": "mother"},
+                {"childId": "P", "parentId": "GP", "relationship": "father"},
+                {"childId": "GP", "parentId": "GGP", "relationship": "father"}]}
+        md = geocode_places.build_map_data(tree, lookup, [], False)
+        check(md["markers"] and all(m["kind"] == "birth" for m in md["markers"])
+              and {m["personId"] for m in md["markers"]} == {"R", "P", "GGP", "M", "L"} - {"L"}
+              and len(md["markers"]) == len({m["personId"] for m in md["markers"]}),
+              "build_map_data plots ONE birthplace pin per located ancestor and nothing for burial/death or a living parent")
+        check(not any(e["kind"] == "life" for e in md["edges"]) and all(e["kind"] == "lineage" for e in md["edges"]),
+              "no life-path edges in the map data")
+        pairs = {(e["childId"], e["parentId"]) for e in md["edges"]}
+        check(pairs == {("R", "P"), ("R", "M"), ("P", "GGP")} and ("R", "L") not in pairs,
+              f"parent links join birthplaces, skip past a parent with no birthplace (P -> GGP) and never touch a living parent ({sorted(pairs)})")
+        check(all(e["from"]["kind"] == "birth" and e["to"]["kind"] == "birth" for e in md["edges"]),
+              "every arc runs birthplace -> birthplace")
+        years = md["yearBounds"]
+        check(years["min"] == 1880 and years["max"] >= 2026,
+              f"yearBounds: earliest BIRTH year (1880, not a death/burial year) .. current year ({years})")
+        check(md["meta"].get("mapSchema") == geocode_places.MAP_SCHEMA == 2
+              and next(p for p in md["people"] if p["id"] == "P")["burial"]["place"] == "Provo",
+              "death/burial stay in the person records (Place Health) but are never plotted")
+
+        # ------------------------------------------------------------------
+        print("\n[8d] DEFAULT_SAMPLE_JSON_GZ_B64: operator-supplied default map, built-in Example Family fallback", flush=True)
+        import base64, gzip
+        demo = {"isExampleData": False, "meta": {"personCount": 1, "generationScheme": "starting_person", "mapSchema": 2},
+                "yearBounds": {"min": 1900, "max": 2026}, "generations": {"min": 0, "max": 1}, "people": [],
+                "markers": [{"id": "birth:Z1", "personId": "Z1", "kind": "birth", "lat": 40.0, "lon": -100.0, "place": "Demoville",
+                             "year": 1900, "name": "Zed Demo", "generation": 1}], "edges": [], "placeHealth": {"counts": {"total": 0}, "issues": []}}
+        blob = base64.b64encode(gzip.compress(json.dumps(demo).encode(), 9)).decode()
+        check(serve_map.decode_sample_json(blob)["markers"][0]["name"] == "Zed Demo"
+              and serve_map.decode_sample_json(blob)["isExampleData"] is True
+              and serve_map.decode_sample_json("") is None and serve_map.decode_sample_json("   ") is None
+              and serve_map.decode_sample_json("not base64!!") is None
+              and serve_map.decode_sample_json(base64.b64encode(b"plain, not gzip").decode()) is None
+              and serve_map.decode_sample_json(base64.b64encode(gzip.compress(b"[1,2]")).decode()) is None
+              and serve_map.decode_sample_json(base64.b64encode(gzip.compress(b'{"no":"markers"}')).decode()) is None,
+              "decode_sample_json accepts a gzip+base64 map (forced to isExampleData) and rejects empty/garbage/non-map input")
+        E, base_e, _ = start_server({"HOSTED_MODE": "true", "DEFAULT_SAMPLE_JSON_GZ_B64": blob}, root / "E", "E", mock_base)
+        procs.append(E)
+        ez = Client(base_e, "ez")
+        _, _, me = ez.get("/api/map-data")
+        check(me.get("markers", [{}])[0].get("name") == "Zed Demo" and me.get("isExampleData") is True,
+              "hosted default map comes from DEFAULT_SAMPLE_JSON_GZ_B64 when it is set")
+        s, _, r = ez.post("/api/sample", {})
+        _, _, me2 = ez.get("/api/map-data")
+        check(s == 200 and me2.get("markers", [{}])[0].get("name") == "Zed Demo",
+              "POST /api/sample (Try sample map) also serves the env-var map")
+        s, _, r = ez.get("/data/ancestry_map_data.json")
+        check(s == 200 and r.get("markers", [{}])[0].get("name") == "Zed Demo", "/data/ancestry_map_data.json (hosted) = the same default map")
+        F, base_f, _ = start_server({"HOSTED_MODE": "true", "DEFAULT_SAMPLE_JSON_GZ_B64": "###corrupt###"}, root / "F", "F", mock_base)
+        procs.append(F)
+        _, _, mf = Client(base_f, "ef").get("/api/map-data")
+        G, base_g, _ = start_server({"HOSTED_MODE": "true"}, root / "G", "G", mock_base)
+        procs.append(G)
+        _, _, mg0 = Client(base_g, "eg").get("/api/map-data")
+        names_g = {m.get("name") for m in mg0.get("markers", [])}
+        check(mf.get("markers") and "Zed Demo" not in {m.get("name") for m in mf["markers"]}
+              and mf.get("isExampleData") is True and {m.get("name") for m in mf["markers"]} == names_g,
+              "a corrupt DEFAULT_SAMPLE_JSON_GZ_B64 falls back to the built-in Example Family")
+        check(mg0.get("isExampleData") is True and mg0.get("markers") and all(m["kind"] == "birth" for m in mg0["markers"])
+              and not any(e.get("kind") == "life" for e in mg0.get("edges", [])) and mg0["meta"].get("mapSchema") == 2,
+              "unset: the Example Family from data/sample_ancestry.ged (birthplaces only, schema 2)")
 
         # ------------------------------------------------------------------
         print("\n[9] local mode unchanged", flush=True)

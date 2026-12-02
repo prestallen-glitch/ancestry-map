@@ -8,9 +8,6 @@
   --gold-soft: rgba(212, 178, 106, 0.2);
   --copper: #c4844a;
   --stone: #8b7a68;
-  --line-life: #e0a45a;
-  --line-lineage: #7ea0b8;
-  --burial: #c96b5a;
   --birth: #e8c97a;
   --banner: #3a2a14;
   --banner-border: #d4b26a;
@@ -140,63 +137,6 @@ body {
   border-top: 1px solid rgba(243, 234, 216, 0.1);
 }
 
-.check {
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  column-gap: 8px;
-  align-items: center;
-  margin: 0 0 8px;
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-
-.check small {
-  grid-column: 3;
-  color: var(--stone);
-  font-size: 0.7rem;
-}
-
-.check input {
-  accent-color: var(--gold);
-}
-
-.swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  display: inline-block;
-}
-
-.swatch-burial {
-  background: var(--burial);
-  border-radius: 2px 2px 1px 1px;
-  height: 16px;
-  clip-path: polygon(0 20%, 50% 0, 100% 20%, 100% 100%, 0 100%);
-}
-
-.swatch-birth {
-  background: var(--birth);
-  box-shadow: 0 0 0 2px rgba(232, 201, 122, 0.25);
-}
-
-.swatch-life {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--line-life);
-}
-
-.swatch-lineage {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--line-lineage);
-  background-image: repeating-linear-gradient(
-    90deg,
-    var(--line-lineage),
-    var(--line-lineage) 4px,
-    transparent 4px,
-    transparent 7px
-  );
-}
 
 .legend {
   list-style: none;
@@ -359,7 +299,7 @@ body {
   white-space: nowrap;
 }
 
-/* Single timeline slider: drag to choose the year; everything up to it is shown. */
+/* Single timeline slider, running backward in time: left = today (just you), right = earliest ancestors. */
 .year-slider {
   --fill: 100%;
   width: 100%;
@@ -433,7 +373,7 @@ body {
 
 .year-value {
   white-space: nowrap;
-  font-size: 2.3rem;
+  font-size: 2.1rem;
 }
 
 .ctrl-btn:disabled {
@@ -2131,4 +2071,66 @@ body.poster-open {
   .poster-btn {
     bottom: 196px;
   }
+}
+
+/* "Show lines": the one switch for the curved parent-to-child arcs. */
+.lines-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  min-height: 36px;
+  padding: 0 12px 0 8px;
+  border: 1px solid rgba(243, 234, 216, 0.14);
+  border-radius: 999px;
+  color: var(--cream);
+  font-size: 0.86rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lines-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.lines-track {
+  position: relative;
+  width: 30px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(139, 122, 104, 0.5);
+  transition: background 0.15s;
+}
+
+.lines-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--cream);
+  transition: transform 0.15s;
+}
+
+.lines-switch input:checked + .lines-track {
+  background: var(--gold);
+}
+
+.lines-switch input:checked + .lines-track::after {
+  transform: translateX(12px);
+  background: var(--ink);
+}
+
+.lines-switch input:focus-visible + .lines-track {
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
 }
