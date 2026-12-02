@@ -497,6 +497,9 @@ def main() -> int:
               "MyHeritage guide: Family tree → Manage Trees → Export to GEDCOM → Begin the export → emailed link")
         check('accept=".ged,.gedcom,.zip' in home or ('.zip' in home and 'id="gedcom-file"' in home),
               "file picker accepts Ancestry's .zip download")
+        check('.rmtree"' in home and "drop the <code>.rmtree</code> file RootsMagic saved straight here" in home
+              and "Export Data" in home and "<code>.rmtree</code> file here" in home,
+              "file picker + drop zone accept .rmtree; RootsMagic guide offers dropping the .rmtree or exporting a .ged")
         check('id="opt-birthplace"' in home and "Show my birthplace" in home, "'Show my birthplace' toggle is in the page")
         check('id="lines-section"' in home and 'data-lines="all"' in home and 'data-lines="paternal"' in home
               and 'data-lines="maternal"' in home and 'id="line-chips"' in home and "Filter lines" in home,
@@ -541,6 +544,78 @@ def main() -> int:
                           headers={"Content-Type": "application/zip", "X-Filename": "broken.zip"})
         check(s == 400, f"corrupt .zip -> friendly 400 ({s})")
         ivy.post("/api/session/clear", {})
+
+        # Native RootsMagic .rmtree upload (synthetic SQLite fixture - fictional people only).
+        import rmtree_fixture
+        rm_tmp = Path(tempfile.mkdtemp(prefix="lc-rmtree-hosted-"))
+        rm_bytes = rmtree_fixture.make_rmtree(rm_tmp / "Testroot Family.rmtree").read_bytes()
+        jude = Client(base_a, "jude")
+        before_dirs = set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree"))
+        s, _, r = jude.req("POST", "/api/upload-gedcom?generations=4", raw=rm_bytes,
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "Testroot%20Family.rmtree"})
+        fj = jude.wait()
+        _, _, mj = jude.get("/api/map-data")
+        cands = {c["id"]: c for c in r.get("candidates") or []}
+        check(s == 202 and r.get("ok") and r.get("rootId") == "@I1@" and r.get("filename") == "Testroot Family.rmtree"
+              and len(cands) == 9 and cands["@I2@"]["living"] is True,
+              f".rmtree upload accepted: 9 candidates, root = RootsMagic person #1 ({s}, {r.get('error')})")
+        check(fj["state"] == "done" and mj["meta"].get("dataSource") == "gedcom" and mj["meta"].get("rootAnchor") is True
+              and ancestor_ids(mj) == {"@I3@", "@I4@", "@I5@", "@I6@", "@I7@"} and mj["meta"].get("livingExcludedCount") == 1,
+              f".rmtree map: 5 deceased ancestors + 'You' star, living father excluded ({fj.get('message')})")
+        mj_txt = json.dumps(mj)
+        check("Rowan" not in mj_txt and "Livingdad" not in mj_txt and "Orem" not in mj_txt
+              and any(m.get("anchor") and m["place"].startswith("Provo") for m in mj.get("markers", [])),
+              ".rmtree map: birthplace star only, no living names or places")
+        check({b["id"] for b in mj.get("branches") or []} == {"FF", "FM", "MF", "MM"}
+              and any("KWZW-DDD" in (i.get("editUrl") or "") for i in (mj.get("placeHealth") or {}).get("issues", []))
+              and any(m.get("place", "").startswith("Bergen") for m in mj.get("markers", [])),
+              ".rmtree map: family lines, Fix-on-FamilySearch links, RootsMagic coordinates used")
+        new_files = set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree")) - before_dirs
+        check(len(new_files) == 1 and all((f.stat().st_mode & 0o777) == 0o600 for f in new_files),
+              f"uploaded .rmtree kept as a private 0600 temp file ({[oct(f.stat().st_mode & 0o777) for f in new_files]})")
+        s, _, gj = jude.get("/api/gedcom")
+        check(s == 200 and "path" not in gj and gj.get("format") == "rmtree", "GET /api/gedcom: format rmtree, path hidden")
+        s, _, r = jude.post("/api/gedcom/root", {"rootId": "@I3@", "generations": 2})
+        fj = jude.wait()
+        _, _, mj2 = jude.get("/api/map-data")
+        check(s == 202 and fj["state"] == "done" and mj2["meta"]["rootIds"] == ["@I3@"]
+              and ids_in(mj2) == {"@I3@", "@I6@", "@I7@"} and not anchors_in(mj2),
+              f"re-root a .rmtree upload via /api/gedcom/root ({mj2['meta'].get('rootNames')})")
+        s, _, r = jude.post("/api/gedcom/root", {"rootId": "@I1@", "generations": 4, "includeRootBirthplace": False})
+        jude.wait()
+        _, _, mj3 = jude.get("/api/map-data")
+        check(s == 202 and not anchors_in(mj3) and mj3["meta"].get("livingExcludedCount") == 2,
+              ".rmtree + includeRootBirthplace=false: starting person fully hidden")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("Testroot Family.rmtree", rm_bytes)
+        s, _, r = jude.req("POST", "/api/upload-gedcom?generations=3", raw=buf.getvalue(),
+                           headers={"Content-Type": "application/zip", "X-Filename": "rootsmagic.zip"})
+        fj = jude.wait()
+        check(s == 202 and r.get("filename") == "Testroot Family.rmtree" and fj["state"] == "done",
+              f"a .zip holding a .rmtree is unpacked and mapped ({s}, {r.get('error')})")
+        s, _, r = jude.req("POST", "/api/upload-gedcom", raw=b"SQLite format 3\x00" + b"\x00\xff" * 2000,
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "broken.rmtree"})
+        check(s == 400 and "damaged" in (r.get("error") or ""), f"corrupt .rmtree -> friendly 400 ({r.get('error')})")
+        other_db = rm_tmp / "notes.sqlite"
+        import sqlite3 as _sq
+        oc = _sq.connect(str(other_db))
+        oc.execute("CREATE TABLE notes (id INTEGER)")
+        oc.commit()
+        oc.close()
+        s, _, r = jude.req("POST", "/api/upload-gedcom", raw=other_db.read_bytes(),
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "notes.rmtree"})
+        check(s == 400 and "RootsMagic" in (r.get("error") or ""), f"non-RootsMagic SQLite -> friendly 400 ({r.get('error')})")
+        s, _, r = jude.req("POST", "/api/upload-gedcom", raw=b"just some text, not a tree",
+                           headers={"Content-Type": "application/octet-stream", "X-Filename": "fake.rmtree"})
+        check(s == 400 and "RootsMagic" in (r.get("error") or ""), "text renamed to .rmtree -> friendly 400")
+        _, _, mj4 = jude.get("/api/map-data")
+        check(mj4["meta"].get("sourceName") == "Testroot Family.rmtree", "a rejected upload keeps the previous map")
+        s, _, r = jude.post("/api/session/clear", {})
+        check(s == 200 and not any(f.exists() for f in new_files)
+              and not (set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree")) - before_dirs),
+              "Clear my data deletes the uploaded .rmtree")
+        shutil.rmtree(rm_tmp, ignore_errors=True)
 
         fam = "\n".join([
             "0 HEAD", "1 CHAR UTF-8",

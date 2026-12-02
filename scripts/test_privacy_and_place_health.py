@@ -25,6 +25,8 @@ import geocode_places as gp  # noqa: E402
 import md_render  # noqa: E402
 import parse_gedcom as pg  # noqa: E402
 import lineage_branches as lb  # noqa: E402
+import parse_rmtree as prm  # noqa: E402
+import rmtree_fixture  # noqa: E402
 import place_health as ph  # noqa: E402
 
 RESULTS: list[bool] = []
@@ -197,6 +199,122 @@ def test_root_anchor_and_branches() -> None:
     check({d["id"] for d in defs} == {"line1", "line2"} and people["af"]["branchId"] == "line1"
           and people["bm"]["branchId"] == "line2" and any("Ann Smith" in d["label"] for d in defs),
           f"several starting people -> one line each ({[d['label'] for d in defs]})")
+
+
+def test_rmtree() -> None:
+    print("\n[2c] RootsMagic .rmtree import (synthetic SQLite fixture)", flush=True)
+    import hashlib
+    import sqlite3
+    import tempfile
+    cases = {
+        "D.+18450312..+00000000..": ("12 MAR 1845", 1845), "D.+18590000.A+00000000..": ("ABT 1859", 1859),
+        "DB+18800303..+00000000..": ("BEF 3 MAR 1880", 1880), "DA+18770825..+00000000..": ("AFT 25 AUG 1877", 1877),
+        "DR+18361000..+18420000..": ("BET OCT 1836 AND 1842", 1839), "D.+19300700..+00000000..": ("JUL 1930", 1930),
+        ".": (None, None), "": (None, None), "TAbout 1918, during the war": ("About 1918, during the war", 1918),
+    }
+    got = {k: prm.parse_rm_date(k) for k in cases}
+    check(got == cases, f"RootsMagic date encodings -> GEDCOM text + year ({ {k: v for k, v in got.items() if v != cases[k]} })")
+    tmp = Path(tempfile.mkdtemp(prefix="lc-rmtree-unit-"))
+    fx = rmtree_fixture.make_rmtree(tmp / "family.rmtree")
+    before = hashlib.sha256(fx.read_bytes()).hexdigest()
+    tree = prm.parse_rmtree(fx, max_generations=3)  # defaults: exclude living + root birthplace star
+    by = {p["id"]: p for p in tree["people"]}
+    meta = tree["meta"]
+    check(meta["rootId"] == "@I1@" and meta["totalPeopleInFile"] == 9 and meta["sourceFormat"] == "rmtree",
+          "root = RootsMagic person #1 (the FamilySearch download's 'Me'); all 9 people read")
+    check(set(by) == {"@I1@", "@I3@", "@I4@", "@I5@", "@I6@", "@I7@"} and meta["personCount"] == 5
+          and meta["livingExcludedCount"] == 1 and meta["rootAnchor"] is True,
+          f"living father (Living box) excluded, 5 deceased ancestors + 'You' star ({sorted(by)})")
+    anc = by["@I1@"]
+    check(anc["isRootAnchor"] and anc["name"] == "You" and anc["birth"]["place"] == "Provo, Utah, Utah, United States"
+          and anc["birth"]["year"] == 1990 and anc["birth"]["date"] is None and anc["fsftid"] is None,
+          "root birthplace star keeps only place + year (no name, full date or FamilySearch ID)")
+    txt = json.dumps({k: v for k, v in tree.items() if k != "candidates"})
+    check("Rowan" not in txt and "Livingdad" not in txt and "Orem" not in txt and "KWZX-AAA" not in txt,
+          "no living names, IDs or living relatives' places in the tree")
+    g, h, l, a, m = by["@I4@"], by["@I5@"], by["@I6@"], by["@I7@"], by["@I3@"]
+    check(g["name"] == "George Example" and g["given"] == "George" and g["surname"] == "Example",
+          "primary NameTable name wins over an alternate name")
+    check(g["birth"] == {"date": "12 MAR 1880", "year": 1880, "place": "Salt Lake City, Salt Lake, Utah, United States"}
+          and h["birth"]["date"] == "ABT 1885" and h["death"]["date"] == "BEF 1970" and l["birth"]["year"] == 1900
+          and l["burial"]["date"] == "Spring 1976",
+          "birth/death/burial events with dates (about/before/range/text) and places")
+    check(m["burial"]["place"].startswith("Logan City Cemetery") and l["birth"]["place"] == "Oslo, Norway",
+          "burial places kept; place names whitespace-cleaned")
+    check(a["deathRecorded"] and a["living"] is False and a.get("burial") is None,
+          "a dateless cremation still counts as death evidence")
+    check(m["fatherId"] == "@I6@" and m["motherId"] == "@I7@",
+          "birth parents (ChildTable RelFather/RelMother = 0) win over an adoptive family")
+    check(g["fsftid"] == "KWZW-BBB" and m["fsftid"] == "LZ7Q-CCC",
+          "FamilySearchTable IDs -> fsftid (normalized upper-case)")
+    check(tree.get("placeCoords") == {"Bergen, Hordaland, Norway": {"lat": 60.3913, "lon": 5.3221}},
+          "PlaceTable Latitude/Longitude (degrees x 10^7) passed on as pre-seeded coordinates")
+    cands = {c["id"]: c for c in tree["candidates"]}
+    check(len(cands) == 9 and cands["@I8@"]["living"] is True and cands["@I2@"]["living"] is True,
+          "candidates list everyone; unticked Living box + b. 1992 still counts as living (heuristic)")
+    off = prm.parse_rmtree(fx, max_generations=3, include_root_birthplace=False)
+    check(not any(p["id"] == "@I1@" for p in off["people"]) and off["meta"]["livingExcludedCount"] == 2,
+          "include_root_birthplace=False hides the starting person")
+    re_root = prm.parse_rmtree(fx, root_id="@I3@", max_generations=1)
+    check(re_root["meta"]["rootId"] == "@I3@" and {p["id"] for p in re_root["people"]} == {"@I3@", "@I6@", "@I7@"},
+          "re-root by @I<PersonID>@ works")
+    check(prm.parse_rmtree(fx, root_id="KWZW-BBB", max_generations=0)["meta"]["rootId"] == "@I4@",
+          "re-root by FamilySearch ID works")
+    data = gp.build_map_data({k: tree[k] for k in ("meta", "people", "life_edges", "lineage_edges")},
+                             {gp.normalize_place(k): v for k, v in tree["placeCoords"].items()}, [], False)
+    check({b["id"] for b in data["branches"]} == {"FF", "FM", "MF", "MM"}
+          and any("KWZW-DDD" in (i.get("editUrl") or "") for i in data["placeHealth"]["issues"]),
+          "family lines + Place Health 'Fix on FamilySearch' links work from .rmtree data")
+    check(hashlib.sha256(fx.read_bytes()).hexdigest() == before and not list(tmp.glob("*-journal")) and not list(tmp.glob("*-wal")),
+          "the .rmtree file is never modified (read-only open, no journal/WAL)")
+    conn = prm.connect_readonly(fx)
+    try:
+        conn.execute("SELECT Surname FROM NameTable ORDER BY Surname COLLATE RMNOCASE").fetchall()
+        rm_ok = True
+    except sqlite3.Error:
+        rm_ok = False
+    try:
+        conn.execute("DELETE FROM PersonTable")
+        write_blocked = False
+    except sqlite3.Error:
+        write_blocked = True
+    conn.close()
+    check(rm_ok, "RMNOCASE collation registered (no 'no such collation sequence')")
+    check(write_blocked, "writes are refused on the read-only connection")
+    bad_text = tmp / "x.rmtree"
+    bad_text.write_bytes(b"0 HEAD\n1 CHAR UTF-8\n")
+    corrupt = tmp / "corrupt.rmtree"
+    corrupt.write_bytes(b"SQLite format 3\x00" + b"\x13\x37" * 600)
+    other = tmp / "other.sqlite"
+    oc = sqlite3.connect(str(other))
+    oc.execute("CREATE TABLE notes (id INTEGER, body TEXT)")
+    oc.commit()
+    oc.close()
+    msgs = {}
+    for name, path in (("text", bad_text), ("corrupt", corrupt), ("other", other)):
+        try:
+            prm.parse_rmtree(path)
+            msgs[name] = None
+        except prm.RmtreeError as exc:
+            msgs[name] = str(exc)
+    check(all(msgs.values()) and "isn't a RootsMagic database" in msgs["text"] and "damaged" in msgs["corrupt"]
+          and "doesn't look like a RootsMagic tree" in msgs["other"],
+          f"non-SQLite, corrupt and non-RootsMagic SQLite files -> friendly errors ({list(msgs.values())})")
+    big = prm.MAX_RMTREE_BYTES
+    prm.MAX_RMTREE_BYTES = 1024
+    try:
+        prm.parse_rmtree(fx)
+        capped = False
+    except prm.RmtreeError as exc:
+        capped = "larger than" in str(exc)
+    finally:
+        prm.MAX_RMTREE_BYTES = big
+    check(capped, "file size cap enforced")
+    t2 = prm.parse_rmtree_bytes(fx.read_bytes(), max_generations=2)
+    check(t2["meta"]["rootId"] == "@I1@" and not list(Path(tempfile.gettempdir()).glob("lc-rmtree-*.rmtree")),
+          "parse_rmtree_bytes uses a private temp file and deletes it")
+    import shutil
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_place_health() -> None:
@@ -396,6 +514,7 @@ def main() -> int:
     test_living()
     test_exclusion()
     test_root_anchor_and_branches()
+    test_rmtree()
     test_place_health()
     test_geocoders()
     test_markdown()

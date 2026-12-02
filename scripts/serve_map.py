@@ -83,7 +83,8 @@ WEB_DIR = PROJECT_ROOT / "web"
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import familysearch_oauth as fso  # noqa: E402
-import parse_gedcom  # noqa: E402
+import parse_gedcom
+import parse_rmtree  # noqa: E402
 import lineage_branches  # noqa: E402
 from md_render import legal_page  # noqa: E402
 import brand  # noqa: E402
@@ -549,27 +550,56 @@ def _flag(value: Any, default: bool) -> bool:
     return str(value).strip().lower() not in ("0", "false", "no", "off")
 
 
-def unzip_gedcom(raw: bytes, limit: int) -> bytes:
-    """Ancestry delivers the GEDCOM inside a .zip: take the first .ged member (size-capped)."""
+TREE_EXTS = (".ged", ".gedcom", ".rmtree")
+
+
+def unzip_tree(raw: bytes, limit: int) -> tuple[str, bytes]:
+    """Take the family-tree file out of a .zip (Ancestry's GEDCOM download, or a zipped
+    RootsMagic .rmtree): the first .ged/.gedcom/.rmtree member, size-capped (zip-bomb safe)."""
     import io
     import zipfile
 
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile as exc:
-        raise ValueError("That .zip file couldn't be opened. Unzip it and upload the .ged file inside.") from exc
-    members = [i for i in zf.infolist() if not i.is_dir() and i.filename.lower().endswith((".ged", ".gedcom"))
+        raise ValueError("That .zip file couldn't be opened. Unzip it and upload the .ged or .rmtree file inside.") from exc
+    members = [i for i in zf.infolist() if not i.is_dir() and i.filename.lower().endswith(TREE_EXTS)
                and "__macosx" not in i.filename.lower()]
     if not members:
-        raise ValueError("No .ged file was found inside that .zip. Unzip it and upload the .ged file inside.")
+        raise ValueError("No .ged or .rmtree file was found inside that .zip. Unzip it and upload the file inside.")
     info = members[0]
+    too_big = f"The file inside that .zip is larger than {limit // (1024 * 1024)} MB."
     if info.file_size > limit:
-        raise ValueError(f"The .ged file inside that .zip is larger than {limit // (1024 * 1024)} MB.")
+        raise ValueError(too_big)
     with zf.open(info) as fh:
         data = fh.read(limit + 1)  # never trust the header size (zip bombs)
     if len(data) > limit:
-        raise ValueError(f"The .ged file inside that .zip is larger than {limit // (1024 * 1024)} MB.")
-    return data
+        raise ValueError(too_big)
+    return os.path.basename(info.filename), data
+
+
+def unzip_gedcom(raw: bytes, limit: int) -> bytes:
+    """Backwards-compatible wrapper: the tree file's bytes from a .zip."""
+    return unzip_tree(raw, limit)[1]
+
+
+def sniff_upload(raw: bytes, filename: str) -> tuple[str, Any, str]:
+    """Uploaded bytes -> ("rmtree", bytes, filename) or ("gedcom", text, filename).
+
+    Accepts a GEDCOM .ged, a RootsMagic .rmtree (SQLite), or a .zip holding either."""
+    if raw[:4] == b"PK\x03\x04":
+        member, raw = unzip_tree(raw, max(SERVER.get("max_upload") or 0, 1) * 2)
+        filename = clean_filename(member) if member else filename
+    if parse_rmtree.is_sqlite(raw):
+        if not filename.lower().endswith(".rmtree"):
+            filename = os.path.splitext(filename)[0] + ".rmtree"
+        return "rmtree", raw, filename
+    if filename.lower().endswith(".rmtree"):
+        raise ValueError("That .rmtree file isn't a RootsMagic database (it may be damaged). Open it in RootsMagic, "
+                         "or export a .ged file (File → Export Data → GEDCOM File).")
+    if filename.lower().endswith(".zip"):
+        filename = filename[:-4] + ".ged"
+    return "gedcom", decode_upload(raw), filename
 
 
 def decode_upload(raw: bytes) -> str:
@@ -577,9 +607,26 @@ def decode_upload(raw: bytes) -> str:
         raw = unzip_gedcom(raw, max(SERVER.get("max_upload") or 0, 1) * 2)
     text = parse_gedcom.decode_gedcom_bytes(raw)
     if "0 HEAD" not in text[:2000] and " INDI" not in text:
-        raise ValueError("That doesn't look like a GEDCOM file. Export a .ged file from FamilySearch, "
-                         "Ancestry, MyHeritage, RootsMagic, Gramps or similar.")
+        raise ValueError("That doesn't look like a GEDCOM file. Upload a .ged file (from FamilySearch, Ancestry, "
+                         "MyHeritage, Gramps or similar) or a RootsMagic .rmtree file.")
     return text
+
+
+def write_private(path: Path, data: bytes | str) -> None:
+    """Write an uploaded tree file with 0600 permissions (visitor's private temp dir)."""
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data.encode("utf-8") if isinstance(data, str) else data)
+
+
+def parse_tree_file(path: Path, fmt: str, filename: str, root_id: str | None, generations: int,
+                    include_root_birthplace: bool) -> dict[str, Any]:
+    if fmt == "rmtree":
+        return parse_rmtree.parse_rmtree(path, root_id=root_id, max_generations=generations - 1,
+                                         max_people=SERVER["max_people"],
+                                         include_root_birthplace=include_root_birthplace, source_name=filename)
+    return parse_gedcom.parse_gedcom_text(path.read_text(encoding="utf-8"), filename, root_id, generations - 1,
+                                          SERVER["max_people"], include_root_birthplace=include_root_birthplace)
 
 
 def clean_filename(name: str) -> str:
@@ -1146,7 +1193,7 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError:
             length = 0
         if length <= 0:
-            self._send_json({"ok": False, "error": "Choose a .ged file to upload."}, 400)
+            self._send_json({"ok": False, "error": "Choose a .ged, .zip or .rmtree file to upload."}, 400)
             return
         json_limit = limit * 2 + 64 * 1024  # JSON-escaped text can be larger than the file
         if length > (json_limit if ctype == "application/json" else limit):
@@ -1189,27 +1236,35 @@ class Handler(SimpleHTTPRequestHandler):
             generations = int(generations_q or 4)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
-            text = decode_upload(raw)
-            if filename.lower().endswith(".zip"):
-                filename = filename[:-4] + ".ged"
-            tree = parse_gedcom.parse_gedcom_text(text, filename, root_id or None, generations - 1, SERVER["max_people"],
-                                                  include_root_birthplace=root_birthplace)
+            fmt, content, filename = sniff_upload(raw, filename)
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
-        if not try_start(v, kind="gedcom", message="Reading family tree…", generations=generations, source="gedcom"):
+        if v.busy():
             self._send_json({"ok": False, "error": "A map is already being built - try again in a moment."}, 409)
             return
-        # Keep the file (0600, private temp dir) so the visitor can pick another starting person.
+        # Keep the file (0600, the visitor's private temp dir; deleted after 4 h idle, on Clear my
+        # data / sign-out, or at restart) so the visitor can pick another starting person.
         work = v.ensure_workdir()
-        ged_path = work / "upload.ged"
-        fd = os.open(str(ged_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        tree_path = work / ("upload.rmtree" if fmt == "rmtree" else "upload.ged")
+        tmp_path = work / (tree_path.name + ".new")
+        try:
+            write_private(tmp_path, content)
+            tree = parse_tree_file(tmp_path, fmt, filename, root_id or None, generations, root_birthplace)
+        except ValueError as exc:
+            tmp_path.unlink(missing_ok=True)
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        if not try_start(v, kind="gedcom", message="Reading family tree…", generations=generations, source="gedcom"):
+            tmp_path.unlink(missing_ok=True)
+            self._send_json({"ok": False, "error": "A map is already being built - try again in a moment."}, 409)
+            return
+        v.forget_gedcom()  # drop the previous upload (it may have been the other format)
+        os.replace(tmp_path, tree_path)
         meta = tree["meta"]
         with v.lock:
             v.gedcom = {
-                "path": str(ged_path), "filename": filename, "rootId": meta["rootId"],
+                "path": str(tree_path), "format": fmt, "filename": filename, "rootId": meta["rootId"],
                 "rootName": (meta.get("rootNames") or [None])[0], "totalPeople": meta["totalPeopleInFile"],
                 "generations": generations, "candidates": tree["candidates"], "rootBirthplace": root_birthplace,
             }
@@ -1228,17 +1283,15 @@ class Handler(SimpleHTTPRequestHandler):
         with v.lock:
             g = dict(v.gedcom) if v.gedcom else None
         if not g:
-            self._send_json({"ok": False, "error": "Upload a GEDCOM file first."}, 404)
+            self._send_json({"ok": False, "error": "Upload a family tree file (.ged, .zip or .rmtree) first."}, 404)
             return
         try:
             generations = int(payload.get("generations") or g.get("generations") or 4)
             if not 1 <= generations <= MAX_GENERATIONS:
                 raise ValueError(f"generations must be between 1 and {MAX_GENERATIONS}.")
             root_birthplace = _flag(payload.get("includeRootBirthplace"), g.get("rootBirthplace", True))
-            text = Path(g["path"]).read_text(encoding="utf-8")
-            tree = parse_gedcom.parse_gedcom_text(text, g["filename"], str(payload.get("rootId") or "") or None,
-                                                  generations - 1, SERVER["max_people"],
-                                                  include_root_birthplace=root_birthplace)
+            tree = parse_tree_file(Path(g["path"]), g.get("format") or "gedcom", g["filename"],
+                                   str(payload.get("rootId") or "") or None, generations, root_birthplace)
         except (ValueError, OSError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return

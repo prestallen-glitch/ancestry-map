@@ -706,8 +706,24 @@ def parse_gedcom_text(
     people, families = collect_people_and_families(roots)
     if not people:
         raise ValueError("No individuals (INDI records) were found. Is this a GEDCOM .ged file?")
+    return tree_from_people(people, families, source_name, root_id, max_generations, max_people,
+                            exclude_living_people, include_root_birthplace)
 
-    resolved_root = find_person(people, root_id) if root_id else autodetect_root(people)
+
+def tree_from_people(
+    people: dict[str, dict[str, Any]],
+    families: dict[str, dict[str, Any]],
+    source_name: str,
+    root_id: str | None = None,
+    max_generations: int | None = None,
+    max_people: int | None = None,
+    exclude_living_people: bool = True,
+    include_root_birthplace: bool = True,
+    autodetect: Any = None,
+) -> dict[str, Any]:
+    """Shared back half of every importer (GEDCOM text, RootsMagic .rmtree): people/families
+    dicts in collect_people_and_families() shape -> generations, living filter, edges, meta."""
+    resolved_root = find_person(people, root_id) if root_id else (autodetect or autodetect_root)(people)
     if root_id and not resolved_root:
         raise ValueError(f"Could not find person {root_id!r} in this file.")
 

@@ -75,7 +75,8 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
 
 - **Upload a GEDCOM, no account needed.** The landing page is a big **drag-and-drop zone** for a `.ged` file (up to 10 MB; also click to browse). It works on day one, even before you have a FamilySearch App Key.
   - A built-in **tabbed "How to get a .ged file" guide** covers **FamilySearch (via RootsMagic 12 Essentials)**, **Ancestry** and **MyHeritage** (steps checked against each company's help page, Dec 2026; see [Getting a GEDCOM file](#getting-a-gedcom-file)).
-  - Ancestry's export arrives as a **`.zip`**: upload the `.zip` directly (the first `.ged` inside is used; the unzipped size must stay under 2× the upload limit) or the unzipped `.ged`.
+  - Ancestry's export arrives as a **`.zip`**: upload the `.zip` directly (the first `.ged` or `.rmtree` inside is used; the unzipped size must stay under 2× the upload limit) or the unzipped `.ged`.
+  - **RootsMagic `.rmtree` files upload natively** (RootsMagic 8–12 SQLite databases): after RootsMagic downloads your FamilySearch tree, drop the `.rmtree` straight in, with no GEDCOM export step. See [RootsMagic .rmtree import](#rootsmagic-rmtree-import).
   - **Show my birthplace** (on by default) keeps a living starting person on the map as an anonymous **★ You (birthplace)** pin. See [Privacy: living people](#privacy-living-people).
   - A **searchable starting-person picker** lets you type a name or surname to find anyone in the file (up to 5,000 candidates).
   - A **generations selector (2–8, default 4)** sets how far back to map.
@@ -220,7 +221,7 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 | `GET /api/health` | `{"ok": true, "mode": "local"\|"hosted"}` |
 | `GET /api/map-data` | The current visitor's map JSON (local: `web/data/ancestry_map_data.json`). |
 | `GET /api/map-standalone` | The current map as one self-contained HTML download. |
-| `POST /api/upload-gedcom` | Raw `.ged` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`, optional `?generations=4&rootBirthplace=1`) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
+| `POST /api/upload-gedcom` | Raw `.ged`, `.rmtree` or `.zip` body (`Content-Type: application/octet-stream` or `application/zip` + `X-Filename`; the format is detected from the bytes, optional `?generations=4&rootBirthplace=1`) or JSON `{filename, content, maxGenerations, includeRootBirthplace}`. Max 10 MB; returns candidate starting people and geocodes in the background. |
 | `GET /api/gedcom`, `POST /api/gedcom/root` | The uploaded file's candidates (+ `rootBirthplace`); re-map from `{"rootId": "@I12@", "generations": 4, "includeRootBirthplace": true}`. |
 | `POST /api/sample` | Hosted mode: show the sample map again. |
 | `GET /api/config` | Public client config: `{brand, hostedMode, tileConfig, poster}`. `GET /api/auth/status` also includes `tileConfig`. |
@@ -239,8 +240,8 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
 ```bash
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (63 checks)
-python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health (132 checks)
-python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, legal Markdown (80 checks)
+python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (147 checks)
+python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, .rmtree parser, legal Markdown (103 checks)
 python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
@@ -304,6 +305,39 @@ If you omit `--input`, the parser uses the first non-sample `.ged` file in `data
 
 4. Re-serve the `web/` folder and refresh the browser. The example-data banner disappears when the source file is not `sample_ancestry.ged`.
 
+### RootsMagic .rmtree import
+
+`scripts/parse_rmtree.py` reads a RootsMagic 8–12 database directly with Python's built-in `sqlite3`. It produces the same tree as `parse_gedcom.py`, so the living filter, ★ birthplace, Filter lines, Place Health and posters all work the same.
+
+```bash
+python3 scripts/parse_rmtree.py --input "My Family.rmtree" --max-generations 5 --output data/parsed_tree.json
+python3 scripts/geocode_places.py
+```
+
+- **Safety**:
+  - Checks the SQLite header (`SQLite format 3\0`) and enforces a size cap.
+  - Opens the file read-only (`?mode=ro&immutable=1`, `PRAGMA query_only`, `trusted_schema=OFF`) and reads only plain tables.
+  - Registers RootsMagic's `RMNOCASE` collation.
+  - Damaged, non-SQLite or non-RootsMagic files get a friendly error.
+  - In hosted mode, the upload is kept as a private `0600` file in the visitor's temp folder. It's deleted after 4 h idle, on Clear my data or sign-out, or at restart.
+- **Tables read**:
+  - `PersonTable`: sex, and the **Living** box. A ticked box is trusted; unticked falls back to the date rules.
+  - `NameTable`: the primary name.
+  - `EventTable` + `FactTypeTable` + `PlaceTable`: birth, death and burial/cremation, matched by GEDCOM tag. Any death, burial or cremation fact counts as death evidence.
+  - `FamilyTable` + `ChildTable`: parents. Birth relationships win over adopted or step ones.
+  - `FamilySearchTable`: FamilySearch IDs, used for "Fix on FamilySearch ↗" links.
+- **Dates**: RootsMagic's encoded dates become GEDCOM-style text and a year. Examples:
+  - `D.+18450312..+00000000..` → `12 MAR 1845`
+  - `.A` → `ABT`
+  - `DB` → `BEF`
+  - `DA` → `AFT`
+  - `DR…` → `BET … AND …` (year = midpoint)
+  - `T…` = free text
+- **Coordinates**: `PlaceTable` Latitude/Longitude (degrees × 10⁷) seed the geocoder when present.
+- **People and starting person**:
+  - People get RootsMagic-style ids `@I<PersonID>@`. `--root-id` also accepts a FamilySearch ID.
+  - The default starting person is RootsMagic's root person if one is set. Otherwise it's person #1, which in a FamilySearch download is the "Me" you downloaded from.
+
 ### Geocoding notes
 
 `scripts/geocode_places.py` looks up unique place names with the [OpenStreetMap Nominatim](https://operations.osmfoundation.org/policies/nominatim/) search API (English names via `accept-language=en`), at no more than one request per second, and caches results in `data/geocode_cache.json`. Already-cached places are not re-queried.
@@ -326,7 +360,7 @@ These are the steps the app's guide shows. They were checked against each offici
 2. Click **File** (or **Home**) → **Create a New RootsMagic file** → **Download from an Online Tree** → **FamilySearch**.
 3. Name the file, click **Create File**, and sign in to FamilySearch in the browser window that opens.
 4. Choose **Me** or **The FamilySearch person with this ID**. We strongly recommend starting with **4 generations of ancestors** and **0 descendants** for a fast first map (downloads in about a minute). Then click **Import**.
-5. Click **File** → **Export Data** → **GEDCOM File** and save the `.ged`.
+5. Once the download finishes, drop the **`.rmtree`** file RootsMagic saved straight into Lineage Compass (no export step). Or click **File** → **Export Data** → **GEDCOM File** and upload the `.ged` instead.
 
 Note: RootsMagic also downloads every ancestor's siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload.
 
@@ -429,7 +463,7 @@ ancestry-map/
     build_natural_earth.py       # rebuilds data/natural_earth_land.geojson from Natural Earth layers
     place_health.py, md_render.py
     familysearch_live.py, cdp_client.py   # developer fallback: local signed-in browser
-    parse_gedcom.py, import_familysearch_json.py
+    parse_gedcom.py, parse_rmtree.py (RootsMagic .rmtree), import_familysearch_json.py
     test_oauth_and_gedcomx.py    # mock FamilySearch end-to-end tests
     package_release.py           # clean shareable zip
   web/  index.html, styles.css, app.js, tiles.js (Leaflet tile choice), data/ancestry_map_data.json

@@ -97,8 +97,12 @@ COUNTRY_SYNONYMS = {
     "uk": "United Kingdom",
     "u.k.": "United Kingdom",
     "great britain": "United Kingdom",
+    "estados unidos": "United States",  # RootsMagic/FamilySearch downloads in Spanish-language settings
+    "estados unidos de america": "United States",
     "sverige": "Sweden",
     "danmark": "Denmark",
+    "dnmr": "Denmark",
+    "wls": "Wales",
     "norge": "Norway",
     "deutschland": "Germany",
     "south wales": "Wales",
@@ -1221,8 +1225,16 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Geocoding {len(places)} unique places ({client.label})")
     total_places = len(places)
+    # Coordinates the source already holds (RootsMagic PlaceTable Latitude/Longitude) win.
+    seeded = {normalize_place(k): v for k, v in (tree.get("placeCoords") or {}).items()
+              if isinstance(v, dict) and v.get("lat") is not None and v.get("lon") is not None}
     for index, place in enumerate(places, start=1):
         print(f"PROGRESS: Mapping places ({index} / {total_places})…", flush=True)
+        if place in seeded:
+            lookup[place] = {"lat": float(seeded[place]["lat"]), "lon": float(seeded[place]["lon"]),
+                             "display_name": place, "source": "rootsmagic"}
+            cached_hits += 1
+            continue
         result = geocode_place(place, cache, client)
         lookup[place] = result
         if result:

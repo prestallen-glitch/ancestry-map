@@ -783,8 +783,8 @@
     const canSignIn = !!(auth.status && auth.status.configured);
     banner.textContent = isHosted()
       ? canSignIn
-        ? "Sample family shown. Connect FamilySearch or upload a .ged file to map your own ancestors."
-        : "Sample family shown. Upload your own .ged family tree file to map your ancestors."
+        ? "Sample family shown. Connect FamilySearch or upload a .ged or .rmtree file to map your own ancestors."
+        : "Sample family shown. Upload your own family tree file (.ged, .zip or RootsMagic .rmtree) to map your ancestors."
       : "Example data shown. Load your FamilySearch GEDCOM to see your own family tree.";
     const intro = document.getElementById("hosted-intro");
     if (intro) intro.hidden = !isHosted() || !isExample || !!(auth.status && auth.status.authenticated);
@@ -1192,8 +1192,8 @@
   async function uploadGedcom(file) {
     if (!file) return;
     const maxMb = (auth.status && auth.status.maxUploadMb) || 10;
-    if (!/\.(ged|gedcom|zip)$/i.test(file.name)) {
-      setPanelStatus("That doesn’t look like a GEDCOM file. Choose a file ending in .ged (or Ancestry’s .zip). Need help? Open “How to get a .ged file” below.", "error");
+    if (!/\.(ged|gedcom|zip|rmtree)$/i.test(file.name)) {
+      setPanelStatus("That doesn’t look like a family tree file. Choose a .ged file, Ancestry’s .zip, or a RootsMagic .rmtree file. Need help? Open “How to get a .ged file” below.", "error");
       panelEl("gedcom-guide").open = true;
       return;
     }
@@ -1403,10 +1403,10 @@
     const configured = !!(status && status.configured);
     const heroOnly = hosted && !signedIn && !configured; // nothing else to offer yet: upload is the main action
     panelEl("gedcom-title").textContent = heroOnly
-      ? "Upload your family tree (.ged)"
+      ? "Upload your family tree (.ged or .rmtree)"
       : hosted
-        ? "Or upload a family tree (.ged)"
-        : "Or upload a family tree (.ged)";
+        ? "Or upload a family tree (.ged or .rmtree)"
+        : "Or upload a family tree (.ged or .rmtree)";
     panelEl("gedcom").classList.toggle("is-hero", heroOnly);
     panelEl("gedcom-privacy-text").textContent = hosted
       ? "Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map."

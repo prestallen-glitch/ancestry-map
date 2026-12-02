@@ -98,12 +98,12 @@
         </div>
         <section id="gedcom" class="gedcom" aria-label="Upload a family tree file" hidden>
           <div id="gedcom-hero" class="gedcom-hero">
-            <h2 id="gedcom-title" class="gedcom-title">Upload your family tree (.ged)</h2>
+            <h2 id="gedcom-title" class="gedcom-title">Upload your family tree (.ged or .rmtree)</h2>
             <label id="gedcom-drop" class="gedcom-drop" tabindex="0" role="button" aria-describedby="gedcom-privacy">
-              <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED,.zip" hidden>
+              <input type="file" id="gedcom-file" accept=".ged,.gedcom,.GED,.zip,.rmtree" hidden>
               <svg class="gedcom-drop-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false"><path d="M12 16V5m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span class="gedcom-drop-title">Drop your <code>.ged</code> (GEDCOM) file here, or click to choose a file</span>
-              <span class="gedcom-drop-sub">Ancestry’s <code>.zip</code> download works too.</span>
+              <span class="gedcom-drop-title">Drop your <code>.ged</code>, <code>.zip</code> or <code>.rmtree</code> file here, or click to choose a file</span>
+              <span class="gedcom-drop-sub">GEDCOM, Ancestry’s <code>.zip</code> download, or a RootsMagic <code>.rmtree</code> file.</span>
               <span class="gedcom-drop-sub">Up to <span id="gedcom-max">10</span> MB. No account needed.</span>
             </label>
             <p id="gedcom-privacy" class="gedcom-privacy"><span aria-hidden="true">&#128274;</span> <span id="gedcom-privacy-text">Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map.</span> <a class="inline-link" href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
@@ -142,7 +142,7 @@
                 <li>Click <strong>File</strong> (or <strong>Home</strong>) → <strong>Create a New RootsMagic file</strong> → <strong>Download from an Online Tree</strong> → <strong>FamilySearch</strong>.</li>
                 <li>Name the file, choose a folder, click <strong>Create File</strong>, and sign in to FamilySearch when your browser opens.</li>
                 <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>. We strongly recommend starting with <strong>4 generations of ancestors</strong> and <strong>0 descendants</strong> for a fast first map (downloads in about a minute). Then click <strong>Import</strong>.</li>
-                <li>Once finished, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and save the <code>.ged</code> file, then drop it here.</li>
+                <li>Once the download finishes, <strong>drop the <code>.rmtree</code> file RootsMagic saved straight here</strong> (no export needed). Or, if you prefer, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and drop the <code>.ged</code> file instead.</li>
               </ol>
               <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload.</p>
               <p class="guide-src">Steps from <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic’s FamilySearch guide</a>.</p>
@@ -174,7 +174,7 @@
           <span><strong>Show my birthplace</strong> <small>Only yours, as a ★. Other living relatives always stay hidden.</small></span>
         </label>
         <div id="start-extra" class="start-extra" hidden>
-          <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another .ged</button>
+          <button type="button" id="gedcom-another" class="acct-btn ghost" hidden>Upload another file</button>
           <a id="download-map" class="acct-btn ghost" href="/api/map-standalone" download hidden>Download standalone map</a>
           <button type="button" id="clear-data" class="acct-btn ghost" hidden title="Delete your uploaded file and map from this site now">Clear my data</button>
         </div>
