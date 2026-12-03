@@ -323,6 +323,31 @@
       <button type="button" id="fit-visible" class="text-btn">Fit visible ancestors</button>
     </aside>
 
+    <aside id="filter-panel" class="filter-panel is-collapsed" aria-label="Map filters">
+      <button type="button" id="filter-toggle" class="filter-toggle" aria-expanded="false" aria-controls="filter-body">
+        <span class="filter-toggle-icon" aria-hidden="true">&#9776;</span>
+        <span id="filter-title" class="filter-toggle-title">Filters</span>
+        <span id="filter-count" class="filter-count" hidden>0</span>
+        <span class="filter-chevron" aria-hidden="true"></span>
+      </button>
+      <div id="filter-body" class="filter-body">
+        <section class="filter-group" aria-labelledby="filter-gen-title">
+          <h3 id="filter-gen-title">Generation</h3>
+          <div id="filter-gens" class="chip-row" role="group" aria-label="Generations to show"></div>
+        </section>
+        <section class="filter-group" aria-labelledby="filter-side-title">
+          <h3 id="filter-side-title">Side</h3>
+          <div id="filter-sides" class="seg-row" role="radiogroup" aria-label="Family side">
+            <button type="button" class="seg is-on" role="radio" aria-checked="true" data-side="all">All</button>
+            <button type="button" class="seg" role="radio" aria-checked="false" data-side="paternal">Father&rsquo;s side</button>
+            <button type="button" class="seg" role="radio" aria-checked="false" data-side="maternal">Mother&rsquo;s side</button>
+          </div>
+        </section>
+        <p id="filter-summary" class="filter-summary" aria-live="polite"></p>
+        <button type="button" id="filter-reset" class="filter-reset" hidden>Reset filters</button>
+      </div>
+    </aside>
+
     <footer class="timeline" aria-label="Timeline">
       <div class="year-readout">
         <p class="year-label">Showing</p>

@@ -2580,3 +2580,228 @@ body.poster-open {
     font-size: 1.2rem;
   }
 }
+
+/* ---- Card: date and place side by side ---- */
+.pc-events dd {
+  display: block;
+  line-height: 1.35;
+}
+.pc-sep {
+  color: var(--stone);
+}
+.person-card.is-sliding {
+  animation: pc-slide 0.22s ease-out;
+}
+@keyframes pc-slide {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 860px) {
+  .person-card.is-sliding { animation-name: pc-rise; }
+  @keyframes pc-rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .person-card.is-sliding { animation: none; }
+}
+.pc-townpill {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.pc-townpill:hover,
+.pc-townpill:focus-visible {
+  background: var(--gold);
+  color: var(--ink);
+  outline: none;
+}
+
+/* ---- Filters: collapsible pill + panel (generation chips, father's / mother's side) ---- */
+.filter-panel {
+  position: absolute;
+  top: 282px;
+  right: 16px;
+  z-index: 505;
+  width: 230px;
+  background: var(--panel);
+  border: 1px solid rgba(243, 234, 216, 0.1);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+  color: var(--cream);
+  font-family: var(--sans);
+  transition: width 0.2s ease, border-radius 0.2s ease;
+}
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.filter-toggle:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.filter-toggle-title {
+  flex: 1;
+  text-align: left;
+}
+.filter-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 0.72rem;
+  text-align: center;
+}
+.filter-count[hidden] { display: none; }
+.filter-chevron {
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--gold);
+  border-bottom: 2px solid var(--gold);
+  transform: rotate(-135deg);
+  transition: transform 0.2s ease;
+  margin-right: 2px;
+}
+.filter-panel.is-collapsed .filter-chevron { transform: rotate(45deg); }
+.filter-panel.has-filters { border-color: rgba(212, 178, 106, 0.55); }
+.filter-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  padding: 2px 14px 14px;
+  max-height: 60vh;
+  overflow-y: auto;
+  transition: max-height 0.22s ease, padding 0.22s ease, opacity 0.18s ease;
+}
+.filter-panel.is-collapsed .filter-body {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+.filter-panel.is-collapsed { width: auto; min-width: 130px; margin-left: auto; border-radius: 999px; }
+.filter-group h3 {
+  margin: 10px 0 6px;
+  color: var(--cream-dim);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip,
+.seg {
+  padding: 6px 11px;
+  border: 1px solid rgba(243, 234, 216, 0.22);
+  border-radius: 999px;
+  background: rgba(243, 234, 216, 0.05);
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.chip:hover,
+.seg:hover { border-color: var(--gold); }
+.chip.is-on,
+.seg.is-on {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ink);
+  font-weight: 600;
+}
+.chip:focus-visible,
+.seg:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.seg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter-summary {
+  margin: 10px 0 0;
+  color: var(--cream-dim);
+  font-size: 0.76rem;
+}
+.filter-summary:empty { display: none; }
+.filter-reset {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gold);
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.filter-reset[hidden] { display: none; }
+
+@media (max-width: 860px) {
+  .filter-panel {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 228px;
+    width: auto;
+    border-radius: 16px;
+    z-index: 505;
+  }
+  .filter-panel.is-collapsed {
+    left: auto;
+    width: auto;
+    min-width: 0;
+    border-radius: 999px;
+  }
+  .filter-panel.is-collapsed .filter-toggle { padding: 9px 14px; }
+  /* Only one of the two floating menus is open at a time on phones. */
+  #app:has(#start-toggle[aria-expanded="true"]) .filter-panel,
+  body.has-living-editor .filter-panel { display: none; }
+  body.has-card .filter-panel.is-collapsed { display: none; }
+}
+.filter-panel.is-collapsed .filter-body { width: 0; overflow: hidden; }
+@media (max-width: 860px) {
+  #app:has(#filter-toggle[aria-expanded="true"]) .poster-btn,
+  #app:has(#filter-toggle[aria-expanded="true"]) .ph-pill { display: none !important; }
+}
+.filter-panel { z-index: 720; }
+@media (max-width: 860px) {
+  #app:has(#filter-toggle[aria-expanded="true"]) .example-banner { display: none !important; }
+}
+@media (min-width: 861px) {
+  .filter-panel { width: 280px; }
+  .filter-panel.is-collapsed { width: auto; }
+  .filter-body { max-height: calc(100vh - 282px - 150px - 48px); }
+  .filter-panel.is-collapsed .filter-body { max-height: 0; }
+  .chip, .seg { padding: 5px 10px; font-size: 0.76rem; }
+}
+@media (max-width: 860px) {
+  /* Open Filters sits just above the Controls pill row so both stay reachable. */
+  .filter-panel:not(.is-collapsed) { bottom: 276px; max-height: calc(100vh - 276px - 130px); overflow-y: auto; }
+}

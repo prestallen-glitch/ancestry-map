@@ -607,6 +607,22 @@ def main() -> int:
               and any("KWZW-DDD" in (i.get("editUrl") or "") for i in (mj.get("placeHealth") or {}).get("issues", []))
               and any(m.get("place", "").startswith("Bergen") for m in mj.get("markers", [])),
               ".rmtree map: family lines, Fix-on-FamilySearch links, RootsMagic coordinates used")
+        rm_dead = [p for p in mj["people"] if not p.get("is_living") and p.get("generation")]
+        check(rm_dead and any(p.get("death_place") for p in rm_dead)
+              and all(("death_place" in p and "death_date" in p and "death_year" in p) for p in rm_dead)
+              and not any(m.get("kind") == "death" for m in mj.get("markers", [])),
+              f".rmtree map: death_place/death_date/death_year emitted for deceased ancestors, pins stay birthplaces only ({sum(1 for p in rm_dead if p.get('death_place'))}/{len(rm_dead)} with a death place)")
+        # An older map (e.g. the DEFAULT_SAMPLE override) that only has people[].death.place is backfilled.
+        old_map = {"people": [{"id": "A", "name": "Anna", "generation": 1, "birth": {"place": "Oslo", "year": 1900},
+                               "death": {"date": "5 MAY 1960", "year": 1960, "place": "Bergen, Norway"}}],
+                   "markers": [{"personId": "A", "place": "Oslo", "year": 1900, "lat": 59.9, "lon": 10.7, "generation": 1}], "edges": [], "meta": {"mapSchema": 2}}
+        up = geocode_places.enrich_map_fields(old_map)
+        check(up["people"][0]["death_place"] == "Bergen, Norway" and up["people"][0]["death_year"] == 1960
+              and up["people"][0]["death_date"] == "5 MAY 1960" and up["markers"][0]["place"] == "Oslo",
+              "older-schema map backfilled: death_place/date/year come from people[].death; the marker stays the birthplace")
+        import build_ancestry_map as _bam_ro
+        ro_payload = _bam_ro.read_only_payload(up)
+        check("Bergen, Norway" in json.dumps(ro_payload), "read-only payload keeps death_place for deceased ancestors")
         new_files = set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree")) - before_dirs
         check(len(new_files) == 1 and all((f.stat().st_mode & 0o777) == 0o600 for f in new_files),
               f"uploaded .rmtree kept as a private 0600 temp file ({[oct(f.stat().st_mode & 0o777) for f in new_files]})")
@@ -894,6 +910,16 @@ def main() -> int:
         check(all(x in app_js for x in ("/api/session/living-ancestors", "function maybePromptLiving", "missing_living_ancestors",
                                         "editable_living_ancestors", "maybePromptLiving(status)")),
               "app.js: after an upload finishes, missing living birthplaces open the non-blocking prompt; saving calls the session endpoint")
+        page_html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        check(all(x in page_html for x in ('id="filter-panel"', 'id="filter-toggle"', 'id="filter-gens"', 'id="filter-sides"',
+                                           'data-side="paternal"', 'data-side="maternal"', "Father&rsquo;s side", "Mother&rsquo;s side",
+                                           'id="filter-reset"', 'aria-expanded="false"'))
+              and page_html.index('id="filter-panel"') > page_html.index("@ro-skip-end"),
+              "page: collapsible Filters panel (generation chips, All / Father's side / Mother's side, Reset) kept in read-only copies")
+        check(all(x in app_js for x in ("function filterPass", "function applyFilters", "function setFilterCollapsed", "function tuckAwayPanels",
+                                        "pc-townpill", "Town list", "backCount", "state.filters.gens", "markerLine(marker) === f.side",
+                                        "pc-sep")),
+              "app.js: generation multi-select + side filter feed markerVisible; town list pill; panels tuck away on select; death place beside date")
         check(not any(x in app_js for x in ("burialIcon", "toggle-burial", "toggle-life", "toggle-lineage", "layersEnabled",
                                             "lineSegment", "setRange(", "rangeEnd", "isLife")),
               "app.js has no burial icon, layer toggles, life paths, dashed lines or the old forward-in-time range code")

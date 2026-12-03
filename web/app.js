@@ -47,6 +47,9 @@
     // Focus mode: {id, cone: Set of the selected ancestor + everyone above them, side: Map id ->
     // "paternal"/"maternal" relative to the selected ancestor}. null = the full tree.
     focus: null,
+    // Filters: gens = Set of generation numbers to show (null = every generation);
+    // side = "all" | "paternal" | "maternal" (the starting person's star always stays).
+    filters: { gens: null, side: "all" },
     byId: new Map(),
     edgesByChild: new Map(),
     items: {
@@ -214,6 +217,8 @@
   function eventRow(label, ev, missing) {
     const parts = [];
     if (ev.when) parts.push('<span class="pc-when">' + escapeHtml(ev.when) + "</span>");
+    // Date and place sit side by side ("12 MAR 1945 \u00b7 Salt Lake City, Utah"); long places wrap.
+    if (ev.when && ev.where) parts.push('<span class="pc-sep" aria-hidden="true"> \u00b7 </span>');
     if (ev.where) parts.push('<span class="pc-where">' + escapeHtml(ev.where) + "</span>");
     return "<dt>" + label + "</dt><dd>" + (parts.length ? parts.join("") : '<span class="pc-missing">' + escapeHtml(missing) + "</span>") + "</dd>";
   }
@@ -232,7 +237,9 @@
     const span = lifeYears(p);
     let html = "";
     if (opts && opts.backTo) {
-      html += '<button type="button" class="pc-back" data-town="' + escapeHtml(opts.backTo) + '">\u2190 Back to ' + escapeHtml(opts.backLabel || "town") + "</button>";
+      // The town list is tucked away while one person is open; this pill slides it back out.
+      html += '<button type="button" class="pc-back pc-townpill" data-town="' + escapeHtml(opts.backTo) + '" title="Back to ' + escapeHtml(opts.backLabel || "the town") + '">\u2190 Town list' +
+        (opts.backCount ? " (" + opts.backCount + ")" : "") + "</button>";
     }
     html += '<div class="pc-head"><h3>' + (p.isRootAnchor ? "\u2605 " : "") + escapeHtml(p.name || marker.name || "Unknown") + "</h3>" +
       '<p class="pc-rel">' + escapeHtml(relationshipOf(p, marker) || "Ancestor") + (span ? " \u00b7 " + escapeHtml(span) : "") + "</p></div>" +
@@ -340,10 +347,138 @@
   // A birthplace shows once the cutoff has reached its year (year >= T). The starting person's
   // star is always visible; undated pins appear only when the full timeline is showing.
   function markerVisible(marker) {
+    if (!filterPass(marker)) return false;
     if (marker && marker.anchor) return true;
     const y = markerYear(marker);
     if (y == null) return isFullSpan();
     return y >= state.cutoff;
+  }
+
+  /* ---------- Filters: generations (multi-select) and father's / mother's side ---------- */
+
+  function markerGeneration(marker) {
+    if (marker && marker.anchor) return 0;
+    return marker && Number.isFinite(marker.generation) ? marker.generation : 0;
+  }
+
+  function markerLine(marker) {
+    if (marker && marker.line) return marker.line;
+    const p = marker && state.byId.get(marker.personId);
+    return (p && (p.line || p.side)) || null;
+  }
+
+  function filterPass(marker) {
+    const f = state.filters;
+    if (!f || !marker) return true;
+    const gen = markerGeneration(marker);
+    if (f.gens && !f.gens.has(gen)) return false;
+    if (f.side !== "all" && !marker.anchor && gen !== 0) return markerLine(marker) === f.side;
+    return true;
+  }
+
+  function availableGenerations() {
+    const set = new Set();
+    ((state.data && state.data.markers) || []).forEach(function (m) { set.add(markerGeneration(m)); });
+    return Array.from(set).sort(function (a, b) { return a - b; });
+  }
+
+  function genChipLabel(g) {
+    if (g === 0) return "You";
+    const short = { 1: "Parents", 2: "Grandparents", 3: "Great-GP" };
+    return ordinal(g) + " \u00b7 " + (short[g] || (g - 2) + "x Great-GP");
+  }
+
+  function activeFilterCount() {
+    return (state.filters.gens ? 1 : 0) + (state.filters.side !== "all" ? 1 : 0);
+  }
+
+  function renderFilterUi() {
+    const f = state.filters;
+    const box = document.getElementById("filter-gens");
+    if (!box) return;
+    const gens = availableGenerations();
+    box.innerHTML = '<button type="button" class="chip' + (f.gens ? "" : " is-on") + '" data-gen="all" aria-pressed="' + (f.gens ? "false" : "true") + '">All</button>' +
+      gens.map(function (g) {
+        const on = !f.gens || f.gens.has(g);
+        const on2 = !!f.gens && on;
+        return '<button type="button" class="chip' + (on2 ? " is-on" : "") + '" data-gen="' + g + '" aria-pressed="' + (on2 ? "true" : "false") +
+          '" title="' + escapeHtml(generationLabel(g, null)) + '">' + escapeHtml(genChipLabel(g)) + "</button>";
+      }).join("");
+    Array.prototype.forEach.call(document.querySelectorAll("#filter-sides .seg"), function (b) {
+      const on = b.dataset.side === f.side;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    const n = activeFilterCount();
+    const count = document.getElementById("filter-count");
+    count.hidden = n === 0;
+    count.textContent = String(n);
+    document.getElementById("filter-title").textContent = n ? "Filters (" + n + ")" : "Filters";
+    document.getElementById("filter-reset").hidden = n === 0;
+    document.getElementById("filter-panel").classList.toggle("has-filters", n > 0);
+  }
+
+  function setFilterCollapsed(collapsed) {
+    const fp = document.getElementById("filter-panel");
+    if (!fp) return;
+    fp.classList.toggle("is-collapsed", collapsed);
+    document.getElementById("filter-toggle").setAttribute("aria-expanded", collapsed ? "false" : "true");
+    if (!collapsed && isMobileView() && typeof setPanelCollapsed === "function") setPanelCollapsed(true, false);
+    if (map) {
+      map.invalidateSize({ animate: false });
+      if (!collapsed && isMobileView() && state.data) setTimeout(function () { fitVisible(8); }, 260);
+    }
+  }
+
+  function applyFilters() {
+    renderFilterUi();
+    if (state.focus && !(state.items.birth.some(function (it) {
+      return it.members.some(function (m) { return m.personId === state.focus.id && markerVisible(m); });
+    }))) {
+      exitFocus();
+    }
+    updateVisibility();
+    if (map && state.data) fitVisible(8);
+  }
+
+  function resetFilters() {
+    state.filters = { gens: null, side: "all" };
+  }
+
+  function bindFilters() {
+    const fp = document.getElementById("filter-panel");
+    if (!fp || fp.dataset.bound) return;
+    fp.dataset.bound = "1";
+    if (window.L) { L.DomEvent.disableClickPropagation(fp); L.DomEvent.disableScrollPropagation(fp); }
+    document.getElementById("filter-toggle").addEventListener("click", function () {
+      setFilterCollapsed(!fp.classList.contains("is-collapsed"));
+    });
+    document.getElementById("filter-gens").addEventListener("click", function (event) {
+      const chip = event.target.closest(".chip");
+      if (!chip) return;
+      const all = availableGenerations();
+      const f = state.filters;
+      if (chip.dataset.gen === "all") {
+        f.gens = null;
+      } else {
+        const g = Number(chip.dataset.gen);
+        if (!f.gens) f.gens = new Set([g]); // from "All": narrow to just this generation
+        else if (f.gens.has(g)) f.gens.delete(g);
+        else f.gens.add(g);
+        if (!f.gens.size || f.gens.size >= all.length) f.gens = null;
+      }
+      applyFilters();
+    });
+    document.getElementById("filter-sides").addEventListener("click", function (event) {
+      const seg = event.target.closest(".seg");
+      if (!seg) return;
+      state.filters.side = seg.dataset.side;
+      applyFilters();
+    });
+    document.getElementById("filter-reset").addEventListener("click", function () {
+      resetFilters();
+      applyFilters();
+    });
   }
 
   /* ---------- Curved arcs ---------- */
@@ -478,6 +613,11 @@
       ancestors + " ancestor" + (ancestors === 1 ? "" : "s") +
       " \u00b7 " +
       connections + " connection" + (connections === 1 ? "" : "s");
+    const fs = document.getElementById("filter-summary");
+    if (fs) {
+      const total = ((state.data && state.data.markers) || []).filter(function (m) { return !m.anchor; }).length;
+      fs.textContent = activeFilterCount() ? "Showing " + ancestors + " of " + total + " ancestors on the map" : "";
+    }
     if (state.cardTown) {
       // A town card follows the slider: re-list (or close) as ancestors appear and disappear.
       const town = state.items.birth.find(function (it) { return it.key === state.cardTown; });
@@ -536,6 +676,9 @@
     document.getElementById("person-card-body").innerHTML = html;
     card.setAttribute("aria-label", label || "Ancestor details");
     card.hidden = false;
+    card.classList.remove("is-sliding");
+    void card.offsetWidth; // restart the slide-in
+    card.classList.add("is-sliding");
     document.body.classList.add("has-card");
   }
 
@@ -546,7 +689,17 @@
     document.body.classList.remove("has-card");
   }
 
+  // Make room for the map: tuck the Controls panel away (and the Filters panel on phones).
+  function tuckAwayPanels() {
+    if (typeof setPanelCollapsed === "function") {
+      const sp = document.getElementById("start-panel");
+      if (sp && !sp.classList.contains("is-collapsed") && !sp.classList.contains("is-building")) setPanelCollapsed(true, false);
+    }
+    if (isMobileView()) setFilterCollapsed(true);
+  }
+
   function openTownCard(item) {
+    tuckAwayPanels();
     state.cardTown = item.key;
     item.cardCount = item.visible.length;
     if (state.focus) exitFocus(true);
@@ -554,6 +707,7 @@
   }
 
   function selectPerson(id, opts) {
+    tuckAwayPanels();
     state.cardTown = null;
     state.focus = computeCone(id);
     document.body.classList.add("is-focus");
@@ -609,7 +763,7 @@
       const pick = event.target.closest(".pc-pick");
       if (pick) {
         const town = state.items.birth.find(function (it) { return it.key === state.cardTown; });
-        selectPerson(pick.dataset.id, town ? { backTo: town.key, backLabel: shortPlace(town.members[0].place) } : null);
+        selectPerson(pick.dataset.id, town ? { backTo: town.key, backLabel: shortPlace(town.members[0].place), backCount: town.visible.length } : null);
         return;
       }
       const back = event.target.closest(".pc-back");
@@ -813,6 +967,7 @@
   }
 
   function bindControls() {
+    bindFilters();
     document.getElementById("year-slider").addEventListener("input", function (event) {
       stopPlayback();
       setCutoff(cutoffFromSlider(event.target.value));
@@ -868,7 +1023,11 @@
   // wide screen), the legend on the right and the timeline at the bottom. Phones only
   // have the header at the top and the timeline at the bottom.
   function fitPadding() {
-    if (isMobileView()) return { paddingTopLeft: [24, 130], paddingBottomRight: [24, 230] };
+    if (isMobileView()) {
+      const fp = document.getElementById("filter-panel");
+      const open = fp && !fp.classList.contains("is-collapsed");
+      return { paddingTopLeft: [24, 130], paddingBottomRight: [24, 230 + (open ? fp.offsetHeight + 76 : 0)] };
+    }
     const sp = document.getElementById("start-panel");
     const open = sp && !sp.classList.contains("is-collapsed");
     return { paddingTopLeft: [open ? sp.offsetWidth + 40 : 60, 90], paddingBottomRight: [290, 150] };
@@ -1005,6 +1164,7 @@
   function setPanelCollapsed(collapsed, refit) {
     const sp = panelEl("start-panel");
     sp.classList.toggle("is-collapsed", collapsed);
+    if (!collapsed && isMobileView()) setFilterCollapsed(true);
     panelEl("start-toggle").setAttribute("aria-expanded", collapsed ? "false" : "true");
     if (!map) return;
     map.invalidateSize({ animate: false });
@@ -2406,6 +2566,12 @@
     const keep = !!(opts && opts.keepView);
     stopPlayback();
     state.data = data;
+    if (!keep) resetFilters();
+    else if (state.filters.gens) {
+      const have = new Set(availableGenerations());
+      state.filters.gens = new Set(Array.from(state.filters.gens).filter(function (g) { return have.has(g); }));
+      if (!state.filters.gens.size) state.filters.gens = null;
+    }
     state.byId = new Map();
     state.edgesByChild = new Map();
     (data.people || []).forEach(function (p) { if (p && p.id != null) state.byId.set(p.id, p); });
@@ -2422,6 +2588,7 @@
     state.keepView = false;
     configureTimeline();
     buildLegend();
+    renderFilterUi();
     updateVisibility();
     if (READ_ONLY) {
       renderReadOnlySummary(data);
