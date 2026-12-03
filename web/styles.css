@@ -2883,3 +2883,28 @@ body.poster-open {
   .start-panel:not(.is-collapsed) .start-toggle { padding-top: 16px; }
   .start-close { margin-top: 10px; }
 }
+
+/* ---- Living-relatives editor: suspected living-duplicate callout, deceased toggle, replacement FamilySearch ID ---- */
+.le-dup {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--gold);
+  border-radius: 6px;
+  background: rgba(212, 178, 106, 0.12);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--cream);
+}
+.le-dup-soft { background: transparent; border-left-color: rgba(243, 234, 216, 0.25); color: var(--cream-dim); }
+.le-dup code { font-size: 0.78rem; color: var(--gold); }
+.le-fslink { display: inline-block; margin-left: 6px; color: var(--gold); }
+.le-more { grid-column: 1 / -1; font-size: 0.8rem; }
+.le-more summary { cursor: pointer; color: var(--gold); padding: 6px 0; min-height: 28px; }
+.le-check { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; min-height: 32px; }
+.le-check input { width: 20px; height: 20px; }
+.le-dead-fields { display: grid; grid-template-columns: 1fr; gap: 6px; margin-bottom: 8px; }
+.le-dead-fields[hidden] { display: none; }
+.le-more .le-field { display: block; margin-bottom: 6px; }
+.le-fsnote { margin: 2px 0 0; font-size: 0.72rem; color: var(--cream-dim); line-height: 1.35; }
+.pc-fs a { color: var(--gold); }

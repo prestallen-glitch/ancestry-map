@@ -745,6 +745,83 @@ def main() -> int:
         s, _, html_ed = gina.get("/api/map-standalone")
         check(s == 200 and "Livingdad" not in html_ed and "Estimatedliving" not in html_ed and "Livingroot" not in html_ed
               and "1932" not in html_ed, "the downloadable HTML still leaves out living relatives after edits")
+        # ---- living-duplicate stubs: living + no vitals + FamilySearch ID -> callout, mark deceased, replacement ID
+        print("\n[8d] suspected living-duplicate ancestors", flush=True)
+        dup_ged = "\n".join([
+            "0 HEAD", "1 CHAR UTF-8",
+            "0 @I1@ INDI", "1 NAME Rosa /Dupeone/", "1 SEX F", "1 BIRT", "2 DATE 1990", "2 PLAC Provo, Utah, Utah, United States",
+            "0 @I2@ INDI", "1 NAME Paul /Dupeone/", "1 SEX M", "1 BIRT", "2 DATE 1958", "2 PLAC Salt Lake City, Salt Lake, Utah, United States",
+            "0 @I3@ INDI", "1 NAME Martha /Dupemom/", "1 SEX F", "1 BIRT", "2 DATE 1960", "2 PLAC Ogden, UT", "1 DEAT Y",
+            "0 @I4@ INDI", "1 NAME Gramp /Stubdad/", "1 SEX M", "1 _FSFTID XXXX-111",
+            "0 @I5@ INDI", "1 NAME Gran /Stubmom/", "1 SEX F",
+            "0 @F1@ FAM", "1 HUSB @I2@", "1 WIFE @I3@", "1 CHIL @I1@",
+            "0 @F2@ FAM", "1 HUSB @I4@", "1 WIFE @I5@", "1 CHIL @I2@",
+            "0 TRLR", ""])
+        dupli = Client(base_a, "dupli")
+        s, _, r = dupli.req("POST", "/api/upload-gedcom?generations=4&rootId=@I1@", raw=dup_ged.encode(),
+                            headers={"Content-Type": "application/octet-stream", "X-Filename": "dupes.ged"})
+        fd = dupli.wait()
+        st = dupli.get("/api/status")[2]
+        ed = {e["id"]: e for e in st.get("editable_living_ancestors") or []}
+        miss_d = {e["id"] for e in st.get("missing_living_ancestors") or []}
+        check(s == 202 and fd["state"] == "done" and ed["@I4@"]["suspected_living_duplicate"] is True
+              and ed["@I4@"]["fs_id"] == "XXXX-111"
+              and ed["@I4@"]["fs_url"] == "https://www.familysearch.org/tree/person/details/XXXX-111"
+              and ed["@I5@"]["suspected_living_duplicate"] is True and ed["@I5@"]["fs_id"] is None and ed["@I5@"]["fs_url"] is None
+              and not ed["@I2@"]["suspected_living_duplicate"] and not ed["@I1@"]["suspected_living_duplicate"]
+              and {"@I4@", "@I5@"} <= miss_d,
+              f"GEDCOM: living + no vitals + _FSFTID (or a grandparent with no vitals) is a suspected duplicate ({s}, {sorted(ed)})")
+        for bad_payload in ({"id": "@I4@", "death_place": "Bergen, Norway"},                    # death info without is_deceased
+                            {"id": "@I4@", "is_deceased": True, "replacement_fs_id": "not an id"},
+                            {"id": "@I2@", "is_deceased": True, "death_date": "1900"},         # dies before birth (1958)
+                            {"id": "@I4@", "is_deceased": True, "death_date": "someday"}):
+            sb, _, rb = dupli.post("/api/session/living-ancestors", {"ancestors": [bad_payload]})
+            check(sb == 400, f"invalid duplicate-edit payload rejected: {sorted(bad_payload)} ({sb}, {rb.get('error')})")
+        s, _, r = dupli.post("/api/session/living-ancestors", {"ancestors": [
+            {"id": "@I4@", "birth_place": "Bergen, Norway", "birth_date": "3 Mar 1929",
+             "is_deceased": True, "death_date": "16 Dec 2023", "death_place": "Salt Lake City, Salt Lake, Utah, United States", "replacement_fs_id": "zzzz-543"}]})
+        _, _, md = dupli.get("/api/map-data")
+        pd = {p["id"]: p for p in md["people"]}
+        pairs_d = {(e["childId"], e["parentId"]) for e in md.get("edges", [])}
+        ed2 = {e["id"]: e for e in r.get("editable_living_ancestors") or []}
+        check(s == 200 and r.get("changed") == 1 and r["geocoded"].get("Bergen, Norway") is True and len(r["geocoded"]) == 2
+              and r["fs_lookup"]["@I4@"]["attempted"] is False and "sign-in" in r["fs_lookup"]["@I4@"]["note"]
+              and pd["@I4@"]["is_living"] is False and pd["@I4@"].get("fsftid") == "ZZZZ-543"
+              and pd["@I4@"]["death_year"] == 2023 and pd["@I4@"]["death_place"].startswith("Salt Lake City")
+              and pd["@I4@"]["birth_year"] == 1929 and pd["@I4@"]["birth_place"] == "Bergen, Norway"
+              and any(m["personId"] == "@I4@" and m["year"] == 1929 for m in md["markers"])
+              and ("@I2@", "@I4@") in pairs_d and ("@I1@", "@I2@") in pairs_d
+              and ed2["@I4@"]["is_deceased"] is True and ed2["@I4@"]["fs_id"] == "ZZZZ-543"
+              and ed2["@I4@"]["suspected_living_duplicate"] is False
+              and "@I4@" not in {e["id"] for e in r.get("missing_living_ancestors") or []}
+              and "@I5@" in {e["id"] for e in r.get("missing_living_ancestors") or []},
+              f"marking the stub deceased + replacement FamilySearch ID promotes them: death/birth/arcs/fs_id updated ({s}, {sorted(pairs_d)}, {ed2.get('@I4@')}, {pd['@I4@'].get('is_living')})")
+        sb, _, rb = dupli.post("/api/session/living-ancestors", {"ancestors": [{"id": "@I1@", "is_deceased": False, "replacement_fs_id": "ZZZZ-5470"}]})
+        check(sb == 200 and rb["fs_lookup"]["@I1@"]["attempted"] is False, "a 4-char FamilySearch ID suffix is accepted; no sign-in -> honest 'not looked up' note")
+        s, _, other = Client(base_a, "dupli-stranger").post("/api/session/living-ancestors", {"ancestors": [{"id": "@I4@", "is_deceased": True}]})
+        check(s == 404, "another visitor's session can't edit this private map (404)")
+        sj, _, _ = dupli.post("/api/session/clear", {})
+        # .rmtree: Living=1 + no events + FamilySearchTable row = the same stub
+        import sqlite3 as _sq2
+        stub_tmp = Path(tempfile.mkdtemp(prefix="stubtree-"))
+        stub_path = rmtree_fixture.make_deep_rmtree(stub_tmp / "stub.rmtree", generations=4)
+        sc = _sq2.connect(str(stub_path))
+        sc.execute("DELETE FROM EventTable WHERE OwnerID = 4")
+        sc.execute("INSERT INTO FamilySearchTable VALUES (99,0,4,'XXXX-222',0,0)")
+        sc.commit()
+        sc.close()
+        import parse_rmtree as _prm
+        stree = _prm.parse_rmtree(stub_path, root_id="@I1@", max_generations=3, keep_living_generations=3)
+        rep = {e["id"]: e for e in geocode_places.living_ancestor_report(stree["people"])["editable"]}
+        check(rep["@I4@"]["suspected_living_duplicate"] is True and rep["@I4@"]["fs_id"] == "XXXX-222"
+              and rep["@I4@"]["fs_url"].endswith("/XXXX-222") and not rep["@I2@"]["suspected_living_duplicate"]
+              and not rep["@I1@"]["suspected_living_duplicate"],
+              ".rmtree: Living=1 + no events + FamilySearch ID is flagged; living parent with dates is not")
+        shutil.rmtree(stub_tmp, ignore_errors=True)
+        app_js_d = (PROJECT_ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        check(all(x in app_js_d for x in ("suspected_living_duplicate", "is_deceased", "replacement_fs_id", "death_place",
+                                          "living-duplicate record", "Open their FamilySearch record")),
+              "UI: duplicate callout with FamilySearch link, deceased toggle, death fields and replacement ID")
         check("@I4@" in mapped and all(m["kind"] == "birth" for m in mg.get("markers", []))
               and not any(m["personId"] == "@I4@" for m in mg.get("markers", [])),
               "deceased grandparent of the living root is in the map's people; only birthplaces are ever plotted (his burial place is not a pin)")

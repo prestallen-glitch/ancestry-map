@@ -245,6 +245,7 @@
       '<p class="pc-rel">' + escapeHtml(relationshipOf(p, marker) || "Ancestor") + (span ? " \u00b7 " + escapeHtml(span) : "") + "</p></div>" +
       '<dl class="pc-events">' + eventRow("Born", f.birth, "Not recorded") +
       (living ? "<dt>Died</dt><dd><span class=\"pc-missing\">Living</span></dd>" : eventRow("Died", f.death, "Not recorded")) + "</dl>";
+    if (typeof fsLinkHtml === "function") html += fsLinkHtml(p);
     if (living) html += '<p class="pc-note">\uD83D\uDD12 Living relative: shown only to you in this private session.</p>';
     if (state.focus && state.focus.id === id) {
       const n = state.focus.cone.size - 1;
@@ -2043,6 +2044,14 @@
 
   const living = { editable: [], missing: [], skipped: "", open: false };
 
+  // Private sessions only: a link to the person's FamilySearch record (and a note when the visitor replaced the ID).
+  function fsLinkHtml(p) {
+    if (!(p && p.fsftid && /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/.test(p.fsftid) && state.data && state.data.meta && state.data.meta.privateSession)) return "";
+    return '<p class="pc-note pc-fs">FamilySearch: <a href="https://www.familysearch.org/tree/person/details/' + encodeURIComponent(p.fsftid) +
+      '" target="_blank" rel="noopener noreferrer">' + escapeHtml(p.fsftid) + (p.fsIdReplaced ? " (your replacement ID)" : "") + "</a></p>";
+  }
+
+
   function updateLivingFromStatus(status) {
     const priv = !!(status && status.privateSession);
     living.editable = priv ? (status.editable_living_ancestors || []) : [];
@@ -2079,15 +2088,43 @@
       : "Edit living relatives";
     panelEl("living-rows").innerHTML = list.map(function (e, i) {
       const id = "le-" + i;
-      return '<div class="le-row" data-id="' + escapeHtml(e.id) + '">' +
-        '<p class="le-who"><span class="le-name">' + escapeHtml(e.name || "Living relative") + "</span>" +
+      const dup = !!e.suspected_living_duplicate;
+      const name = e.name || "Living relative";
+      let more = "";
+      if (!e.placeholder) {
+        const fsLink = e.fs_url
+          ? ' <a class="le-fslink" href="' + escapeHtml(e.fs_url) + '" target="_blank" rel="noopener noreferrer">Open their FamilySearch record \u2197</a>' : "";
+        more =
+          (dup
+            ? '<p class="le-dup" role="note">Flagged as living in your file with no birth/death info' +
+              (e.fs_id ? " (FamilySearch ID <code>" + escapeHtml(e.fs_id) + "</code>)" : "") +
+              ". This is often a living-duplicate record \u2014 are they actually deceased?" + fsLink + "</p>"
+            : (e.fs_url ? '<p class="le-dup le-dup-soft">FamilySearch ID <code>' + escapeHtml(e.fs_id) + "</code>." + fsLink + "</p>" : "")) +
+          '<details class="le-more"' + (dup || e.is_deceased ? " open" : "") + "><summary>" +
+          (dup ? "They are deceased \u2014 add details" : "More: deceased? replacement FamilySearch ID") + "</summary>" +
+          '<label class="le-check"><input type="checkbox" name="is_deceased" id="' + id + '-dead"' + (e.is_deceased ? " checked" : "") + "> They are deceased</label>" +
+          '<div class="le-dead-fields"' + (e.is_deceased ? "" : " hidden") + ">" +
+          '<label class="le-field"><span class="sr-only">Death date or year for ' + escapeHtml(name) + '</span><input type="text" name="death_date" maxlength="40" autocomplete="off" placeholder="Death date or year" value="' + escapeHtml(e.death_date || (e.death_year != null ? e.death_year : "")) + '"></label>' +
+          '<label class="le-field"><span class="sr-only">Death place for ' + escapeHtml(name) + '</span><input type="text" name="death_place" maxlength="120" autocomplete="off" placeholder="Death place (city, state)" value="' + escapeHtml(e.death_place || "") + '"></label></div>' +
+          '<label class="le-field"><span class="sr-only">Replacement FamilySearch ID for ' + escapeHtml(name) + '</span><input type="text" name="replacement_fs_id" maxlength="9" autocomplete="off" spellcheck="false" placeholder="Replacement FamilySearch ID (optional, e.g. ABCD-123)"></label>' +
+          '<p class="le-fsnote">Saved on this map right away. Automatic FamilySearch lookup needs a FamilySearch sign-in (API approval), so what you type here is used.</p></details>';
+      }
+      return '<div class="le-row' + (dup ? " is-dup" : "") + '" data-id="' + escapeHtml(e.id) + '">' +
+        '<p class="le-who"><span class="le-name">' + escapeHtml(name) + "</span>" +
         '<span class="le-rel">' + escapeHtml(e.placeholder ? "Not in your file yet" : (e.relationship || "")) +
         (e.has_coords ? " \u00b7 on the map" : " \u00b7 not on the map yet") + "</span></p>" +
-        '<label class="le-field le-place"><span class="sr-only">Birthplace for ' + escapeHtml(e.name || "relative") + "</span>" +
+        '<label class="le-field le-place"><span class="sr-only">Birthplace for ' + escapeHtml(name) + "</span>" +
         '<input id="' + id + '-place" type="text" name="birth_place" autocomplete="off" maxlength="120" placeholder="Birthplace (city, state)" value="' + escapeHtml(e.birth_place || "") + '"></label>' +
         '<label class="le-field le-year"><span class="sr-only">Birth year (optional)</span>' +
-        '<input id="' + id + '-year" type="number" name="birth_year" inputmode="numeric" min="1850" max="' + new Date().getFullYear() + '" placeholder="Year" value="' + escapeHtml(e.birth_year != null ? e.birth_year : "") + '"></label></div>';
+        '<input id="' + id + '-year" type="number" name="birth_year" inputmode="numeric" min="1850" max="' + new Date().getFullYear() + '" placeholder="Year" value="' + escapeHtml(e.birth_year != null ? e.birth_year : "") + '"></label>' +
+        more + "</div>";
     }).join("");
+    Array.prototype.forEach.call(document.querySelectorAll("#living-rows .le-check input"), function (cb) {
+      cb.addEventListener("change", function () {
+        const f = cb.closest(".le-more").querySelector(".le-dead-fields");
+        if (f) f.hidden = !cb.checked;
+      });
+    });
     panelEl("living-status").textContent = "";
     box.dataset.prompt = isPrompt ? "1" : "";
     box.dataset.key = livingKey(list);
@@ -2110,15 +2147,26 @@
     const rows = Array.prototype.slice.call(document.querySelectorAll("#living-rows .le-row"));
     const ancestors = [];
     rows.forEach(function (row) {
-      const place = row.querySelector('input[name="birth_place"]').value.trim();
-      const year = row.querySelector('input[name="birth_year"]').value.trim();
+      const val = function (n) { const el = row.querySelector('[name="' + n + '"]'); return el ? el.value.trim() : ""; };
+      const dead = row.querySelector('[name="is_deceased"]');
+      const place = val("birth_place");
+      const year = val("birth_year");
+      const deadOn = !!(dead && dead.checked);
+      const dDate = deadOn ? val("death_date") : "";
+      const dPlace = deadOn ? val("death_place") : "";
+      const rfs = val("replacement_fs_id").toUpperCase();
       const before = living.editable.find(function (e) { return e.id === row.dataset.id; }) || {};
-      const changed = place !== (before.birth_place || "") || year !== (before.birth_year != null ? String(before.birth_year) : "");
-      if ((place || year) && changed) ancestors.push({ id: row.dataset.id, birth_place: place, birth_year: year || null });
+      const changed = place !== (before.birth_place || "") || year !== (before.birth_year != null ? String(before.birth_year) : "") ||
+        deadOn !== !!before.is_deceased || dDate !== (before.death_date || (before.death_year != null ? String(before.death_year) : "")) ||
+        dPlace !== (before.death_place || "") || !!rfs;
+      if ((place || year || deadOn || rfs) && changed) {
+        ancestors.push({ id: row.dataset.id, birth_place: place, birth_year: year || null, is_deceased: deadOn,
+          death_date: dDate, death_place: dPlace, replacement_fs_id: rfs });
+      }
     });
     const status = panelEl("living-status");
     if (!ancestors.length) {
-      status.textContent = "Type a birthplace (and optionally a year), or tap Skip.";
+      status.textContent = "Type a birthplace (and optionally a year or death details), or tap Skip.";
       return;
     }
     const save = panelEl("living-save");

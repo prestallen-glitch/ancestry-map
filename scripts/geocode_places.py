@@ -1476,22 +1476,61 @@ def _bridge_privacy_parent(
     return edges
 
 
+FS_ID_RE = re.compile(r"^[A-Z0-9]{4}-[A-Z0-9]{3,4}$")
+FS_PERSON_URL = "https://www.familysearch.org/tree/person/details/{fs_id}"
+
+
+def has_vital_info(person: dict[str, Any]) -> bool:
+    """Any birth, death or burial date / place / year (or a death tag) on the record."""
+    if person.get("deathRecorded"):
+        return True
+    for key in ("birth", "death", "burial"):
+        ev = person.get(key) or {}
+        if ev.get("date") or ev.get("place") or ev.get("year") is not None:
+            return True
+    return False
+
+
+def suspected_living_duplicate(person: dict[str, Any]) -> bool:
+    """The FamilySearch 'living duplicate stub' pattern: flagged living, no birth/death info at all, and
+    either a FamilySearch ID or an ancestor at least a grandparent back (grandparents rarely are living
+    AND completely undated). The starting person (generation 0) is never suspected."""
+    gen = person.get("generation")
+    if not isinstance(gen, int) or gen < 1 or person.get("isPlaceholder"):
+        return False
+    if not person.get("living") or person.get("markedDeceased") or has_vital_info(person):
+        return False
+    fs_id = (person.get("fsftid") or "").strip().upper()
+    return bool(FS_ID_RE.match(fs_id)) or gen >= 2
+
+
 def living_ancestor_report(people: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Private sessions only: the living direct ancestors (generations 0..3) the visitor may edit,
-    and the subset whose birthplace is blank or couldn't be located."""
+    and the subset whose birthplace is blank or couldn't be located. Entries also say whether the
+    record looks like a living-duplicate stub (see suspected_living_duplicate) and carry the
+    FamilySearch ID + link when the file had one."""
     editable = []
     for p in people:
         gen = p.get("generation")
         if not p.get("livingPrivate") or not isinstance(gen, int) or gen > PRIVATE_LIVING_GENERATIONS:
             continue
         birth = p.get("birth") or {}
+        death = p.get("death") or {}
+        fs_id = (p.get("fsftid") or "").strip().upper()
+        valid_fs = bool(FS_ID_RE.match(fs_id))
         editable.append({
             "id": p["id"], "name": p.get("name"), "relationship": p.get("relationship"), "generation": gen,
             "birth_place": birth.get("place"), "birth_year": birth.get("year"), "has_coords": has_coords(birth),
             "placeholder": bool(p.get("isPlaceholder")),
+            "fs_id": fs_id if valid_fs else None,
+            "fs_url": FS_PERSON_URL.format(fs_id=fs_id) if valid_fs else None,
+            "suspected_living_duplicate": suspected_living_duplicate(p),
+            "is_deceased": bool(p.get("markedDeceased")),
+            "death_date": death.get("date"), "death_year": death.get("year"), "death_place": death.get("place"),
         })
     editable.sort(key=lambda e: (e["generation"], e.get("relationship") or ""))
-    return {"editable": editable, "missing": [e for e in editable if not e["has_coords"]]}
+    return {"editable": editable, "missing": [e for e in editable if not e["has_coords"] and not e["is_deceased"]
+                                                or e["suspected_living_duplicate"]]}
 
 
 def build_map_data(

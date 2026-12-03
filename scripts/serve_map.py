@@ -815,7 +815,8 @@ MAX_LIVING_EDITS = 15
 
 
 def apply_living_overrides(tree: dict[str, Any], overrides: dict[str, dict[str, Any]]) -> int:
-    """Put the visitor's own birthplace / birth-year edits on living direct ancestors (private session)."""
+    """Put the visitor's own edits on living direct ancestors (private session): birthplace / birth year,
+    "they are deceased" (+ death date / place), and a replacement FamilySearch ID."""
     changed = 0
     for p in tree.get("people") or []:
         o = overrides.get(p.get("id"))
@@ -826,9 +827,26 @@ def apply_living_overrides(tree: dict[str, Any], overrides: dict[str, dict[str, 
             birth["place"] = o["place"]
         if "year" in o:
             birth["year"] = o["year"]
-            if o["year"] is None or str(o["year"]) not in str(birth.get("date") or ""):
+            if o.get("date") and o["year"] is not None:
+                birth["date"] = o["date"]
+            elif o["year"] is None or str(o["year"]) not in str(birth.get("date") or ""):
                 birth["date"] = str(o["year"]) if o["year"] else None
         p["birth"] = birth if (birth.get("place") or birth.get("year")) else None
+        if o.get("deceased"):
+            death = dict(p.get("death") or {})
+            if o.get("death_place"):
+                death["place"] = o["death_place"]
+            if o.get("death_year") is not None:
+                death["year"] = o["death_year"]
+                death["date"] = o.get("death_date") or str(o["death_year"])
+            p["death"] = death if (death.get("place") or death.get("year") or death.get("date")) else None
+            p["deathRecorded"] = True
+            p["markedDeceased"] = True
+            p["living"] = False
+            p["livingReason"] = "marked deceased by you"
+        if o.get("fs_id"):
+            p["fsftid"] = o["fs_id"]
+            p["fsIdReplaced"] = True
         changed += 1
     return changed
 
@@ -1668,12 +1686,31 @@ class Handler(SimpleHTTPRequestHandler):
             **snapshot(v),
         }, 202)
 
-    def _living_ancestors(self, v: Visitor, payload: dict[str, Any]) -> None:
-        """Private session: add or change living direct ancestors' birthplace / birth year.
+    def _fs_lookup_note(self, v: Visitor, fs_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Try a live FamilySearch lookup of a replacement ID. Anonymous requests are refused by FamilySearch
+        (HTTP 401/403); the Platform API needs an approved App Key and the visitor's own sign-in. Returns
+        (note, facts) - facts only when a signed-in session actually fetched the person."""
+        session = v.auth.get()
+        if not session or not session.get("access_token"):
+            return ({"attempted": False, "ok": False,
+                     "note": "Saved your replacement FamilySearch ID. Automatic lookup needs a FamilySearch sign-in "
+                             "(the FamilySearch API requires an approved App Key and your own login), so "
+                             "nothing was fetched - the details you typed were used."}, {})
+        try:
+            rec = fso.fetch_person(fs_id, session["access_token"], (session.get("config") or {}).get("api_base"))
+        except Exception as exc:  # noqa: BLE001
+            return ({"attempted": True, "ok": False,
+                     "note": f"FamilySearch lookup of {fs_id} failed ({str(exc)[:120]}); saved the ID and your typed details."}, {})
+        facts = {k: rec.get(k) for k in ("birth_place", "birth_date", "death_place", "death_date", "death_recorded")}
+        return ({"attempted": True, "ok": True, "note": f"Looked up {fs_id} on FamilySearch."}, facts)
 
-        Body: {"ancestors": [{"id": "...", "birth_place": "Boise, Idaho", "birth_year": 1961}, ...]}.
-        Only people the map lists as editable (living direct ancestors, generations 0..3 of the
-        visitor's own upload) can be changed; nothing is stored beyond this browser session."""
+    def _living_ancestors(self, v: Visitor, payload: dict[str, Any]) -> None:
+        """Private session: add or change living direct ancestors' details.
+
+        Body: {"ancestors": [{"id", "birth_place", "birth_year" | "birth_date", "is_deceased", "death_date",
+        "death_place", "replacement_fs_id"}, ...]}. Only people the map lists as editable (living direct
+        ancestors, generations 0..3 of the visitor's own upload) can be changed; nothing is stored beyond
+        this browser session."""
         data = get_map(v)
         living = private_living(data)
         with v.lock:
@@ -1690,29 +1727,84 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json({"ok": False, "error": f'Send {{"ancestors": [{{"id", "birth_place", "birth_year"}}]}} '
                              f"(1 to {MAX_LIVING_EDITS} people)."}, 400)
             return
-        editable = {e["id"] for e in living["editable"]}
+        editable = {e["id"]: e for e in living["editable"]}
         year_now = datetime.now().year
         edits: dict[str, dict[str, Any]] = {}
+        lookups: dict[str, dict[str, Any]] = {}
+
+        def bad(msg: str) -> None:
+            self._send_json({"ok": False, "error": msg}, 400)
+
+        def year_of(raw: Any) -> int | None:
+            m = re.search(r"(?<!\d)(1[5-9]\d\d|20\d\d)(?!\d)", str(raw or ""))
+            return int(m.group(1)) if m else None
+
         for item in items:
             if not isinstance(item, dict) or item.get("id") not in editable:
-                self._send_json({"ok": False, "error": "Only living direct ancestors in your own map can be edited."}, 400)
+                bad("Only living direct ancestors in your own map can be edited.")
                 return
+            before = editable[item["id"]]
             place = " ".join(str(item.get("birth_place") or "").split())[:120]
             raw_year = item.get("birth_year")
+            birth_date = " ".join(str(item.get("birth_date") or "").split())[:40]
             year: int | None = None
+            if raw_year in (None, "") and birth_date:
+                raw_year = year_of(birth_date)
+                if raw_year is None:
+                    bad("Couldn't read a year in that birth date.")
+                    return
             if raw_year not in (None, ""):
                 try:
                     year = int(str(raw_year).strip())
                 except ValueError:
                     year = -1
                 if not 1850 <= year <= year_now:
-                    self._send_json({"ok": False, "error": f"Birth year must be between 1850 and {year_now}."}, 400)
+                    bad(f"Birth year must be between 1850 and {year_now}.")
                     return
             edit: dict[str, Any] = {}
             if place:
                 edit["place"] = place
             if raw_year not in (None, ""):
                 edit["year"] = year
+                if birth_date and year_of(birth_date) == year:
+                    edit["date"] = birth_date
+            deceased = _flag(item.get("is_deceased"), False)
+            death_place = " ".join(str(item.get("death_place") or "").split())[:120]
+            death_date = " ".join(str(item.get("death_date") or "").split())[:40]
+            if (death_place or death_date) and not deceased:
+                bad("Mark them as deceased to add a death date or place.")
+                return
+            if deceased:
+                edit["deceased"] = True
+                death_year = None
+                if death_date:
+                    death_year = year_of(death_date)
+                    if death_year is None:
+                        bad("Couldn't read a year in that death date (try 12 Mar 1990 or 1990).")
+                        return
+                    if not 1800 <= death_year <= year_now:
+                        bad(f"Death year must be between 1800 and {year_now}.")
+                        return
+                    bys = edit.get("year", before.get("birth_year"))
+                    if bys is not None and death_year < int(bys):
+                        bad("Death year can't be before the birth year.")
+                        return
+                    edit["death_year"] = death_year
+                    edit["death_date"] = death_date
+                if death_place:
+                    edit["death_place"] = death_place
+            raw_fs = str(item.get("replacement_fs_id") or "").strip().upper()
+            if raw_fs:
+                if not geocode_places.FS_ID_RE.match(raw_fs):
+                    bad("A FamilySearch ID looks like ABCD-123 (4 letters/digits, a dash, then 3-4).")
+                    return
+                edit["fs_id"] = raw_fs
+                note, facts = self._fs_lookup_note(v, raw_fs)
+                lookups[item["id"]] = note
+                if facts.get("birth_place") and "place" not in edit and not before.get("birth_place"):
+                    edit["place"] = " ".join(str(facts["birth_place"]).split())[:120]
+                if deceased and facts.get("death_place") and "death_place" not in edit:
+                    edit["death_place"] = " ".join(str(facts["death_place"]).split())[:120]
             if edit:
                 edits[item["id"]] = edit
         if not edits:
@@ -1722,17 +1814,21 @@ class Handler(SimpleHTTPRequestHandler):
             for pid, edit in edits.items():
                 v.living_overrides[pid] = {**v.living_overrides.get(pid, {}), **edit}
             apply_living_overrides(v.tree, v.living_overrides)
+        new_places = [e[k] for e in edits.values() for k in ("place", "death_place") if e.get(k)]
         try:
-            rebuilt, found = rebuild_private_map(v, data, [e["place"] for e in edits.values() if e.get("place")])
+            rebuilt, found = rebuild_private_map(v, data, new_places)
         except Exception as exc:  # noqa: BLE001
             self._send_json({"ok": False, "error": f"Couldn't update the map: {exc}"}, 500)
             return
         store_map(v, rebuilt)
         n_found = sum(1 for ok in found.values() if ok)
-        msg = (f"Updated {len(edits)} living relative{'s' if len(edits) != 1 else ''}"
-               + (f"; located {n_found} of {len(found)} birthplace{'s' if len(found) != 1 else ''}" if found else "") + ".")
+        n_dec = sum(1 for e in edits.values() if e.get("deceased"))
+        msg = (f"Updated {len(edits)} relative{'s' if len(edits) != 1 else ''}"
+               + (f" ({n_dec} marked deceased)" if n_dec else "")
+               + (f"; located {n_found} of {len(found)} place{'s' if len(found) != 1 else ''}" if found else "") + ".")
         v.set_job(message=msg)
-        self._send_json({"ok": True, "changed": len(edits), "geocoded": found, "message": msg, **snapshot(v)})
+        self._send_json({"ok": True, "changed": len(edits), "geocoded": found, "message": msg,
+                         "fs_lookup": lookups, **snapshot(v)})
 
     def _gedcom_root(self, v: Visitor, payload: dict[str, Any]) -> None:
         with v.lock:
