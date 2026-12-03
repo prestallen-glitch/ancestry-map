@@ -1226,6 +1226,18 @@ def main() -> int:
               and "Secret" not in json.dumps(pub_map),
               "example map: You -> Father (Ogden, 1957) / Mother (Grace, 1956) -> grandparents, curved line metadata, no secret names")
 
+        same_tree = {"meta": {"rootId": "@C@"}, "people": [
+            {"id": "@C@", "name": "Child", "generation": 0, "fatherId": "@P@", "motherId": None, "living": False,
+             "birth": {"place": "Boise, Idaho", "year": 1990, "lat": 43.62, "lon": -116.21}},
+            {"id": "@P@", "name": "Parent", "generation": 1, "living": False,
+             "birth": {"place": "Boise, Idaho", "year": 1960, "lat": 43.62, "lon": -116.21}},
+        ]}
+        same_edges = geocode_places.birth_lineage_edges(
+            same_tree, {p["id"]: p for p in same_tree["people"]}, set(), {"@C@": "", "@P@": "F"})
+        check(len(same_edges) == 1 and same_edges[0].get("samePlace") is True
+              and same_edges[0]["childId"] == "@C@" and same_edges[0]["parentId"] == "@P@",
+              "a parent born in the same town still gets a lineage edge (samePlace)")
+
 
         # ------------------------------------------------------------------
         print("\n[8d] DEFAULT_SAMPLE_JSON_GZ_B64: operator-supplied default map, built-in Example Family fallback", flush=True)

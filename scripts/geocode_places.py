@@ -1093,7 +1093,8 @@ def birth_lineage_edges(
     skipped: the link runs straight to the nearest ancestor above them that has one (so a
     person missing a birthplace never breaks the chain). Excluded living people are not in
     person_index, so nothing about them is drawn. Links whose two ends are the same spot are
-    dropped. Every link carries parent_role ("father"/"mother": the first step from the
+    kept (samePlace: true) so a parent born in the same town still counts as connected.
+    Every link carries parent_role ("father"/"mother": the first step from the
     child) and line ("paternal"/"maternal" relative to the map's root).
     """
     paths = paths or {}
@@ -1149,8 +1150,7 @@ def birth_lineage_edges(
                 seen_pairs.add(key)
                 parent = person_index[target]
                 frm, to = child["birth"], parent["birth"]
-                if (frm["lat"], frm["lon"]) == (to["lat"], to["lon"]):
-                    continue
+                same_place = (frm["lat"], frm["lon"]) == (to["lat"], to["lon"])
                 if child_id in root_ids or child_path == "":
                     line = "paternal" if role == "father" else "maternal"
                 elif child_path:
@@ -1168,6 +1168,7 @@ def birth_lineage_edges(
                         "parent_role": role,
                         **({"line": line} if line else {}),
                         **({"bridged": True} if (skipped or was_bridged) else {}),
+                        **({"samePlace": True} if same_place else {}),
                         "childName": child.get("name"),
                         "parentName": parent.get("name"),
                         "generation": parent.get("generation"),

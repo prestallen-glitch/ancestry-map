@@ -2046,7 +2046,9 @@
 
   // Private sessions only: a link to the person's FamilySearch record (and a note when the visitor replaced the ID).
   function fsLinkHtml(p) {
-    if (!(p && p.fsftid && /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/.test(p.fsftid) && state.data && state.data.meta && state.data.meta.privateSession)) return "";
+    if (!(p && p.fsftid && /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/.test(p.fsftid))) return "";
+    const priv = !!(state.data && state.data.meta && state.data.meta.privateSession);
+    if ((p.is_living || p.living) && !priv) return "";
     return '<p class="pc-note pc-fs">FamilySearch: <a href="https://www.familysearch.org/tree/person/details/' + encodeURIComponent(p.fsftid) +
       '" target="_blank" rel="noopener noreferrer">' + escapeHtml(p.fsftid) + (p.fsIdReplaced ? " (your replacement ID)" : "") + "</a></p>";
   }
