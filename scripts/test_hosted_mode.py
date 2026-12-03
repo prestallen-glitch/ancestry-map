@@ -913,7 +913,9 @@ def main() -> int:
         check(all(x in home for x in ('id="start-close"', 'id="start-backdrop"', 'id="start-header"', "start-handle"))
               and all(x in app_js for x in ("function bindPanelDismiss", "touchend", "start-backdrop", "start-close"))
               and "history.pushState" not in app_js
-              and "history." not in app_js[app_js.index("function bindPanelDismiss"):app_js.index("function bindPanelDismiss")+1600],
+              and "history." not in app_js[app_js.index("function bindPanelDismiss"):app_js.index("function bindPanelDismiss")+1600]
+              and "z-index: 730" in (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+              and "z-index: 740" in (PROJECT_ROOT / "web" / "styles.css").read_text(encoding="utf-8"),
               "page: Upload/Controls drawer has a Close button, dimmed backdrop, swipe handle; dismiss does not touch history")
         check("event.dataTransfer && event.dataTransfer.files" in app_js and "uploadGedcom(files[0])" in app_js
               and "input.addEventListener(\"change\"" in app_js and "function uploadGedcom(file)" in app_js,

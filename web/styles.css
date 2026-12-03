@@ -2807,10 +2807,11 @@ body.poster-open {
 }
 
 /* ---- Upload / Controls drawer: close button, dimmed backdrop, swipe handle ---- */
+.start-panel:not(.is-collapsed) { z-index: 740; }
 .start-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 480;
+  z-index: 730; /* above banner/filters/pills so a tap on the dim dismisses; below the open drawer */
   border: 0;
   padding: 0;
   margin: 0;
