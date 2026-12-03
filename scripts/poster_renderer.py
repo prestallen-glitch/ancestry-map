@@ -468,7 +468,7 @@ def draw_graticule(view: View, th: dict[str, Any], s: float) -> list[str]:
 
 
 ARC_LIFT_RATIO = 0.075  # quadratic-Bezier control-point lift as a share of the chord length
-ARC_LIFT_MAX = 15.0     # ... capped (points at 1296-wide scale) so long hops stay sleek and low
+ARC_LIFT_MAX = 56.0     # soft cap (points at 1296-wide scale): long hops still bow gracefully
 ARC_LIFT_MIN = 2.4      # ... and short hops still show a delicate curve
 
 
@@ -491,7 +491,7 @@ def arc_geom(view: View, f: dict[str, Any], t: dict[str, Any], s: float = 1.0) -
 
 
 def arc_path(view: View, f: dict[str, Any], t: dict[str, Any], s: float = 1.0) -> tuple[str, tuple[float, float]] | None:
-    """Gentle quadratic arc between two places: bows toward the top of the page, never high."""
+    """Gentle quadratic arc between two places: bows toward the top of the page; long hops keep a graceful curve."""
     g = arc_geom(view, f, t, s)
     if not g:
         return None

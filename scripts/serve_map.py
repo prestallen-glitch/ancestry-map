@@ -806,6 +806,7 @@ def parse_tree_file(path: Path, fmt: str, filename: str, root_id: str | None, ge
         tree = parse_gedcom.parse_gedcom_text(path.read_text(encoding="utf-8"), filename, root_id, generations - 1,
                                               SERVER["max_people"], include_root_birthplace=include_root_birthplace,
                                               keep_living_generations=keep)
+    geocode_places.ensure_direct_ancestor_slots(tree)
     apply_living_overrides(tree, overrides or {})
     return tree
 

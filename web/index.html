@@ -38,7 +38,7 @@
     <section id="living-editor" class="living-editor" role="dialog" aria-modal="false" aria-labelledby="living-editor-title" hidden>
       <button type="button" id="living-close" class="pc-close" aria-label="Close">×</button>
       <h2 id="living-editor-title">Add living relatives’ birthplaces</h2>
-      <p class="le-why">Genealogy files often hide living people’s details to protect their privacy, so these birthplaces are missing. Add them to connect <strong>You → Parents → Grandparents</strong>. Anything you type stays private to your browser session and is never shared publicly.</p>
+      <p class="le-why">Genealogy files often hide living people’s details to protect their privacy, so a parent or grandparent may be missing a birthplace — or missing from the file entirely. Add them here to connect <strong>You → Parents → Grandparents</strong>. Anything you type stays private to your browser session and is never shared publicly.</p>
       <form id="living-form" novalidate>
         <div id="living-rows" class="le-rows"></div>
         <p id="living-status" class="le-status" role="status" aria-live="polite"></p>
@@ -55,12 +55,20 @@
       Example data shown. Load your FamilySearch GEDCOM to see your own family tree.
     </div>
 
+    <div id="start-backdrop" class="start-backdrop" hidden></div>
     <aside id="start-panel" class="start-panel is-collapsed" aria-label="Controls and starting person">
-      <button type="button" id="start-toggle" class="start-toggle" aria-expanded="false" aria-controls="start-body">
-        <span id="start-title" class="start-toggle-title">Controls</span>
-        <span id="start-current" class="start-current">—</span>
-        <span class="start-chevron" aria-hidden="true"></span>
-      </button>
+      <div id="start-header" class="start-header">
+        <div class="start-handle" aria-hidden="true"></div>
+        <button type="button" id="start-toggle" class="start-toggle" aria-expanded="false" aria-controls="start-body">
+          <span id="start-title" class="start-toggle-title">Controls</span>
+          <span id="start-current" class="start-current">—</span>
+          <span class="start-chevron" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="start-close" class="start-close" aria-label="Close">
+          <span aria-hidden="true">×</span>
+          <span class="start-close-text">Close</span>
+        </button>
+      </div>
       <div id="start-body" class="start-body">
         <p id="hosted-intro" class="hosted-intro" hidden>See where your ancestors were born, and how your family moved over time.</p>
         <section id="acct" class="acct" aria-label="FamilySearch account" hidden>

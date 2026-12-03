@@ -321,16 +321,20 @@ def test_sprint4() -> None:
     # ---- arcs
     lifts = [(L, pr.arc_lift(L, 1.0)) for L in (20, 60, 120, 200, 400, 900, 2000)]
     check(all(abs(v / L - 0.075) < 1e-9 for L, v in lifts if 60 <= L <= 200), "mid-length arcs lift ~0.075 of the chord (apex height)")
-    check(all(v <= pr.ARC_LIFT_MAX for _L, v in lifts) and lifts[-1][1] == pr.ARC_LIFT_MAX and lifts[-2][1] == pr.ARC_LIFT_MAX,
-          f"long hops are capped at {pr.ARC_LIFT_MAX} pt apex (sleek and low)")
+    check(all(v <= pr.ARC_LIFT_MAX for _L, v in lifts) and lifts[-1][1] == pr.ARC_LIFT_MAX and lifts[-2][1] == pr.ARC_LIFT_MAX
+          and lifts[4][1] > 15 and lifts[5][1] >= 15,
+          f"long hops keep growing past 15 pt and cap at {pr.ARC_LIFT_MAX} pt (graceful, not almost-straight)")
     check(lifts[0][1] >= pr.ARC_LIFT_MIN and 0.06 <= pr.ARC_LIFT_RATIO <= 0.09, "short hops keep a delicate minimum curve")
-    check(abs(pr.arc_lift(500, 2.0) - 2 * pr.arc_lift(500, 1.0)) < 1e-9, "arc lift scales with the poster size")
+    check(abs(pr.arc_lift(1000, 2.0) - 2 * pr.arc_lift(500, 1.0)) < 1e-9
+          and abs(pr.arc_lift(4000, 2.0) - 2 * pr.arc_lift(2000, 1.0)) < 1e-9,
+          "arc lift scales with the poster size (chord length included)")
     view = pr.View(0, 0, 1152, 1000, -40.0, pr.merc_y(48), 1152 / 120)
     trans = pr.arc_geom(view, {"lat": 40.7, "lon": -111.9}, {"lat": 55.7, "lon": 12.6}, 1.0)
     x1, y1, cx, cy, x2, y2 = trans
     apex_y = 0.25 * y1 + 0.5 * cy + 0.25 * y2
     chord_mid_y = (y1 + y2) / 2
-    check(0 < chord_mid_y - apex_y <= 15.01 and (x2 - x1) > 600, f"transatlantic arc apex only {chord_mid_y - apex_y:.1f} pt above its chord")
+    check(20 < chord_mid_y - apex_y <= pr.ARC_LIFT_MAX + 0.01 and (x2 - x1) > 600,
+          f"transatlantic arc bows a visible {chord_mid_y - apex_y:.1f} pt (not flattened to 15 pt)")
     short = pr.arc_geom(view, {"lat": 40.2, "lon": -111.7}, {"lat": 41.7, "lon": -111.8}, 1.0)
     sh_mid = 0.25 * short[1] + 0.5 * short[3] + 0.25 * short[5]
     apex = (0.25 * short[0] + 0.5 * short[2] + 0.25 * short[4], sh_mid)

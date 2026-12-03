@@ -908,8 +908,16 @@ def main() -> int:
                                       'class="ln ln-pat"', "Paternal", "Maternal")),
               "page: Show full tree pill, ancestor card, skippable living-relatives prompt, Edit living relatives, line key")
         check(all(x in app_js for x in ("/api/session/living-ancestors", "function maybePromptLiving", "missing_living_ancestors",
-                                        "editable_living_ancestors", "maybePromptLiving(status)")),
+                                        "editable_living_ancestors", "maybePromptLiving(status)", "setPanelCollapsed(true, false)")),
               "app.js: after an upload finishes, missing living birthplaces open the non-blocking prompt; saving calls the session endpoint")
+        check(all(x in home for x in ('id="start-close"', 'id="start-backdrop"', 'id="start-header"', "start-handle"))
+              and all(x in app_js for x in ("function bindPanelDismiss", "touchend", "start-backdrop", "start-close"))
+              and "history.pushState" not in app_js
+              and "history." not in app_js[app_js.index("function bindPanelDismiss"):app_js.index("function bindPanelDismiss")+1600],
+              "page: Upload/Controls drawer has a Close button, dimmed backdrop, swipe handle; dismiss does not touch history")
+        check("event.dataTransfer && event.dataTransfer.files" in app_js and "uploadGedcom(files[0])" in app_js
+              and "input.addEventListener(\"change\"" in app_js and "function uploadGedcom(file)" in app_js,
+              "app.js: drag-and-drop and the file picker both call the same uploadGedcom path")
         page_html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
         check(all(x in page_html for x in ('id="filter-panel"', 'id="filter-toggle"', 'id="filter-gens"', 'id="filter-sides"',
                                            'data-side="paternal"', 'data-side="maternal"', "Father&rsquo;s side", "Mother&rsquo;s side",
@@ -1056,6 +1064,90 @@ def main() -> int:
         check("Privdad" not in _bam.render_standalone(m_prv, read_only=True) and "Privroot" not in _bam.render_standalone(m_prv, read_only=True),
               "a read-only (frozen /view) page never includes living people, even if built from private data")
 
+
+        # Missing living slots (omitted Father/Mother) + privacy-safe public Father/Mother injection
+        slot_tree = {"meta": {"privateSession": True, "rootId": "@I1@"}, "people": [
+            {"id": "@I1@", "name": "Testy Livingyou", "sex": "M", "generation": 0, "living": True, "livingPrivate": True,
+             "fatherId": None, "motherId": "@I3@", "birth": None, "death": None},
+            {"id": "@I11@", "name": "Grandpa Dead", "sex": "M", "living": False, "fatherId": None, "motherId": None,
+             "childIds": ["@I3@"], "birth": {"place": "Bergen, Norway", "year": 1920}, "death": {"place": "Oslo", "year": 1998, "date": "1 JAN 1998"}},
+            {"id": "@I10@", "name": "Granny Dead", "sex": "F", "living": False, "fatherId": None, "motherId": None,
+             "childIds": ["@I3@"], "birth": {"place": "Boise, Idaho", "year": 1926}, "death": {"place": "Boise, Idaho", "year": 1999}},
+        ]}
+        n_slots = geocode_places.ensure_direct_ancestor_slots(slot_tree)
+        sb = {p["id"]: p for p in slot_tree["people"]}
+        check(n_slots == 2 and sb["@I1@"]["fatherId"] == "@LC-SLOT-F@" and sb["@I1@"]["motherId"] == "@LC-SLOT-M@"
+              and sb["@LC-SLOT-F@"]["isPlaceholder"] and sb["@LC-SLOT-F@"]["name"] == "Father" and sb["@LC-SLOT-F@"]["livingPrivate"]
+              and sb["@LC-SLOT-M@"]["name"] == "Mother" and sb["@LC-SLOT-M@"]["fatherId"] == "@I11@" and sb["@LC-SLOT-M@"]["motherId"] == "@I10@",
+              "omitted Father + omitted Mother (grandparents already in the file) become fillable living slots; Mother links to the grandparents")
+        check(geocode_places.ensure_direct_ancestor_slots(slot_tree) == 0, "ensure_direct_ancestor_slots is idempotent")
+        check(geocode_places.ensure_direct_ancestor_slots({"meta": {"rootId": "X"}, "people": []}) == 0,
+              "slots are not added to a public (non-privateSession) tree")
+        slot_map = geocode_places.build_map_data(slot_tree, lookup, [], False)
+        la = slot_map.get("livingAncestors") or {}
+        miss_ids = {e["id"] for e in la.get("missing") or []}
+        check("@LC-SLOT-F@" in miss_ids and "@LC-SLOT-M@" in miss_ids and "@I1@" in miss_ids
+              and all(e.get("placeholder") for e in la["missing"] if e["id"].startswith("@LC-SLOT-")),
+              "living_ancestor_report lists omitted Father/Mother slots as missing (placeholder=true)")
+        check(all((p.get("death") or {}).get("place") != "Oslo" or p["id"] == "@I11@" for p in slot_map["people"])
+              and next(p for p in slot_map["people"] if p["id"] == "@I11@")["death_place"] == "Oslo",
+              "deceased grandparents keep their death_place after slots are inserted")
+
+        secret_tree = {"meta": {"rootId": "@I1@", "rootIds": ["@I1@"], "rootNames": ["Secret Kid"]}, "people": [
+            {"id": "@I1@", "name": "Secret Kid", "sex": "M", "generation": 0, "living": True,
+             "fatherId": "@I6@", "motherId": "@I7@", "birth": {"place": "Provo", "year": 1988}, "given": "Secret", "surname": "Kid"},
+            {"id": "@I6@", "name": "Secret Dad", "sex": "M", "generation": 1, "living": True,
+             "fatherId": "@I9@", "motherId": "@I8@", "given": "Secret", "surname": "Dad", "childIds": ["@I1@"]},
+            {"id": "@I7@", "name": "Secret Mom", "sex": "F", "generation": 1, "living": True,
+             "fatherId": "@I11@", "motherId": "@I10@", "given": "Secret", "surname": "Mom", "childIds": ["@I1@"]},
+            {"id": "@I9@", "name": "Secret PGF", "sex": "M", "generation": 2, "living": True,
+             "fatherId": "@I20@", "motherId": "@I21@", "childIds": ["@I6@"]},
+            {"id": "@I8@", "name": "Secret PGM", "sex": "F", "generation": 2, "living": True, "childIds": ["@I6@"]},
+            {"id": "@I20@", "name": "Great Grandpa Dead", "sex": "M", "generation": 3, "living": False,
+             "birth": {"place": "Bergen, Norway", "year": 1890}, "death": {"place": "Oslo", "year": 1960}, "childIds": ["@I9@"]},
+            {"id": "@I21@", "name": "Great Grandma Dead", "sex": "F", "generation": 3, "living": False,
+             "birth": {"place": "Boise, Idaho", "year": 1892}, "death": {"place": "Boise, Idaho", "year": 1965}, "childIds": ["@I9@"]},
+            {"id": "@I11@", "name": "Grandpa Dead", "sex": "M", "generation": 2, "living": False,
+             "birth": {"place": "Bergen, Norway", "year": 1920},
+             "death": {"place": "Oslo", "year": 1998, "date": "1 JAN 1998"}, "childIds": ["@I7@"]},
+            {"id": "@I10@", "name": "Granny Dead", "sex": "F", "generation": 2, "living": False,
+             "birth": {"place": "Boise, Idaho", "year": 1926},
+             "death": {"place": "Boise, Idaho", "year": 1999}, "childIds": ["@I7@"]},
+        ]}
+        pub = geocode_places.prepare_public_example_parents(secret_tree, "Ogden, Utah", 1957, "Grace, Idaho", 1956)
+        dumped = json.dumps(pub)
+        pb = {p["id"]: p for p in pub["people"]}
+        check(pb["@I6@"]["name"] == "Father" and pb["@I6@"]["living"] is False and (pb["@I6@"].get("birth") or {}).get("year") == 1957
+              and (pb["@I6@"].get("birth") or {}).get("place") == "Ogden, Utah"
+              and pb["@I7@"]["name"] == "Mother" and (pb["@I7@"].get("birth") or {}).get("year") == 1956
+              and (pb["@I7@"].get("birth") or {}).get("place") == "Grace, Idaho"
+              and pb["@I7@"]["fatherId"] == "@I11@" and pb["@I7@"]["motherId"] == "@I10@"
+              and pb["@I1@"].get("isRootAnchor") and pb["@I1@"]["name"] == "You"
+              and "@I9@" not in pb and "@I8@" not in pb,
+              "prepare_public_example_parents: Father/Mother labels + years/places, You star, living paternal grandparents dropped, maternal grandparents kept")
+        check("Secret Dad" not in dumped and "Secret Mom" not in dumped and "Secret Kid" not in dumped
+              and "Secret PGF" not in dumped and "Secret PGM" not in dumped
+              and next(p for p in pub["people"] if p["id"] == "@I11@")["death"]["place"] == "Oslo",
+              "public example payload has zero real living names; deceased death_place is intact")
+        pub_lookup = {**lookup,
+                      "Ogden, Utah": {"lat": 41.223, "lon": -111.974, "display_name": "Ogden, Utah"},
+                      "Grace, Idaho": {"lat": 42.576, "lon": -111.73, "display_name": "Grace, Idaho"},
+                      "Bergen, Norway": lookup["Bergen"], "Boise, Idaho": place("Boise, Idaho", 43.62, -116.21)}
+        pub_map = geocode_places.build_map_data(pub, pub_lookup, [], True)
+        e_pub = {(e["childId"], e["parentId"]): e for e in pub_map["edges"]}
+        pins = {m["personId"]: m for m in pub_map["markers"]}
+        check(("@I1@", "@I6@") in e_pub and e_pub[("@I1@", "@I6@")]["line"] == "paternal"
+              and ("@I1@", "@I7@") in e_pub and e_pub[("@I1@", "@I7@")]["line"] == "maternal"
+              and ("@I7@", "@I11@") in e_pub and ("@I7@", "@I10@") in e_pub
+              and ("@I6@", "@I20@") in e_pub and e_pub[("@I6@", "@I20@")].get("bridged")
+              and ("@I6@", "@I21@") in e_pub
+              and "@I6@" in pins and pins["@I6@"]["year"] == 1957 and "Ogden" in (pins["@I6@"].get("place") or "")
+              and "@I7@" in pins and pins["@I7@"]["year"] == 1956 and "Grace" in (pins["@I7@"].get("place") or "")
+              and pub_map.get("isExampleData") is True
+              and "Secret" not in json.dumps(pub_map),
+              "example map: You -> Father (Ogden, 1957) / Mother (Grace, 1956) -> grandparents, curved line metadata, no secret names")
+
+
         # ------------------------------------------------------------------
         print("\n[8d] DEFAULT_SAMPLE_JSON_GZ_B64: operator-supplied default map, built-in Example Family fallback", flush=True)
         import base64, gzip
@@ -1105,7 +1197,7 @@ def main() -> int:
         import build_ancestry_map
         ro_html = build_ancestry_map.render_standalone(md, read_only=True)  # md = synthetic map from [8c]
         full_html = build_ancestry_map.render_standalone(md)
-        banned_ids = ("start-panel", "start-toggle", "poster-btn", "poster-studio", "ph-pill", "ph-drawer", "gedcom-file",
+        banned_ids = ("start-panel", "start-toggle", "start-close", "start-backdrop", "poster-btn", "poster-studio", "ph-pill", "ph-drawer", "gedcom-file",
                       "gedcom-drop", "download-map", "clear-data", "gedcom-generations", "start-generations", "sample-btn",
                       "map-toast", "example-banner")
         check(all(f'id="{i}"' not in ro_html for i in banned_ids) and all(f'id="{i}"' in full_html for i in banned_ids[:6]),

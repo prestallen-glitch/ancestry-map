@@ -1166,6 +1166,9 @@
     sp.classList.toggle("is-collapsed", collapsed);
     if (!collapsed && isMobileView()) setFilterCollapsed(true);
     panelEl("start-toggle").setAttribute("aria-expanded", collapsed ? "false" : "true");
+    const backdrop = panelEl("start-backdrop");
+    if (backdrop) backdrop.hidden = !!collapsed;
+    document.body.classList.toggle("has-start-panel", !collapsed);
     if (!map) return;
     map.invalidateSize({ animate: false });
     if (refit && state.data) fitVisible(8); // re-centre so nothing sits behind the panel
@@ -1492,6 +1495,53 @@
     panelEl("start-toggle").addEventListener("click", function () {
       setPanelCollapsed(!panelEl("start-panel").classList.contains("is-collapsed"), false);
     });
+    bindPanelDismiss();
+  }
+
+  // Close the Upload / Controls drawer without touching browser history: the × button,
+  // a tap on the dimmed backdrop, Escape, or a downward swipe on the sheet handle.
+  function bindPanelDismiss() {
+    const close = panelEl("start-close");
+    const backdrop = panelEl("start-backdrop");
+    const header = panelEl("start-header") || panelEl("start-toggle");
+    function hide() {
+      if (!panelEl("start-panel").classList.contains("is-collapsed")) setPanelCollapsed(true, true);
+      const btn = panelEl("start-toggle");
+      if (btn && btn.focus) btn.focus();
+    }
+    if (close) close.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+    });
+    if (backdrop) {
+      if (window.L) L.DomEvent.disableClickPropagation(backdrop);
+      backdrop.addEventListener("click", function (event) {
+        event.preventDefault();
+        hide();
+      });
+    }
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      if (living.open || (typeof poster !== "undefined" && poster.open) || (typeof placeHealth !== "undefined" && placeHealth.open)) return;
+      const sp = panelEl("start-panel");
+      if (sp && !sp.classList.contains("is-collapsed")) {
+        event.preventDefault();
+        hide();
+      }
+    });
+    if (!header) return;
+    let startY = null;
+    header.addEventListener("touchstart", function (event) {
+      if (panelEl("start-panel").classList.contains("is-collapsed")) return;
+      startY = event.changedTouches[0].clientY;
+    }, { passive: true });
+    header.addEventListener("touchend", function (event) {
+      if (startY == null) return;
+      const dy = event.changedTouches[0].clientY - startY;
+      startY = null;
+      if (dy > 56) hide();
+    });
   }
 
 
@@ -1658,6 +1708,7 @@
       if (!response.ok) {
         setPanelStatus(result.error || "Upload failed (HTTP " + response.status + ").", "error");
         setBuilding(false);
+        setPanelCollapsed(false, false);
         return;
       }
       showGedcomLoaded({
@@ -1672,6 +1723,7 @@
     } catch (err) {
       setPanelStatus("Upload failed: " + err.message, "error");
       setBuilding(false);
+      setPanelCollapsed(false, false);
     }
   }
 
@@ -1762,7 +1814,8 @@
       depth = 0;
       drop.classList.remove("is-over");
       const files = event.dataTransfer && event.dataTransfer.files;
-      if (files && files.length && !panelEl("gedcom").hidden) uploadGedcom(files[0]);
+      // Drag-and-drop uses the same path as the file picker, even if the drawer is closed.
+      if (files && files.length && (panel.api || !panelEl("gedcom").hidden)) uploadGedcom(files[0]);
     });
     panelEl("gedcom-search").addEventListener("input", renderPeopleList);
     panelEl("gedcom-search").addEventListener("keydown", function (event) {
@@ -2009,6 +2062,8 @@
   // Right after a private upload finishes: a quick, skippable prompt for living direct ancestors
   // (you .. great-grandparents) whose birthplace the file left blank. Never shown twice for the same people.
   function maybePromptLiving(status) {
+    // The upload drawer would cover this prompt — tuck it away first (does not use history).
+    if (typeof setPanelCollapsed === "function") setPanelCollapsed(true, false);
     updateLivingFromStatus(status);
     if (!living.missing.length) return;
     const key = livingKey(living.missing);
@@ -2026,7 +2081,8 @@
       const id = "le-" + i;
       return '<div class="le-row" data-id="' + escapeHtml(e.id) + '">' +
         '<p class="le-who"><span class="le-name">' + escapeHtml(e.name || "Living relative") + "</span>" +
-        '<span class="le-rel">' + escapeHtml(e.relationship || "") + (e.has_coords ? " \u00b7 on the map" : " \u00b7 not on the map yet") + "</span></p>" +
+        '<span class="le-rel">' + escapeHtml(e.placeholder ? "Not in your file yet" : (e.relationship || "")) +
+        (e.has_coords ? " \u00b7 on the map" : " \u00b7 not on the map yet") + "</span></p>" +
         '<label class="le-field le-place"><span class="sr-only">Birthplace for ' + escapeHtml(e.name || "relative") + "</span>" +
         '<input id="' + id + '-place" type="text" name="birth_place" autocomplete="off" maxlength="120" placeholder="Birthplace (city, state)" value="' + escapeHtml(e.birth_place || "") + '"></label>' +
         '<label class="le-field le-year"><span class="sr-only">Birth year (optional)</span>' +

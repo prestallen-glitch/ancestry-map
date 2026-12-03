@@ -1189,6 +1189,293 @@ def _event_fields(prefix: str, ev: dict[str, Any] | None) -> dict[str, Any]:
 PRIVATE_LIVING_GENERATIONS = 3
 
 
+
+# Synthetic ids for living direct-ancestor slots that were omitted from an uploaded file.
+# Private sessions only; public / frozen maps never receive these people.
+SLOT_ID_PREFIX = "@LC-SLOT-"
+
+
+def slot_id(path: str) -> str:
+    """Path "" -> You slot (unused), "F" -> @LC-SLOT-F@, "FM" -> @LC-SLOT-FM@."""
+    return f"{SLOT_ID_PREFIX}{path or '0'}@"
+
+
+def is_slot_id(pid: str | None) -> bool:
+    return bool(pid) and str(pid).startswith(SLOT_ID_PREFIX)
+
+
+def ensure_direct_ancestor_slots(tree: dict[str, Any], max_generation: int | None = None) -> int:
+    """Private sessions: make sure every missing link needed to connect
+    You -> Father/Mother -> Grandparents -> Great-Grandparents has a fillable living slot.
+
+    A slot is added only when the person is not already in the tree. Existing deceased
+    (or living-kept) relatives are left alone. Paths are filled only when they are
+    Father or Mother, or when they lie on the route from You to an ancestor who *is*
+    already in the tree (so omitted parents still connect You to existing grandparents).
+    Returns the number of slots inserted.
+    """
+    meta = tree.setdefault("meta", {})
+    if not meta.get("privateSession"):
+        return 0
+    cap = PRIVATE_LIVING_GENERATIONS if max_generation is None else max_generation
+    people: list[dict[str, Any]] = tree.setdefault("people", [])
+    by_id = {p["id"]: p for p in people if p.get("id")}
+    root_id = meta.get("rootId")
+    if not root_id or root_id not in by_id:
+        return 0
+
+    paths = ancestor_paths(by_id, root_id)
+    occ: dict[str, str] = {path: pid for pid, path in paths.items()}
+    needed: set[str] = {"", "F", "M"}
+    for path in list(occ):
+        for i in range(0, min(len(path), cap) + 1):
+            needed.add(path[:i])
+
+    added = 0
+    for path in sorted(needed, key=lambda p: (len(p), p)):
+        if not path or path in occ:
+            continue
+        child_id = occ.get(path[:-1])
+        if not child_id:
+            continue
+        child = by_id[child_id]
+        key = "fatherId" if path[-1] == "F" else "motherId"
+        existing = child.get(key)
+        if existing and existing in by_id:
+            occ[path] = existing
+            continue
+        dangling = existing if existing and existing not in by_id else None
+        sid = slot_id(path)
+        n = 2
+        while sid in by_id:
+            sid = f"{SLOT_ID_PREFIX}{path}{n}@"
+            n += 1
+        sex = "M" if path[-1] == "F" else "F"
+        rel = relationship_from_path(path, sex) or "Living relative"
+        person = {
+            "id": sid, "name": rel, "given": rel, "surname": "", "sex": sex,
+            "generation": len(path), "living": True, "livingPrivate": True,
+            "livingReason": "not in file", "isPlaceholder": True,
+            "fatherId": None, "motherId": None, "birth": None, "death": None,
+            "spouseIds": [], "childIds": [child_id],
+        }
+        child[key] = sid
+        # The omitted person may still be named as a child of existing grandparents (or as a
+        # parent of someone else). Rewire those dangling ids onto this slot so You connects
+        # through the new Father/Mother to the grandparents already in the file.
+        if dangling:
+            person["_replaces"] = dangling
+            for q in people:
+                for k in ("fatherId", "motherId"):
+                    if q.get(k) == dangling:
+                        q[k] = sid
+                kids = list(q.get("childIds") or [])
+                if dangling in kids:
+                    q["childIds"] = [sid if x == dangling else x for x in kids]
+                    if q.get("sex") == "M" and not person.get("fatherId"):
+                        person["fatherId"] = q["id"]
+                    elif q.get("sex") == "F" and not person.get("motherId"):
+                        person["motherId"] = q["id"]
+                    elif not person.get("fatherId"):
+                        person["fatherId"] = q["id"]
+                    elif not person.get("motherId") and q["id"] != person.get("fatherId"):
+                        person["motherId"] = q["id"]
+        people.append(person)
+        by_id[sid] = person
+        occ[path] = sid
+        added += 1
+
+    for path, pid in list(occ.items()):
+        if len(path) >= cap:
+            continue
+        person = by_id[pid]
+        for code, key in (("F", "fatherId"), ("M", "motherId")):
+            up = occ.get(path + code)
+            if not up:
+                continue
+            cur = person.get(key)
+            if not cur or cur not in by_id:
+                person[key] = up
+            parent = by_id[up]
+            kids = list(parent.get("childIds") or [])
+            if pid not in kids:
+                parent["childIds"] = kids + [pid]
+
+    meta["livingShownPrivately"] = sum(1 for p in people if p.get("livingPrivate"))
+    return added
+
+
+def _privacy_parent_birth(place: str | None, year: int | None) -> dict[str, Any] | None:
+    ev: dict[str, Any] = {}
+    if place:
+        ev["place"] = " ".join(place.split())
+    if year is not None:
+        ev["year"] = int(year)
+        ev["date"] = str(int(year))
+    return ev or None
+
+
+def _scrub_public_parent(person: dict[str, Any], label: str, place: str | None, year: int | None) -> None:
+    """Force a privacy-safe public label; drop real names and living flags so the person can appear
+    on the default example map."""
+    person["name"] = label
+    person["given"] = label
+    person["surname"] = ""
+    person["living"] = False
+    person.pop("livingPrivate", None)
+    person.pop("livingReason", None)
+    person["isPrivacyParent"] = True
+    for k in ("fsftid", "familySearchId", "url", "note", "notes", "email"):
+        person.pop(k, None)
+    birth = _privacy_parent_birth(place, year)
+    if birth:
+        person["birth"] = {**(person.get("birth") or {}), **birth}
+        # A living person often has no death event; don't invent one.
+        if person.get("death") and not (person["death"].get("date") or person["death"].get("year") or person["death"].get("place")):
+            person["death"] = None
+    person["sex"] = "M" if label == "Father" else "F" if label == "Mother" else person.get("sex")
+
+
+def inject_privacy_parents(
+    tree: dict[str, Any],
+    father_place: str | None = None,
+    father_year: int | None = None,
+    mother_place: str | None = None,
+    mother_year: int | None = None,
+    *,
+    public: bool = True,
+) -> list[str]:
+    """Insert or overwrite privacy-safe 'Father' / 'Mother' nodes and hook them to You and to any
+    grandparents already in the tree. Returns the person ids that were created or updated.
+
+    When public=True (the default example map) the two people are marked not living, named exactly
+    'Father' and 'Mother', and stripped of any real living-person fields. Does not itself remove
+    other living relatives — call parse_gedcom.exclude_living(...) afterwards for a public map.
+    """
+    meta = tree.setdefault("meta", {})
+    people: list[dict[str, Any]] = tree.setdefault("people", [])
+    by_id = {p["id"]: p for p in people if p.get("id")}
+    root_id = meta.get("rootId")
+    if not root_id or root_id not in by_id:
+        raise ValueError("inject_privacy_parents: the tree has no starting person to attach Father/Mother to.")
+    root = by_id[root_id]
+    changed: list[str] = []
+
+    def upsert(role: str, label: str, place: str | None, year: int | None) -> str | None:
+        if not place and year is None:
+            return None
+        key = "fatherId" if role == "F" else "motherId"
+        pid = root.get(key)
+        if pid and pid in by_id:
+            person = by_id[pid]
+        else:
+            pid = pid if pid and not is_slot_id(pid) else slot_id(role)
+            n = 2
+            while pid in by_id:
+                pid = f"{SLOT_ID_PREFIX}{role}{n}@"
+                n += 1
+            person = {
+                "id": pid, "sex": "M" if role == "F" else "F", "generation": 1,
+                "fatherId": None, "motherId": None, "spouseIds": [], "childIds": [root_id],
+                "birth": None, "death": None,
+            }
+            people.append(person)
+            by_id[pid] = person
+        if public:
+            _scrub_public_parent(person, label, place, year)
+        else:
+            person["name"] = label
+            person["given"] = label
+            person["surname"] = ""
+            birth = _privacy_parent_birth(place, year)
+            if birth:
+                person["birth"] = {**(person.get("birth") or {}), **birth}
+        person["generation"] = 1
+        root[key] = pid
+        kids = list(person.get("childIds") or [])
+        if root_id not in kids:
+            person["childIds"] = kids + [root_id]
+        changed.append(pid)
+        return pid
+
+    upsert("F", "Father", father_place, father_year)
+    upsert("M", "Mother", mother_place, mother_year)
+    return changed
+
+
+def prepare_public_example_parents(
+    tree: dict[str, Any],
+    father_place: str,
+    father_year: int | None,
+    mother_place: str,
+    mother_year: int | None,
+) -> dict[str, Any]:
+    """Ready a parsed tree for the public default map: privacy-safe Father/Mother (connected
+    You -> parents -> grandparents), then the usual strict exclusion of everyone still living
+    (the starting person remains a nameless 'You' birthplace star)."""
+    import parse_gedcom  # local: this module must stay importable on its own
+
+    inject_privacy_parents(
+        tree, father_place=father_place, father_year=father_year,
+        mother_place=mother_place, mother_year=mother_year, public=True,
+    )
+    # Snapshot parent links before anyone living is removed, so we can bridge
+    # Father/Mother over excluded living grandparents to the next deceased ancestors.
+    orig = {p["id"]: dict(p) for p in tree.get("people") or [] if p.get("id")}
+    living_ids = {p["id"] for p in tree.get("people") or [] if p.get("living")}
+    out = parse_gedcom.exclude_living(tree, keep_root_birthplace=True)
+    kept = {p["id"] for p in out.get("people") or []}
+    extra = []
+    for p in out.get("people") or []:
+        if not p.get("isPrivacyParent"):
+            continue
+        extra.extend(_bridge_privacy_parent(p["id"], orig, kept, living_ids))
+    if extra:
+        out.setdefault("lineage_edges", []).extend(extra)
+    meta = out.setdefault("meta", {})
+    meta["privateSession"] = False
+    meta["livingShownPrivately"] = 0
+    meta["isExampleSource"] = True
+    meta["source"] = "example"
+    meta["sourceName"] = "Example tree"
+    if meta.get("rootNames"):
+        meta["rootNames"] = ["you (birthplace only)"]
+    return out
+
+
+def _bridge_privacy_parent(
+    child_id: str,
+    orig: dict[str, dict[str, Any]],
+    kept: set[str],
+    living_ids: set[str],
+) -> list[dict[str, Any]]:
+    """lineage_edges from a public Father/Mother over excluded living grandparents to kept ancestors."""
+    if child_id not in orig:
+        return []
+    edges: list[dict[str, Any]] = []
+    have: set[str] = set()
+    for key, role in (("fatherId", "father"), ("motherId", "mother")):
+        frontier = [(orig[child_id].get(key), 1, role)]
+        seen: set[str] = set()
+        while frontier:
+            pid, depth, first = frontier.pop(0)
+            if not pid or pid not in orig or pid in seen or depth > 12:
+                continue
+            seen.add(pid)
+            if pid in kept:
+                if depth > 1 and pid not in have:
+                    edges.append({
+                        "childId": child_id, "parentId": pid, "relationship": "ancestor",
+                        "bridged": True, "parentRole": first,
+                        "line": "paternal" if first == "father" else "maternal",
+                    })
+                    have.add(pid)
+                continue
+            frontier.append((orig[pid].get("fatherId"), depth + 1, first))
+            frontier.append((orig[pid].get("motherId"), depth + 1, first))
+    return edges
+
+
 def living_ancestor_report(people: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     """Private sessions only: the living direct ancestors (generations 0..3) the visitor may edit,
     and the subset whose birthplace is blank or couldn't be located."""
@@ -1201,6 +1488,7 @@ def living_ancestor_report(people: list[dict[str, Any]]) -> dict[str, list[dict[
         editable.append({
             "id": p["id"], "name": p.get("name"), "relationship": p.get("relationship"), "generation": gen,
             "birth_place": birth.get("place"), "birth_year": birth.get("year"), "has_coords": has_coords(birth),
+            "placeholder": bool(p.get("isPlaceholder")),
         })
     editable.sort(key=lambda e: (e["generation"], e.get("relationship") or ""))
     return {"editable": editable, "missing": [e for e in editable if not e["has_coords"]]}
@@ -1456,6 +1744,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Force isExampleData=true in the map dataset.",
     )
+    parser.add_argument("--father-place", dest="father_place", default=None,
+                        help="Privacy-safe public 'Father' birthplace (example map only; never a real living name).")
+    parser.add_argument("--father-year", dest="father_year", type=int, default=None,
+                        help="Privacy-safe public 'Father' birth year.")
+    parser.add_argument("--mother-place", dest="mother_place", default=None,
+                        help="Privacy-safe public 'Mother' birthplace (example map only; never a real living name).")
+    parser.add_argument("--mother-year", dest="mother_year", type=int, default=None,
+                        help="Privacy-safe public 'Mother' birth year.")
     args = parser.parse_args(argv)
 
     input_path = resolve_path(args.input)
@@ -1467,6 +1763,11 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"Parsed tree not found: {input_path}\nRun scripts/parse_gedcom.py first.")
 
     tree = load_json(input_path)
+    if args.father_place or args.father_year or args.mother_place or args.mother_year:
+        tree = prepare_public_example_parents(
+            tree, args.father_place, args.father_year, args.mother_place, args.mother_year,
+        )
+        args.example = True
     places = collect_places(tree)
     # Seed from the sample cache first, then the writable cache (which wins on conflict
     # only if the sample did not already have coordinates — load_cache keeps first hit).
