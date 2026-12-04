@@ -35,6 +35,8 @@ API
     GET  /api/map-data           this visitor's map JSON (sample map until they make one)
     GET  /view/<token>           a frozen, read-only map snapshot from FROZEN_VIEW_<SLOT>_* env vars (noindex)
     GET  /api/map-standalone     this visitor's map as one self-contained HTML download
+    POST /api/geocode-place      {"place": "City, State"} only -> {"found", "lat", "lon"} (frozen pages' "Add missing info";
+                                 no session, no person data; rate-limited per IP)
     POST /api/build              {"ids": [...], "generations": 6, "refresh": false, "source": "auto|oauth|browser"}
     POST /api/upload-gedcom      raw body (Content-Type: application/octet-stream + X-Filename header)
                                  or JSON {"filename", "content", "maxGenerations"}; optional ?generations=N
@@ -930,6 +932,42 @@ def rebuild_private_map(v: Visitor, data: dict[str, Any], new_places: list[str])
     return rebuilt, found
 
 
+GEOCODE_PLACE_MAX = 120
+GEOCODE_RATE = {"window": 60.0, "max": 30}
+_geocode_hits: dict[str, list[float]] = {}
+_geocode_lock = threading.Lock()
+
+
+def _geocode_rate_ok(ip: str) -> bool:
+    """At most GEOCODE_RATE["max"] place lookups per client IP per minute (in memory)."""
+    now_t = time.monotonic()
+    with _geocode_lock:
+        recent = [t for t in _geocode_hits.get(ip, []) if now_t - t < GEOCODE_RATE["window"]]
+        if len(recent) >= GEOCODE_RATE["max"]:
+            _geocode_hits[ip] = recent
+            return False
+        recent.append(now_t)
+        _geocode_hits[ip] = recent
+        if len(_geocode_hits) > 5000:
+            _geocode_hits.clear()
+        return True
+
+
+def lookup_place_only(place: str) -> dict[str, Any] | None:
+    """Place name -> coordinates from the shared place cache, falling back to the configured geocoder.
+    Only the place-name cache is written (place names + coordinates, never people)."""
+    offline = _env_bool("ANCESTRY_MAP_GEOCODE_OFFLINE")
+    cache = geocode_places.load_cache([PROJECT_ROOT / "data" / "sample_geocode_cache.json"])
+    for key, value in geocode_places.load_cache([GEOCODE_CACHE_PATH]).items():
+        if geocode_places.cache_hit(value):
+            cache[key] = value
+    client = geocode_places.GeocoderClient(enabled=not offline)
+    hit = geocode_places.geocode_place(place, cache, client)
+    if client.queries:
+        geocode_places.save_cache_merged(GEOCODE_CACHE_PATH, cache)
+    return hit
+
+
 def clean_filename(name: str) -> str:
     base = os.path.basename(urllib.parse.unquote(name or "")).strip() or "family-tree.ged"
     base = re.sub(r"[^\w.\- ()]+", "_", base)[:80]
@@ -1337,6 +1375,9 @@ class Handler(SimpleHTTPRequestHandler):
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
+        if path == "/api/geocode-place":
+            self._geocode_place(payload)  # place text only: no session, no person data
+            return
         v = self.visitor()
         if path == "/api/build":
             self._build(v, payload)
@@ -1536,6 +1577,33 @@ class Handler(SimpleHTTPRequestHandler):
             self._redirect("/?poster=unlocked")
         else:
             self._redirect("/?poster=unconfirmed")
+
+    def _geocode_place(self, payload: dict[str, Any]) -> None:
+        """POST /api/geocode-place {"place": "Boise, Idaho"} -> {"ok", "found", "lat", "lon", "displayName"}.
+
+        Used by frozen /view pages to locate a birthplace a visitor typed (saved only in their own
+        browser). Accepts ONLY a place string - any other key is rejected - and stores nothing but the
+        shared place-name -> coordinates cache. No session cookie is set."""
+        if set(payload) != {"place"} or not isinstance(payload.get("place"), str):
+            self._send_json({"ok": False, "error": 'Send only {"place": "City, State"}.'}, 400)
+            return
+        place = geocode_places.normalize_place(" ".join(payload["place"].split()))
+        if not place or len(place) < 2 or len(payload["place"]) > GEOCODE_PLACE_MAX:
+            self._send_json({"ok": False, "error": f"Place must be 2 to {GEOCODE_PLACE_MAX} characters."}, 400)
+            return
+        if not _geocode_rate_ok(self.client_address[0] if self.client_address else ""):
+            self._send_json({"ok": False, "error": "Too many place lookups; try again in a minute."}, 429)
+            return
+        try:
+            hit = lookup_place_only(place)
+        except Exception as exc:  # noqa: BLE001
+            self._send_json({"ok": False, "error": f"Couldn't look that place up: {str(exc)[:120]}"}, 502)
+            return
+        if not hit:
+            self._send_json({"ok": True, "found": False, "place": place})
+            return
+        self._send_json({"ok": True, "found": True, "place": place, "lat": round(float(hit["lat"]), 5),
+                         "lon": round(float(hit["lon"]), 5), "displayName": hit.get("display_name") or place})
 
     def _json_body(self, limit: int) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)

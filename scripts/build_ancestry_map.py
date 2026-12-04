@@ -506,8 +506,41 @@ READ_ONLY_TITLE = "Lineage Compass · Family Map"
 READ_ONLY_ROBOTS = '<meta name="robots" content="noindex, nofollow, noarchive">'
 
 
+FS_ID_OK = re.compile(r"^[A-Z0-9]{4}-[A-Z0-9]{3,4}$")
+
+
+def missing_info_audit(people: list[dict[str, Any]], pinned: set[str]) -> list[dict[str, Any]]:
+    """Every (deceased) ancestor missing a plotted birthplace or a vital detail, birthplaces first.
+
+    Each entry: {"personId", "name", "relationship", "generation", "missing": [...]} where missing holds
+    "birth_place" (no located birthplace), "death_place", "death_date", "birth_date" in that priority order.
+    The "You" star (a living person) is never audited."""
+    order = {"birth_place": 0, "death_place": 1, "death_date": 2, "birth_date": 3}
+    out = []
+    for p in people:
+        if p.get("isRootAnchor") or p.get("living"):
+            continue
+        birth = p.get("birth") or {}
+        missing = []
+        if p["id"] not in pinned:
+            missing.append("birth_place")
+        if not (p.get("death_place") or "").strip():
+            missing.append("death_place")
+        if not (p.get("death_date") or p.get("death_year")):
+            missing.append("death_date")
+        if not (birth.get("date") or birth.get("year")):
+            missing.append("birth_date")
+        if missing:
+            out.append({"personId": p["id"], "name": p.get("name"), "relationship": p.get("relationship"),
+                        "generation": p.get("generation"), "missing": missing})
+    out.sort(key=lambda e: (min(order[m] for m in e["missing"]), e.get("generation") if e.get("generation") is not None else 99,
+                            e.get("name") or ""))
+    return out
+
+
 def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
-    """The few fields the read-only page draws, with neutral ids (no source-file ids, no FamilySearch ids)."""
+    """The few fields the read-only page draws, with neutral ids (no source-file ids). A deceased
+    ancestor keeps their FamilySearch ID (the card links to their public record); living people never do."""
     people = [p for p in data.get("people") or [] if not p.get("living")]
     ids = {p["id"]: f"p{i}" for i, p in enumerate(people)}
     r4 = lambda v: round(float(v), 4)  # noqa: E731
@@ -527,6 +560,10 @@ def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
              "mother_id": ids.get(p.get("mother_id") or p.get("motherId"))}
         if p.get("isRootAnchor"):
             q["isRootAnchor"] = True
+        else:
+            fs = str(p.get("fsftid") or "").strip().upper()
+            if FS_ID_OK.match(fs):
+                q["fsftid"] = fs
         out_people.append({k: v for k, v in q.items() if v is not None})
     markers = []
     for m in data.get("markers") or []:
@@ -551,6 +588,8 @@ def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
              "to": {"lat": r4(e["to"]["lat"]), "lon": r4(e["to"]["lon"])}}
         if e.get("bridged"):
             q["bridged"] = True
+        if e.get("samePlace"):
+            q["samePlace"] = True
         edges.append({k: v for k, v in q.items() if v is not None})
     meta = data.get("meta") or {}
     ancestors = [p for p in people if not p.get("isRootAnchor")]
@@ -567,6 +606,7 @@ def read_only_payload(data: dict[str, Any]) -> dict[str, Any]:
                  "livingExcludedCount": int(meta.get("livingExcludedCount") or 0), "rootAnchor": bool(meta.get("rootAnchor"))},
         "yearBounds": bounds, "generations": data.get("generations"),
         "people": out_people, "markers": markers, "edges": edges,
+        "missingInfo": missing_info_audit(out_people, {m["personId"] for m in markers if not m.get("anchor")}),
     }
 
 

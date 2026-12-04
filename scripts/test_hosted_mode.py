@@ -1300,8 +1300,48 @@ def main() -> int:
         check('<meta name="robots" content="noindex, nofollow, noarchive">' in ro_html and "window.__LC_READ_ONLY__=true" in ro_html
               and "<title>Lineage Compass · Family Map</title>" in ro_html and ro_html.count('rel="icon"') == 1 and '<link rel="icon" href="data:,">' in ro_html,
               "read_only HTML is marked noindex and flagged read-only; generic title; empty data-URI favicon (no /favicon.ico 404)")
-        check(not any(x in ro_html for x in ("Poster Studio", "Place Health", "Upload your tree", "gedcom-upload", "/api/", "FamilySearch", "posterDataChanged(){", "function bindPoster")),
-              "read_only HTML has no poster / place-health / upload / API code or text")
+        fs_spots = [m.start() for m in re.finditer("FamilySearch", ro_html)]
+        check(not any(x in ro_html for x in ("Poster Studio", "Place Health", "Upload your tree", "gedcom-upload", "posterDataChanged(){", "function bindPoster",
+                                             "Sign in with FamilySearch", "FamilySearch ID", "Example Family", "showExampleBanner(d", "function bindStartPanel",
+                                             "function bindLivingEditor"))
+              and set(re.findall(r"/api/[\w-]+", ro_html)) == {"/api/geocode-place"}
+              and fs_spots and all("pc-fs" in ro_html[max(0, i - 40):i] for i in fs_spots),
+              "read_only HTML has no poster / place-health / upload / sign-in / Example banner code; its only API call is the place-only /api/geocode-place and FamilySearch appears only in the deceased-card link")
+        check(all(x in ro_html for x in ("function personCardHtml", "function townCardHtml", "pc-townpill", "\\u2190 Town list", 'id="filter-panel"',
+                                         'id="filter-gens"', 'data-side="paternal"', "LINE_COLORS", "samePlace", "function fsLinkHtml",
+                                         "function miOpen", "Skip &amp; view map", "Saved privately on this device", "lc-missing:", "Add missing info (",
+                                         "Edit missing info", "function miRebuildEdges", "eventRow(\"Died\"")),
+              "read_only HTML embeds the latest UX: town list card + back pill, Birth/Death rows, FamilySearch links, filters (generation + side), arcs by side, samePlace, missing-info prompt")
+        ro_syn = {"isExampleData": False, "meta": {"generationScheme": "starting_person", "rootAnchor": True}, "yearBounds": {"min": 1800, "max": 2026},
+                  "people": [{"id": "@A@", "name": "You", "isRootAnchor": True, "living": False, "generation": 0, "birth": {"place": "Cityone, Idaho", "year": 1956},
+                              "fatherId": "@B@", "motherId": "@C@", "fsftid": "ZZZZ-001"},
+                             {"id": "@B@", "name": "Dadname Testfam", "generation": 1, "fsftid": "ZZZZ-002", "relationship": "Father", "line": "paternal",
+                              "birth": {"place": "Citytwo, Utah", "year": 1929, "date": "3 MAR 1929"}, "death": {"date": "16 DEC 2023", "year": 2023, "place": "Citythree, Utah"}},
+                             {"id": "@C@", "name": "Momname Testfam", "generation": 1, "fsftid": "not-an-id", "relationship": "Mother", "line": "maternal",
+                              "birth": {"place": "Cityfour, Utah", "year": 1929}, "death": {"date": "2017", "year": 2017}},
+                             {"id": "@D@", "name": "Gmaname Old", "generation": 2, "relationship": "Grandmother", "line": "maternal", "birth": None, "death": None},
+                             {"id": "@E@", "name": "Livingname Kid", "living": True, "generation": 1, "fsftid": "ZZZZ-009"}],
+                  "markers": [{"personId": "@A@", "kind": "birth", "lat": 42.5, "lon": -111.7, "place": "Cityone, Idaho", "year": 1956, "anchor": True, "name": "You"},
+                              {"personId": "@B@", "kind": "birth", "lat": 40.7, "lon": -111.9, "place": "Citytwo, Utah", "year": 1929},
+                              {"personId": "@C@", "kind": "birth", "lat": 41.2, "lon": -111.97, "place": "Cityfour, Utah", "year": 1929},
+                              {"personId": "@B@", "kind": "death", "lat": 40.4, "lon": -111.8, "place": "Citythree, Utah", "year": 2023}],
+                  "edges": [{"childId": "@A@", "parentId": "@B@", "kind": "lineage", "line": "paternal", "from": {"lat": 42.5, "lon": -111.7}, "to": {"lat": 40.7, "lon": -111.9}},
+                            {"childId": "@A@", "parentId": "@C@", "kind": "lineage", "line": "maternal", "samePlace": True, "from": {"lat": 41.2, "lon": -111.97}, "to": {"lat": 41.2, "lon": -111.97}}]}
+        rp = build_ancestry_map.read_only_payload(ro_syn)
+        rp_by = {p["name"]: p for p in rp["people"]}
+        check(rp_by["Dadname Testfam"].get("fsftid") == "ZZZZ-002" and "fsftid" not in rp_by["Momname Testfam"] and "fsftid" not in rp_by["You"]
+              and "Livingname Kid" not in json.dumps(rp) and "ZZZZ-009" not in json.dumps(rp) and "ZZZZ-001" not in json.dumps(rp),
+              "read_only payload keeps a valid FamilySearch ID on deceased ancestors only (never the You star, never living people)")
+        check(rp_by["Dadname Testfam"].get("death_date") == "16 DEC 2023" and rp_by["Dadname Testfam"].get("death_place") == "Citythree, Utah"
+              and rp_by["Dadname Testfam"]["birth"] == {"place": "Citytwo, Utah", "year": 1929, "date": "3 MAR 1929"}
+              and all(m["kind"] == "birth" for m in rp["markers"]) and any(e.get("samePlace") for e in rp["edges"]),
+              "read_only payload carries birth AND death date/place for cards, birth pins only, samePlace edges kept")
+        mi_by = {e["name"]: e for e in rp["missingInfo"]}
+        check([e["name"] for e in rp["missingInfo"]] == ["Gmaname Old", "Momname Testfam"]
+              and mi_by["Gmaname Old"]["missing"] == ["birth_place", "death_place", "death_date", "birth_date"]
+              and mi_by["Momname Testfam"]["missing"] == ["death_place"] and "Dadname Testfam" not in mi_by and "You" not in mi_by
+              and all(set(e) == {"personId", "name", "relationship", "generation", "missing"} and e["personId"].startswith("p") for e in rp["missingInfo"]),
+              "read_only payload has a missing-info audit (birthplaces first; death place, death date, birth date), never auditing the You star")
         check('id="person-card"' in ro_html and 'id="focus-exit"' in ro_html and "function computeCone" in ro_html
               and "function townIcon" in ro_html and 'id="living-editor"' not in ro_html and 'id="edit-living"' not in ro_html
               and "maybePromptLiving" not in ro_html,
@@ -1310,8 +1350,9 @@ def main() -> int:
         ro_payload = json.loads(re.search(r"__ANCESTRY_MAP_DATA__=(\{.*?\});</script>", ro_html, re.S).group(1).replace("<\\/", "</"))
         check(all(p["id"].startswith("p") and "@" not in p["id"] for p in ro_payload["people"])
               and all(m["kind"] == "birth" for m in ro_payload["markers"]) and ro_payload["edges"]
-              and not any(k in json.dumps(ro_payload) for k in ('"living"', "fsftid", "placeHealth", '"burial"', '"death"', "Living Person")),
-              "read_only payload: neutral ids, birthplaces only, no living flags/people, FamilySearch ids, burial/death or Place Health")
+              and not any(k in json.dumps(ro_payload) for k in ('"living"', "placeHealth", '"burial"', '"death"', "Living Person"))
+              and all(not p.get("fsftid") for p in ro_payload["people"] if p.get("isRootAnchor")),
+              "read_only payload: neutral ids, birth pins only, no living flags/people, burial/death objects, Place Health or star FamilySearch ID")
         if node:
             scripts_js = re.findall(r"<script>(.*?)</script>", ro_html, re.S)
             tmp_js = Path(tempfile.mkdtemp(prefix="lc-ro-")) / "ro.js"
@@ -1355,6 +1396,28 @@ def main() -> int:
               "HEAD /view/<valid token> -> 200 with the same headers and no body")
         s2, _, body2 = vc.req("GET", f"/view/{snap_b}")
         check(s2 == 200 and body2 == other_html, "chunked env vars (_HTML_GZ_B64 + _1 + _2) concatenate into the second snapshot")
+        # place-only geocoder used by frozen pages' "Add missing info" prompt
+        gc = Client(base_h, "geocoder")
+        cache_before = (root / "H" / "geocode_cache.json").read_text()
+        sg, hg, bg = gc.req("POST", "/api/geocode-place", {"place": "Ogden, Weber, Utah, United States"})
+        check(sg == 200 and bg.get("ok") and bg.get("found") and abs(bg["lat"] - 41.2) < 0.2 and abs(bg["lon"] + 111.97) < 0.2
+              and gc.cookie is None and hg.get("Set-Cookie") is None,
+              "POST /api/geocode-place {place} -> coordinates from the shared place cache, no session cookie")
+        sg, _, bg = gc.req("POST", "/api/geocode-place", {"place": "Nowhereville Qzx, Atlantis"})
+        check(sg == 200 and bg.get("ok") and bg.get("found") is False, "an unknown place -> found: false (no error)")
+        bad_bodies = [{"place": ""}, {"place": "   "}, {"place": "x" * 121}, {"place": 42}, {},
+                      {"place": "Ogden, Utah", "name": "Some Person"}, {"place": "Ogden, Utah", "personId": "p1"}]
+        bad_status = [gc.req("POST", "/api/geocode-place", b)[0] for b in bad_bodies]
+        check(bad_status == [400] * len(bad_bodies), f"/api/geocode-place rejects empty, oversized, non-text or extra (person) fields {bad_status}")
+        sx, _, _ = gc.req("POST", "/api/geocode-place", {"place": "Ogden, Utah"}, headers={"Origin": "https://evil.example"})
+        sy, _, _ = gc.req("POST", "/api/geocode-place", raw=b"place=Ogden", headers={"Content-Type": "application/x-www-form-urlencoded"})
+        check(sx == 403 and sy == 403, "/api/geocode-place rejects cross-origin and non-JSON posts")
+        cache_after = (root / "H" / "geocode_cache.json").read_text()
+        check("Some Person" not in cache_after and '"p1"' not in cache_after and len(cache_after) >= len(cache_before)
+              and not list((root / "H" / "data").glob("**/*geocode*person*")),
+              "/api/geocode-place stores no person data (only the shared place-name cache)")
+        limited = [gc.req("POST", "/api/geocode-place", {"place": "Provo, Utah, Utah, United States"})[0] for _ in range(32)]
+        check(limited.count(429) >= 1 and limited[0] == 200, "/api/geocode-place is rate-limited per client (429 after 30 a minute)")
         not_found = []
         for bad in ("nope", "A" * 22, snap_a[:-1], snap_a + "x", snap_a.swapcase(), "", "tooshort", "../api/health"):
             sb, hb, bb = vc.req("GET", "/view/" + bad)

@@ -246,6 +246,10 @@
       '<dl class="pc-events">' + eventRow("Born", f.birth, "Not recorded") +
       (living ? "<dt>Died</dt><dd><span class=\"pc-missing\">Living</span></dd>" : eventRow("Died", f.death, "Not recorded")) + "</dl>";
     if (typeof fsLinkHtml === "function") html += fsLinkHtml(p);
+    if (READ_ONLY && miMissingFor(id).length) {
+      html += '<button type="button" class="pc-mi" data-id="' + escapeHtml(id) + '">\u270E Add missing ' +
+        escapeHtml(miMissingFor(id).map(function (k) { return MI_LABELS[k]; }).join(", ")) + "</button>";
+    }
     if (living) html += '<p class="pc-note">\uD83D\uDD12 Living relative: shown only to you in this private session.</p>';
     if (state.focus && state.focus.id === id) {
       const n = state.focus.cone.size - 1;
@@ -1126,6 +1130,325 @@
   }
 
   // Read-only snapshots: one quiet summary pill ("28 ancestors · 1808 – 2026") and the living note.
+  /* ---------- Frozen /view pages: "Add missing info" (saved only in this browser) ---------- */
+
+  // A visitor can add a birthplace, birth date, death date or death place an ancestor is missing. Edits live
+  // in this browser's localStorage (keyed to the page path) and are applied to the embedded data on every
+  // load; only a typed birthplace's text is sent (POST /api/geocode-place) to place its pin.
+  const MI_FIELDS = [
+    ["birth_place", "Birthplace", "e.g. Boise, Idaho"],
+    ["birth_date", "Birth date or year", "e.g. 12 Mar 1890 or 1890"],
+    ["death_date", "Death date or year", "e.g. 1961"],
+    ["death_place", "Death place", "e.g. Ogden, Utah"],
+  ];
+  const MI_LABELS = { birth_place: "birthplace", birth_date: "birth date", death_date: "death date", death_place: "death place" };
+  const mi = { audit: [], open: false, saving: false };
+
+  function miKey() { return "lc-missing:" + window.location.pathname; }
+
+  function miLoad() {
+    try {
+      const raw = window.localStorage.getItem(miKey());
+      const obj = raw ? JSON.parse(raw) : null;
+      if (obj && typeof obj === "object") return { edits: obj.edits || {}, dismissed: obj.dismissed || "" };
+    } catch (err) { /* private mode / bad JSON: start fresh */ }
+    return { edits: {}, dismissed: "" };
+  }
+
+  function miStore(st) {
+    try { window.localStorage.setItem(miKey(), JSON.stringify(st)); return true; } catch (err) { return false; }
+  }
+
+  function miYear(text) {
+    const m = String(text || "").match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+    return m ? Number(m[1]) : null;
+  }
+
+  // Patch one person (and their birth pin) in the embedded data from a saved edit.
+  function miApplyEdit(data, id, ed) {
+    const p = (data.people || []).find(function (x) { return x.id === id; });
+    if (!p || p.isRootAnchor || !ed) return;
+    p.birth = p.birth || {};
+    if (ed.birth_date) { p.birth.date = ed.birth_date; const y = miYear(ed.birth_date); if (y) p.birth.year = y; }
+    if (ed.death_date) { p.death_date = ed.death_date; const y = miYear(ed.death_date); if (y) p.death_year = y; }
+    if (ed.death_place) p.death_place = ed.death_place;
+    if (ed.birth_place && typeof ed.lat === "number" && typeof ed.lon === "number") {
+      p.birth.place = ed.birth_place;
+      data.markers = (data.markers || []).filter(function (m) { return m.personId !== id; });
+      data.markers.push({ id: "b:" + id, personId: id, kind: "birth", lat: ed.lat, lon: ed.lon, place: ed.birth_place,
+        year: p.birth.year != null ? p.birth.year : null, name: p.name, generation: p.generation,
+        generationLabel: p.generationLabel, relationship: p.relationship, line: p.line, userAdded: true });
+    } else if (!(data.markers || []).some(function (m) { return m.personId === id; })) {
+      if (ed.birth_place) p.birth.place = ed.birth_place;
+    }
+    (data.markers || []).forEach(function (m) {
+      if (m.personId === id && p.birth && p.birth.year != null && m.year == null) m.year = p.birth.year;
+    });
+  }
+
+  // Child -> parent arcs from father_id / mother_id, reaching past anyone without a pin (like the builder).
+  function miRebuildEdges(data) {
+    const byId = new Map((data.people || []).map(function (p) { return [p.id, p]; }));
+    const pin = new Map();
+    (data.markers || []).forEach(function (m) { pin.set(m.personId, m); });
+    const old = new Map();
+    (data.edges || []).forEach(function (e) { old.set(e.childId + "|" + e.parentId, e); });
+    const ups = function (id) {
+      const p = byId.get(id) || {};
+      const out = [];
+      if (p.father_id && byId.has(p.father_id)) out.push([p.father_id, "father"]);
+      if (p.mother_id && byId.has(p.mother_id)) out.push([p.mother_id, "mother"]);
+      (data.edges || []).forEach(function (e) {
+        if (e.bridged && e.childId === id && !out.some(function (x) { return x[0] === e.parentId; })) out.push([e.parentId, e.parent_role || "father"]);
+      });
+      return out;
+    };
+    const reach = function (id, depth, seen) {
+      if (!byId.has(id) || depth > 12 || seen.has(id)) return [];
+      if (pin.has(id)) return [id];
+      const next = new Set(seen); next.add(id);
+      let found = [];
+      ups(id).forEach(function (u) { found = found.concat(reach(u[0], depth + 1, next)); });
+      return found;
+    };
+    const edges = [], seenPairs = new Set();
+    (data.people || []).forEach(function (child) {
+      if (!pin.has(child.id)) return;
+      ups(child.id).forEach(function (u) {
+        reach(u[0], 0, new Set()).forEach(function (target) {
+          const key = child.id + "|" + target;
+          if (seenPairs.has(key) || target === child.id) return;
+          seenPairs.add(key);
+          const parent = byId.get(target) || {}, a = pin.get(child.id), b = pin.get(target);
+          const line = child.isRootAnchor ? (u[1] === "father" ? "paternal" : "maternal") : (child.line || (u[1] === "father" ? "paternal" : "maternal"));
+          const prev = old.get(key) || {};
+          const e = Object.assign({}, prev, { id: "l:" + child.id + ":" + target, kind: "lineage", childId: child.id, parentId: target,
+            generation: parent.generation, childName: child.name, parentName: parent.name, parent_role: u[1], line: line,
+            relationship: parent.relationship, from: { lat: a.lat, lon: a.lon }, to: { lat: b.lat, lon: b.lon } });
+          if (a.lat === b.lat && a.lon === b.lon) e.samePlace = true; else delete e.samePlace;
+          edges.push(e);
+        });
+      });
+    });
+    data.edges = edges;
+    const years = (data.markers || []).map(function (m) { return m.year; }).filter(function (y) { return typeof y === "number"; });
+    if (years.length) {
+      data.yearBounds = data.yearBounds || {};
+      data.yearBounds.min = Math.min.apply(null, years.concat(data.yearBounds.min != null ? [data.yearBounds.min] : []));
+    }
+  }
+
+  // What each audited ancestor is still missing, after this browser's edits.
+  function miRemaining(data) {
+    const pinned = new Set((data.markers || []).filter(function (m) { return !m.anchor; }).map(function (m) { return m.personId; }));
+    const byId = new Map((data.people || []).map(function (p) { return [p.id, p]; }));
+    return mi.audit.map(function (a) {
+      const p = byId.get(a.personId) || {};
+      const b = p.birth || {};
+      const left = a.missing.filter(function (k) {
+        if (k === "birth_place") return !pinned.has(a.personId);
+        if (k === "death_place") return !String(p.death_place || "").trim();
+        if (k === "death_date") return !(p.death_date || p.death_year);
+        if (k === "birth_date") return !(b.date || b.year);
+        return false;
+      });
+      return { personId: a.personId, name: p.name || a.name, relationship: p.relationship || a.relationship, missing: a.missing, left: left };
+    });
+  }
+
+  function miSignature(rows) {
+    return rows.filter(function (r) { return r.left.length; }).map(function (r) { return r.personId + ":" + r.left.join(","); }).join("|");
+  }
+
+  function miPrepare(data) {
+    mi.audit = Array.isArray(data.missingInfo) ? data.missingInfo.slice() : [];
+    const st = miLoad();
+    Object.keys(st.edits).forEach(function (id) { miApplyEdit(data, id, st.edits[id]); });
+    if (Object.keys(st.edits).length) miRebuildEdges(data);
+    return data;
+  }
+
+  function miEnsureUi() {
+    if (document.getElementById("mi-panel")) return;
+    const wrap = document.createElement("div");
+    wrap.innerHTML =
+      '<button type="button" id="mi-chip" class="mi-chip" hidden></button>' +
+      '<div id="mi-backdrop" class="mi-backdrop" hidden></div>' +
+      '<section id="mi-panel" class="mi-panel" role="dialog" aria-modal="true" aria-labelledby="mi-title" hidden>' +
+      '<header class="mi-head"><h2 id="mi-title">Help complete this map</h2>' +
+      '<button type="button" id="mi-close" class="mi-x" aria-label="Close">\u00d7</button></header>' +
+      '<p id="mi-intro" class="mi-intro"></p>' +
+      '<div id="mi-list" class="mi-list"></div>' +
+      '<p id="mi-status" class="mi-status" role="status" aria-live="polite"></p>' +
+      '<footer class="mi-foot"><button type="button" id="mi-skip" class="mi-btn mi-ghost">Skip &amp; view map</button>' +
+      '<button type="button" id="mi-save" class="mi-btn mi-gold">Save</button></footer></section>';
+    const app = document.getElementById("app") || document.body;
+    while (wrap.firstChild) app.appendChild(wrap.firstChild);
+    const body = document.getElementById("filter-body");
+    if (body) {
+      const b = document.createElement("button");
+      b.type = "button"; b.id = "mi-open"; b.className = "filter-reset mi-open"; b.hidden = true;
+      body.appendChild(b);
+      b.addEventListener("click", function () { miOpen(); });
+    }
+    document.getElementById("mi-chip").addEventListener("click", function () { miOpen(); });
+    document.getElementById("mi-close").addEventListener("click", function () { miClose(true); });
+    document.getElementById("mi-skip").addEventListener("click", function () { miClose(true); });
+    document.getElementById("mi-backdrop").addEventListener("click", function () { miClose(true); });
+    document.getElementById("mi-save").addEventListener("click", miSave);
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && mi.open) miClose(true); });
+    document.getElementById("person-card-body").addEventListener("click", function (ev) {
+      const t = ev.target.closest && ev.target.closest(".pc-mi");
+      if (t) miOpen(t.getAttribute("data-id"));
+    });
+  }
+
+  function miSync() {
+    if (!mi.audit.length || !state.data) return;
+    miEnsureUi();
+    const n = miRemaining(state.data).filter(function (r) { return r.left.length; }).length;
+    const label = n ? "\u270E Add missing info (" + n + ")" : "\u270E Edit missing info";
+    const chip = document.getElementById("mi-chip"), open = document.getElementById("mi-open");
+    chip.textContent = label; chip.hidden = false;
+    if (open) { open.textContent = label; open.hidden = false; }
+  }
+
+  function miMissingFor(id) {
+    if (!READ_ONLY || !state.data || !mi.audit.length) return [];
+    const r = miRemaining(state.data).find(function (x) { return x.personId === id; });
+    return r ? r.left : [];
+  }
+
+  function miOpen(focusId) {
+    miEnsureUi();
+    const rows = miRemaining(state.data);
+    rows.sort(function (a, b) { return (b.left.length ? 1 : 0) - (a.left.length ? 1 : 0); });
+    const st = miLoad();
+    const n = rows.filter(function (r) { return r.left.length; }).length;
+    document.getElementById("mi-intro").innerHTML = (n
+      ? n + " ancestor" + (n === 1 ? " is" : "s are") + " missing a birthplace or other details. Fill in anything you know (leave the rest blank)."
+      : "Everything is filled in. You can still change what you added.") +
+      ' <span class="mi-private">\uD83D\uDD12 Saved privately on this device only. Only a birthplace\u2019s town name is looked up, to place its pin.</span>';
+    const byId = state.byId;
+    document.getElementById("mi-list").innerHTML = rows.map(function (r) {
+      const p = byId.get(r.personId) || {};
+      const ed = st.edits[r.personId] || {};
+      const b = p.birth || {};
+      const cur = { birth_place: ed.birth_place || (b.place && r.missing.indexOf("birth_place") < 0 ? b.place : "") || ed.birth_place || "",
+        birth_date: ed.birth_date || b.date || (b.year != null ? String(b.year) : ""),
+        death_date: ed.death_date || p.death_date || (p.death_year != null ? String(p.death_year) : ""),
+        death_place: ed.death_place || p.death_place || "" };
+      if (!cur.birth_place && ed.birth_place) cur.birth_place = ed.birth_place;
+      const need = r.left.length ? "Missing: " + r.left.map(function (k) { return MI_LABELS[k]; }).join(", ") : "\u2713 Complete";
+      return '<fieldset class="mi-row' + (r.left.length ? "" : " is-done") + '" data-id="' + escapeHtml(r.personId) + '">' +
+        '<legend><span class="mi-name">' + escapeHtml(r.name || "Unknown") + '</span><span class="mi-rel">' +
+        escapeHtml([r.relationship, need].filter(Boolean).join(" \u00b7 ")) + "</span></legend>" +
+        '<div class="mi-grid">' + MI_FIELDS.filter(function (f) { return r.missing.indexOf(f[0]) >= 0; }).map(function (f) {
+          return '<label class="mi-field' + (r.left.indexOf(f[0]) >= 0 ? " is-missing" : "") + '"><span>' + f[1] + "</span>" +
+            '<input type="text" maxlength="120" autocomplete="off" data-k="' + f[0] + '" placeholder="' + escapeHtml(f[2]) + '" value="' + escapeHtml(cur[f[0]] || "") + '"></label>';
+        }).join("") + "</div></fieldset>";
+    }).join("");
+    document.getElementById("mi-status").textContent = "";
+    document.getElementById("mi-panel").hidden = false;
+    document.getElementById("mi-backdrop").hidden = false;
+    document.body.classList.add("mi-is-open");
+    mi.open = true;
+    const target = focusId && document.querySelector('.mi-row[data-id="' + focusId + '"]');
+    if (target) { target.scrollIntoView({ block: "start" }); const i = target.querySelector("input"); if (i) i.focus({ preventScroll: true }); }
+  }
+
+  function miClose(dismiss) {
+    const panel = document.getElementById("mi-panel");
+    if (!panel) return;
+    panel.hidden = true;
+    document.getElementById("mi-backdrop").hidden = true;
+    document.body.classList.remove("mi-is-open");
+    mi.open = false;
+    if (dismiss && state.data) {
+      const st = miLoad();
+      st.dismissed = miSignature(miRemaining(state.data)) || "none";
+      miStore(st);
+    }
+  }
+
+  async function miGeocode(place) {
+    const res = await fetch("/api/geocode-place", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ place: place }), credentials: "omit" });
+    const out = await res.json().catch(function () { return {}; });
+    if (!res.ok || !out.ok) throw new Error(out.error || "Place lookup failed");
+    return out.found ? { lat: out.lat, lon: out.lon } : null;
+  }
+
+  async function miSave() {
+    if (mi.saving) return;
+    const status = document.getElementById("mi-status");
+    const st = miLoad();
+    const rows = Array.prototype.slice.call(document.querySelectorAll("#mi-list .mi-row"));
+    const notFound = [];
+    let failed = "";
+    mi.saving = true;
+    document.getElementById("mi-save").disabled = true;
+    status.textContent = "Saving\u2026";
+    try {
+      for (let i = 0; i < rows.length; i += 1) {
+        const id = rows[i].getAttribute("data-id");
+        const prev = st.edits[id] || {};
+        const ed = {};
+        rows[i].querySelectorAll("input[data-k]").forEach(function (inp) {
+          const v = inp.value.replace(/\s+/g, " ").trim().slice(0, 120);
+          if (v) ed[inp.getAttribute("data-k")] = v;
+        });
+        if (ed.birth_place) {
+          if (prev.birth_place === ed.birth_place && typeof prev.lat === "number") {
+            ed.lat = prev.lat; ed.lon = prev.lon;
+          } else if (window.location.protocol.indexOf("http") === 0) {
+            try {
+              const hit = await miGeocode(ed.birth_place);
+              if (hit) { ed.lat = hit.lat; ed.lon = hit.lon; } else notFound.push(ed.birth_place);
+            } catch (err) { failed = err.message || String(err); notFound.push(ed.birth_place); }
+          } else notFound.push(ed.birth_place);
+        }
+        if (Object.keys(ed).length) st.edits[id] = ed; else delete st.edits[id];
+      }
+    } finally {
+      mi.saving = false;
+      document.getElementById("mi-save").disabled = false;
+    }
+    // Rebuild from the pristine embedded data so cleared fields really clear.
+    const fresh = JSON.parse(JSON.stringify(mi.pristine));
+    Object.keys(st.edits).forEach(function (id) { miApplyEdit(fresh, id, st.edits[id]); });
+    miRebuildEdges(fresh);
+    st.dismissed = miSignature(miRemaining(fresh)) || "none";
+    if (!miStore(st)) { status.textContent = "Couldn\u2019t save on this device (private browsing?)."; return; }
+    applyData(fresh, { keepView: true });
+    if (notFound.length) {
+      status.textContent = "Saved. Couldn\u2019t find " + notFound.map(function (x) { return "\u201c" + x + "\u201d"; }).join(", ") +
+        " on the map" + (failed ? " (" + failed + ")" : "") + ". Try adding a state or country.";
+      miOpen();
+      document.getElementById("mi-status").textContent = status.textContent;
+      return;
+    }
+    miClose(false);
+  }
+
+  function miAutoPrompt() {
+    if (!mi.audit.length || !state.data) return;
+    const sig = miSignature(miRemaining(state.data));
+    const st = miLoad();
+    if (!sig || st.dismissed === sig) return;
+    miOpen();
+  }
+
+  // A link to a deceased person's FamilySearch record (living people: private sessions only), plus a note
+  // when the visitor replaced the ID. Kept outside the @ro-skip blocks so frozen /view cards link too.
+  function fsLinkHtml(p) {
+    if (!(p && p.fsftid && /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/.test(p.fsftid))) return "";
+    const priv = !!(state.data && state.data.meta && state.data.meta.privateSession);
+    if ((p.is_living || p.living) && !priv) return "";
+    return '<p class="pc-note pc-fs">FamilySearch: <a href="https://www.familysearch.org/tree/person/details/' + encodeURIComponent(p.fsftid) +
+      '" target="_blank" rel="noopener noreferrer">' + escapeHtml(p.fsftid) + (p.fsIdReplaced ? " (your replacement ID)" : "") + "</a></p>";
+  }
+
   function renderReadOnlySummary(data) {
     const el = document.getElementById("map-summary");
     const meta = (data && data.meta) || {};
@@ -2044,16 +2367,6 @@
 
   const living = { editable: [], missing: [], skipped: "", open: false };
 
-  // Private sessions only: a link to the person's FamilySearch record (and a note when the visitor replaced the ID).
-  function fsLinkHtml(p) {
-    if (!(p && p.fsftid && /^[A-Z0-9]{4}-[A-Z0-9]{3,4}$/.test(p.fsftid))) return "";
-    const priv = !!(state.data && state.data.meta && state.data.meta.privateSession);
-    if ((p.is_living || p.living) && !priv) return "";
-    return '<p class="pc-note pc-fs">FamilySearch: <a href="https://www.familysearch.org/tree/person/details/' + encodeURIComponent(p.fsftid) +
-      '" target="_blank" rel="noopener noreferrer">' + escapeHtml(p.fsftid) + (p.fsIdReplaced ? " (your replacement ID)" : "") + "</a></p>";
-  }
-
-
   function updateLivingFromStatus(status) {
     const priv = !!(status && status.privateSession);
     living.editable = priv ? (status.editable_living_ancestors || []) : [];
@@ -2698,6 +3011,7 @@
     updateVisibility();
     if (READ_ONLY) {
       renderReadOnlySummary(data);
+      miSync();
     } else {
       syncPanelFromData(data);
       renderLivingNote(data);
@@ -2719,7 +3033,9 @@
       // Frozen snapshot: the data is embedded; no server calls, no panels.
       bindControls();
       bindCard();
-      applyData(window.__ANCESTRY_MAP_DATA__);
+      mi.pristine = JSON.parse(JSON.stringify(window.__ANCESTRY_MAP_DATA__));
+      applyData(miPrepare(window.__ANCESTRY_MAP_DATA__));
+      miAutoPrompt();
       return;
     }
     let data;
