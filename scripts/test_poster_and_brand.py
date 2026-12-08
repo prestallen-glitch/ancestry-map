@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lineage Compass rebrand, printable poster pipeline, entitlements and tile config tests.
+"""Globe Roots rebrand, printable poster pipeline, entitlements and tile config tests.
 
     python3 scripts/test_poster_and_brand.py
 
@@ -129,14 +129,14 @@ def anchor_poster_map(include_root_birthplace: bool) -> dict:
 
 
 def test_brand_static() -> None:
-    print("\n[1] Lineage Compass brand (static files)", flush=True)
+    print("\n[1] Globe Roots brand (static files)", flush=True)
     html = brand.apply_brand((PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8"))
-    check("<title>Lineage Compass" in html and "<h1>Lineage Compass</h1>" in html, "index.html title + hero say Lineage Compass")
+    check("<title>Globe Roots" in html and "<h1>Globe Roots</h1>" in html, "index.html title + hero say Globe Roots")
     check("Find out where you came from." in html, "tagline on the page")
     check(re.search(r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml,', html) is not None,
           "inline SVG compass favicon")
     check('class="brand-mark"' in html and "compass-rose" in html, "compass-rose mark in the header")
-    check("© 2026 Lineage Compass" in html and "support@lineagecompass.com" in html, "footer copyright + support email")
+    check("© 2026 Globe Roots" in html and "[CONTACT_EMAIL]" in html, "footer copyright + support email")
     check("Ancestry Map" not in html, "no leftover 'Ancestry Map' copy in index.html")
     check('id="poster-btn"' in html and "Create Printable Poster" in html and "$19" in html, "poster button markup")
     check("Unlock Full-Res Poster ($19)" in html and "Have a preview code?" in html, "studio unlock + preview-code UI")
@@ -148,7 +148,7 @@ def test_brand_static() -> None:
     check(parse_svg(rose) is not None and rose.count("<path") >= 16, "compass_svg is valid SVG with an 8-point star")
     check(brand.favicon_data_uri().startswith("data:image/svg+xml,"), "favicon data URI")
     check(gp.default_user_agent() == brand.DEFAULT_USER_AGENT ==
-          "LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)", "default geocoder User-Agent")
+          "GlobeRoots/1.0 (+https://ancestry-map.onrender.com; [CONTACT_EMAIL])", "default geocoder User-Agent")
     docker = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
     check("librsvg2-bin" in docker and "docs/ops/privacy-policy-draft.md" in docker and "natural_earth_land.geojson" in docker,
           "Dockerfile installs rsvg-convert and checks legal drafts + basemap are bundled")
@@ -183,7 +183,7 @@ def test_renderer() -> None:
             check(ok, f"{size} {theme}: valid SVG, {w}x{h} in, viewBox in points")
     svg_wm = pr.render_svg(EXAMPLE, {}, watermarked=True)
     svg_clean = pr.render_svg(EXAMPLE, {}, watermarked=False)
-    check("lc-watermark" in svg_wm and "LINEAGE COMPASS · PREVIEW" in svg_wm, "watermarked preview has the diagonal PREVIEW pattern")
+    check("lc-watermark" in svg_wm and "GLOBE ROOTS · PREVIEW" in svg_wm, "watermarked preview has the diagonal PREVIEW pattern")
     check("lc-watermark" not in svg_clean and "PREVIEW" not in svg_clean, "full-res render has no watermark")
     th = pr.THEMES["heirloom"]
     check(f'fill="{th["land"]}"' in svg_clean and "lc-map-clip" in svg_clean, "Natural Earth land drawn inside the clipped map panel")
@@ -195,7 +195,7 @@ def test_renderer() -> None:
     callouts = re.findall(r">([A-Z][A-Z .]+, [A-Z ]+)</text>", svg_clean)
     check("REGISTER OF PLACES" in svg_clean and "Stockholm, Sweden" in svg_clean and len(callouts) >= 10
           and len(set(callouts)) == len(callouts), f"register + {len(callouts)} non-duplicate place callouts")
-    check("LINEAGE COMPASS" in svg_clean and "NATURAL EARTH (PUBLIC DOMAIN)" in svg_clean and "compass-rose" in svg_clean,
+    check("GLOBE ROOTS" in svg_clean and "NATURAL EARTH (PUBLIC DOMAIN)" in svg_clean and "compass-rose" in svg_clean,
           "maker mark, basemap credit and compass emblem")
     check(svg_clean.count('stroke-dasharray="') >= 10 and svg_clean.count("Q") > 10, "Bezier/great-circle routes drawn")
     evil = pr.render_svg(EXAMPLE, {"title": '<script>alert(1)</script> & "Co"', "subtitle": "x\x00y"}, watermarked=False)
@@ -246,7 +246,7 @@ def test_renderer() -> None:
         check(body[:5] == b"%PDF-" and page == "1728 x 2592", f"vector PDF export, 24x36 in page ({page} pt)")
     else:
         check(body[:5] == b"%PDF-", "vector PDF export")
-    check(name == "lineage-compass-poster-the-example-family-24x36.pdf", f"export filename ({name})")
+    check(name == "globe-roots-poster-the-example-family-24x36.pdf", f"export filename ({name})")
     body, ctype, name = pr.export(EXAMPLE, {"size": "18x24", "theme": "ivory"}, "svg")
     check(ctype == "image/svg+xml" and b'width="18in"' in body[:400] and b"<text" not in body,
           "SVG export: text outlined (font-independent), 18x24 in")
@@ -529,7 +529,7 @@ def test_entitlements() -> None:
         stripe = pe.StripeCheckoutProvider({"STRIPE_SECRET_KEY": "sk_test_mock", "STRIPE_PRICE_ID": "price_19",
                                             "STRIPE_API_BASE": f"http://127.0.0.1:{port}"})
         ref = store.session_ref("buyer")
-        out = stripe.create_checkout(session_ref=ref, map_key=mk, base_url="https://lineagecompass.com", price_cents=1900,
+        out = stripe.create_checkout(session_ref=ref, map_key=mk, base_url="https://example.test", price_cents=1900,
                                      description="poster")
         sess = StripeMock.sessions["cs_test_1"]
         check(out["url"].startswith("https://checkout.stripe.test/") and sess["form"]["mode"] == "payment"
@@ -586,23 +586,23 @@ def test_server(tmp: Path) -> None:
         procs.append(A)
         c = Client(base, "visitor")
         s, _, page = c.get("/")
-        check(s == 200 and "Lineage Compass" in str(page), "GET / serves the Lineage Compass page")
+        check(s == 200 and "Globe Roots" in str(page), "GET / serves the Globe Roots page")
         for path in ("/privacy", "/terms"):
             s, h, body = c.get(path)
             body = str(body)
-            check(s == 200 and f"· {brand.BRAND_NAME}</title>" in body and "lineagecompass.com" in body
-                  and "© 2026 Lineage Compass" in body and 'rel="icon"' in body,
-                  f"{path}: Lineage Compass page chrome")
+            check(s == 200 and f"· {brand.BRAND_NAME}</title>" in body and brand.DOMAIN in body
+                  and "© 2026 Globe Roots" in body and 'rel="icon"' in body,
+                  f"{path}: Globe Roots page chrome")
             check("[ENG" not in body and "Ancestry Map" not in body, f"{path}: no internal [ENG] notes or old brand")
         _, _, terms = c.get("/terms")
-        check("$19" in str(terms) and "Lineage Compass, LLC" in str(terms), "/terms shows Charter's $19 poster terms")
+        check("$19" in str(terms) and "Launchpad 2Seven LLC, dba Globe Roots" in str(terms), "/terms shows Charter's $19 poster terms")
         _, _, priv = c.get("/privacy")
-        check("poster" in str(priv).lower() and "Lineage Compass" in str(priv), "/privacy shows the poster/payment updates")
+        check("poster" in str(priv).lower() and "Globe Roots" in str(priv), "/privacy shows the poster/payment updates")
         s, _, cfg = c.get("/api/config")
-        check(s == 200 and cfg["brand"]["name"] == "Lineage Compass" and cfg["brand"]["supportEmail"] == "support@lineagecompass.com"
+        check(s == 200 and cfg["brand"]["name"] == "Globe Roots" and cfg["brand"]["supportEmail"] == "[CONTACT_EMAIL]"
               and cfg["tileConfig"] == {"provider": "default"}, "/api/config: brand + default tiles")
         s, h, _ = c.get("/api/map-standalone")
-        check(s == 200 and 'filename="lineage-compass-map.html"' in (h.get("Content-Disposition") or ""), "standalone download is lineage-compass-map.html")
+        check(s == 200 and 'filename="globe-roots-map.html"' in (h.get("Content-Disposition") or ""), "standalone download is globe-roots-map.html")
         s, _, st = c.get("/api/poster/status")
         check(s == 200 and st["priceCents"] == 1900 and st["priceLabel"] == "$19" and len(st["themes"]) == 4 and "botanical-sage" in [x["id"] for x in st["themes"]]
               and [x["id"] for x in st["sizes"]] == ["18x24", "24x36"], "status: $19, sizes, themes")

@@ -922,7 +922,8 @@ def main() -> int:
                 return exc.code, dict(exc.headers), exc.read()
         web_dir = PROJECT_ROOT / "web"
         s, hd, body = raw_get("/app.js", {"Accept-Encoding": "gzip"})
-        check(s == 200 and hd.get("Content-Encoding") == "gzip" and gzip.decompress(body) == (web_dir / "app.js").read_bytes()
+        expected_app = serve_map.brand.apply_brand((web_dir / "app.js").read_text(encoding="utf-8")).encode("utf-8")
+        check(s == 200 and hd.get("Content-Encoding") == "gzip" and gzip.decompress(body) == expected_app
               and len(body) < (web_dir / "app.js").stat().st_size * 0.5, f"app.js is gzipped ({len(body)} bytes)")
         etag = hd.get("ETag")
         s2, hd2, body2 = raw_get("/app.js", {"Accept-Encoding": "gzip", "If-None-Match": etag or ""})
@@ -1314,7 +1315,7 @@ def main() -> int:
               and 'id="fit-visible"' in ro_html and 'id="generation-legend"' in ro_html and 'href="/privacy"' in ro_html,
               "read_only HTML keeps the reversed slider, Play/Reset/Speed, Show lines, legend + Fit, Privacy/Terms")
         check('<meta name="robots" content="noindex, nofollow, noarchive">' in ro_html and "window.__LC_READ_ONLY__=true" in ro_html
-              and "<title>Lineage Compass · Family Map</title>" in ro_html and ro_html.count('rel="icon"') == 1 and '<link rel="icon" href="data:,">' in ro_html,
+              and "<title>Globe Roots · Family Map</title>" in ro_html and ro_html.count('rel="icon"') == 1 and '<link rel="icon" href="data:,">' in ro_html,
               "read_only HTML is marked noindex and flagged read-only; generic title; empty data-URI favicon (no /favicon.ico 404)")
         fs_spots = [m.start() for m in re.finditer("FamilySearch", ro_html)]
         check(not any(x in ro_html for x in ("Poster Studio", "Place Health", "Upload your tree", "gedcom-upload", "posterDataChanged(){", "function bindPoster",

@@ -2,7 +2,7 @@
 
 > **DRAFT — NOT LEGAL ADVICE — NOT YET PUBLISHED.** Tailored to {{BRAND}} as audited Dec 1, 2026 (GEDCOM upload → in-memory map; FamilySearch OAuth planned) and updated Dec 1, 2026 for **{{BRAND}}** branding and the $19 one-time high-resolution digital poster export. Have a Utah attorney review. Replace `[PLACEHOLDERS]`. **[ATTORNEY]** = needs a legal decision.
 
-**{{BRAND}}** is operated by **{{LEGAL_ENTITY}}**, a Utah limited liability company ("we", "us", "our"). By using **https://lineagecompass.com** (the "Service") you agree to these Terms and our Privacy Policy. **Effective date: [EFFECTIVE_DATE]**. Contact: [CONTACT_EMAIL].
+**{{BRAND}}** is operated by **{{LEGAL_ENTITY}}**, a Utah limited liability company ("we", "us", "our"). By using **{{SITE_URL}}** (the "Service") you agree to these Terms and our Privacy Policy. **Effective date: [EFFECTIVE_DATE]**. Contact: [CONTACT_EMAIL].
 
 ## 1. The Service
 {{BRAND}} turns a family-tree file (GEDCOM) — and, once available, your FamilySearch tree — into an interactive map and timeline of your ancestors' birth and burial places. No account is needed for GEDCOM upload. Optional paid features currently include a **$19 USD one-time high-resolution digital poster export**, described in §8. We may change, limit, or discontinue features at any time. Free features are provided as-is.
@@ -86,7 +86,7 @@ The Service, its software, design, poster templates, and branding (excluding you
 THE SERVICE IS PROVIDED **"AS IS" AND "AS AVAILABLE"** WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, NON-INFRINGEMENT, AND UNINTERRUPTED OR ERROR-FREE OPERATION. We do not warrant that maps, locations, timelines, or posters are accurate or complete, that third-party services will remain available, or that data will be retained. Some jurisdictions do not allow certain disclaimers; they apply only to the extent permitted. **[ATTORNEY]**
 
 ## 11. Limitation of liability
-TO THE MAXIMUM EXTENT PERMITTED BY LAW, LINEAGE COMPASS, LLC, ITS MEMBERS, AND ITS AFFILIATES WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR FOR LOST DATA, PROFITS, OR GOODWILL, ARISING FROM THE SERVICE. OUR TOTAL LIABILITY FOR ANY CLAIM IS LIMITED TO THE GREATER OF **THE AMOUNT YOU PAID US FOR THE SERVICE IN THE 12 MONTHS BEFORE THE CLAIM** OR **US$[LIABILITY_CAP, e.g. 100]**. **[ATTORNEY]**
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, LAUNCHPAD 2SEVEN LLC, DBA GLOBE ROOTS, ITS MEMBERS, AND ITS AFFILIATES WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, OR FOR LOST DATA, PROFITS, OR GOODWILL, ARISING FROM THE SERVICE. OUR TOTAL LIABILITY FOR ANY CLAIM IS LIMITED TO THE GREATER OF **THE AMOUNT YOU PAID US FOR THE SERVICE IN THE 12 MONTHS BEFORE THE CLAIM** OR **US$[LIABILITY_CAP, e.g. 100]**. **[ATTORNEY]**
 
 ## 12. Indemnity
 You will defend and indemnify us against claims, losses, and expenses (including reasonable attorneys' fees) arising from your content, your use or sharing of maps or posters, your violation of these Terms, or your violation of law or third-party rights, including privacy rights of people in your files. **[ATTORNEY: consider consumer-friendliness/enforceability.]**
@@ -101,7 +101,7 @@ These Terms are governed by the laws of the **State of Utah**, without regard to
 We may update these Terms; the effective date will change, and we will give notice of material changes [NOTICE_METHOD]. Continued use after changes means acceptance. Changes will not retroactively reduce refund rights already accrued on a completed purchase.
 
 ## 16. General
-Entire agreement; severability; no waiver; assignment (we may assign; you may not without consent); notices by email to [CONTACT_EMAIL] and by posting on the Service. **Contact:** {{LEGAL_ENTITY}}, [MAILING_ADDRESS], [CONTACT_EMAIL], https://lineagecompass.com.
+Entire agreement; severability; no waiver; assignment (we may assign; you may not without consent); notices by email to [CONTACT_EMAIL] and by posting on the Service. **Contact:** {{LEGAL_ENTITY}}, [MAILING_ADDRESS], [CONTACT_EMAIL], {{SITE_URL}}.
 
 ---
 ### Open items (delete before publishing)

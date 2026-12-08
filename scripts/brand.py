@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lineage Compass brand constants and the compass-rose mark (stdlib only).
+"""Globe Roots brand constants and the compass-rose mark (stdlib only).
 
 One source of truth for the product name, tagline, domain, support address and the
 compass-rose SVG used in the web header, the favicon, legal pages and printable posters.
@@ -12,15 +12,18 @@ import math
 import re
 import urllib.parse
 
-BRAND_NAME = "Lineage Compass"
+BRAND_NAME = "Globe Roots"
 TAGLINE = "Find out where you came from."
-DOMAIN = "lineagecompass.com"
+# No custom domain has been bought yet, so the public address is the Render URL.
+DOMAIN = "ancestry-map.onrender.com"
 SITE_URL = "https://" + DOMAIN
-SUPPORT_EMAIL = "support@" + DOMAIN
+# Shown wherever a contact address appears (mailto links, legal-page footers, User-Agent). It is the
+# neutral placeholder until a support mailbox exists; set it to the real address when there is one.
+SUPPORT_EMAIL = "[CONTACT_EMAIL]"
 # Derived forms of the name (never edit these; change BRAND_NAME only):
-#   BRAND_UPPER  "LINEAGE COMPASS"  (poster maker mark, watermark)
-#   BRAND_CAMEL  "LineageCompass"   (User-Agent product token)
-#   BRAND_SLUG   "lineage-compass"  (download file names)
+#   BRAND_UPPER  "GLOBE ROOTS"  (poster maker mark, watermark)
+#   BRAND_CAMEL  "GlobeRoots"   (User-Agent product token)
+#   BRAND_SLUG   "globe-roots"  (download file names)
 BRAND_UPPER = BRAND_NAME.upper()
 BRAND_CAMEL = "".join(w[:1].upper() + w[1:] for w in BRAND_NAME.split())
 BRAND_SLUG = "-".join(w.lower() for w in BRAND_NAME.split())
@@ -29,8 +32,8 @@ STANDALONE_FILENAME = f"{BRAND_SLUG}-map.html"
 
 # Placeholders used in static files (web/*.html, web/*.js) and in the legal Markdown sources.
 # apply_brand() replaces them wherever a page is rendered or served, so a rename is a one-line
-# change to BRAND_NAME above. The legal entity ("Lineage Compass, LLC") is a separate constant.
-LEGAL_ENTITY = "Lineage Compass, LLC"
+# change to BRAND_NAME above. The legal entity is a separate constant.
+LEGAL_ENTITY = "Launchpad 2Seven LLC, dba Globe Roots"
 BRAND_PLACEHOLDERS = {
     "{{BRAND}}": BRAND_NAME,
     "{{BRAND_UPPER}}": BRAND_UPPER,
@@ -38,6 +41,9 @@ BRAND_PLACEHOLDERS = {
     "{{BRAND_SLUG}}": BRAND_SLUG,
     "{{LEGAL_ENTITY}}": LEGAL_ENTITY,
     "{{LEGAL_ENTITY_UPPER}}": LEGAL_ENTITY.upper(),
+    "{{SITE_URL}}": SITE_URL,
+    "{{DOMAIN}}": DOMAIN,
+    "{{SUPPORT_EMAIL}}": SUPPORT_EMAIL,
 }
 COPYRIGHT_YEAR = 2026
 
@@ -114,12 +120,25 @@ if __name__ == "__main__":
 
 
 def apply_brand(text: str) -> str:
-    """Replace the {{BRAND*}} / {{LEGAL_ENTITY*}} placeholders in page text with the current brand."""
+    """Replace the {{BRAND*}} / {{LEGAL_ENTITY*}} / {{SITE_URL}} / {{DOMAIN}} / {{SUPPORT_EMAIL}}
+    placeholders in page text with the current brand."""
     if "{{" not in text:
         return text
     for token, value in BRAND_PLACEHOLDERS.items():
         text = text.replace(token, value)
+    # A mailto: link whose address is still a bracketed placeholder ([CONTACT_EMAIL]) cannot work:
+    # drop the link and keep the text.
+    text = re.sub(r'<a\s+href="mailto:\[[A-Z_]+\]"[^>]*>(.*?)</a>', r"\1", text, flags=re.S)
     return text
+
+
+def mail_link(address: str) -> str:
+    """An HTML mailto link for a contact address, or plain text if it is a bracketed placeholder."""
+    import html as _html
+    shown = _html.escape(address)
+    if address.startswith("["):
+        return shown
+    return f'<a href="mailto:{shown}">{shown}</a>'
 
 
 def brand_js() -> str:

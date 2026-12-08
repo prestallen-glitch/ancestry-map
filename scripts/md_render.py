@@ -242,5 +242,5 @@ def legal_page(title: str, markdown_text: str) -> str:
         "<footer class=\"legal-foot\"><a href=\"/privacy\">Privacy Policy</a><a href=\"/terms\">Terms of Service</a>"
         "<a href=\"/refund\">Refund Policy</a>"
         f"<a href=\"/\">{brand.BRAND_NAME}</a><span>© {brand.COPYRIGHT_YEAR} {brand.BRAND_NAME} · "
-        f"<a href=\"mailto:{brand.SUPPORT_EMAIL}\">{brand.SUPPORT_EMAIL}</a></span></footer></main></body></html>"
+        f"{brand.mail_link(brand.SUPPORT_EMAIL)}</span></footer></main></body></html>"
     )

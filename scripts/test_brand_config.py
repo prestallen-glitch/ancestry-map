@@ -32,9 +32,9 @@ def check(ok: bool, msg: str) -> None:
         print(f"  FAIL  {msg}")
 
 
-# Product-name spellings that must not be hardcoded. The domain lineagecompass.com and the JS global
-# LineageCompassTiles are not the displayed name and are excluded.
-NAME_RE = re.compile(r"lineage[ -_]?compass(?!\.com)(?!tiles)", re.I)
+# Spellings of the previous product name ("Lineage Compass") and its domain that must not be hardcoded.
+# The internal JS global LineageCompassTiles (web/tiles.js) is not displayed and is excluded.
+NAME_RE = re.compile(r"lineage[ -_]?compass(?!tiles)", re.I)
 ALLOWED = {"scripts/brand.py", "README.md"}
 
 
@@ -51,6 +51,13 @@ def test_units() -> None:
     check(brand.BRAND_CAMEL == "".join(w[:1].upper() + w[1:] for w in words), "BRAND_CAMEL")
     check(brand.DEFAULT_USER_AGENT.startswith(brand.BRAND_CAMEL + "/"), "default User-Agent uses BRAND_CAMEL")
     check(brand.STANDALONE_FILENAME == f"{brand.BRAND_SLUG}-map.html", "standalone file name uses BRAND_SLUG")
+    check(brand.BRAND_NAME == "Globe Roots", "BRAND_NAME is Globe Roots")
+    check(brand.LEGAL_ENTITY == "Launchpad 2Seven LLC, dba Globe Roots", "LEGAL_ENTITY is Launchpad 2Seven LLC, dba Globe Roots")
+    check("lineagecompass" not in (brand.DOMAIN + brand.SITE_URL + brand.SUPPORT_EMAIL).lower()
+          and "globeroots" not in brand.DOMAIN.lower(), "DOMAIN/SUPPORT_EMAIL: no unowned domain")
+    t = brand.apply_brand('<a href="mailto:{{SUPPORT_EMAIL}}">{{SUPPORT_EMAIL}}</a> {{SITE_URL}}')
+    check("mailto:" not in t if brand.SUPPORT_EMAIL.startswith("[") else "mailto:" in t,
+          "mailto link dropped when the support address is a bracketed placeholder")
     t = brand.apply_brand("{{BRAND}}|{{BRAND_UPPER}}|{{BRAND_SLUG}}|{{BRAND_CAMEL}}|{{LEGAL_ENTITY}}|{{LEGAL_ENTITY_UPPER}}")
     check(t == "|".join([brand.BRAND_NAME, brand.BRAND_UPPER, brand.BRAND_SLUG, brand.BRAND_CAMEL,
                          brand.LEGAL_ENTITY, brand.LEGAL_ENTITY.upper()]), "all placeholders replaced")
@@ -97,10 +104,17 @@ def test_served() -> None:
               and f'og:site_name" content="{brand.BRAND_NAME}"' in page, "/ title, header and OG site name = BRAND_NAME")
         check("{{BRAND" not in page and "{{LEGAL" not in page and "@brand-js" not in page and "window.__BRAND__=" in page,
               "/ has no leftover placeholders; JS mirror injected")
+        pages = {}
         for path in ("/terms", "/refund", "/privacy"):
             s, _, body = c.get(path)
             body = str(body)
+            pages[path] = body
             check(s == 200 and brand.BRAND_NAME in body and "{{" not in body, f"{path}: brand filled in")
+            check("lineagecompass" not in body.lower() and "lineage compass" not in body.lower(),
+                  f"{path}: no previous name or unowned domain")
+            check("mailto:[CONTACT_EMAIL]" not in body, f"{path}: no mailto link to a placeholder")
+        check("TO THE MAXIMUM EXTENT PERMITTED BY LAW, LAUNCHPAD 2SEVEN LLC, DBA GLOBE ROOTS," in pages["/terms"],
+              "/terms: all-caps liability line names LAUNCHPAD 2SEVEN LLC, DBA GLOBE ROOTS")
         s, h, sa = c.get("/api/map-standalone")
         check(s == 200 and f'filename="{brand.STANDALONE_FILENAME}"' in (h.get("Content-Disposition") or "")
               and "window.__BRAND__=" in str(sa) and "{{BRAND" not in str(sa) and "{{LEGAL" not in str(sa), "standalone download branded from brand.py")

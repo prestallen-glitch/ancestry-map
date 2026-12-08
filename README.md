@@ -1,8 +1,8 @@
-# Lineage Compass
+# Globe Roots
 
-*Find out where you came from.*  ·  <https://lineagecompass.com>  ·  support@lineagecompass.com
+*Find out where you came from.*  ·  <https://ancestry-map.onrender.com>  ·  [CONTACT_EMAIL]
 
-**Lineage Compass** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of where your ancestors were **born**: one birthplace pin per ancestor, subtle curved lines from each child to their parents (one **Show lines** switch), a **"You (birthplace)" star** for the starting person, and a single **timeline slider** that runs backward in time (drag or Play to watch the family unfold from you back to the earliest ancestor). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
+**Globe Roots** (repo and Render service: `ancestry-map`) is an interactive Leaflet map of where your ancestors were **born**: one birthplace pin per ancestor, subtle curved lines from each child to their parents (one **Show lines** switch), a **"You (birthplace)" star** for the starting person, and a single **timeline slider** that runs backward in time (drag or Play to watch the family unfold from you back to the earliest ancestor). Anyone can download it, connect **their own FamilySearch account** (OAuth 2.0 + PKCE), enter **any FamilySearch person ID** their account can see, and generate the map.
 
 - **Live demo / hosted site:** <https://ancestry-map.onrender.com>. It opens on an **upload-first landing page**: drop a `.ged` file and get a map, no account or install needed.
 - **Printable poster ($19):** a free watermarked preview of a frame-worthy 18×24 or 24×36 in poster, with full-resolution SVG / 300 DPI PNG / vector PDF downloads once unlocked (see *Printable posters*).
@@ -136,11 +136,11 @@ In hosted mode, `POST /api/auth/config` returns **403**, and the browser fallbac
 
 1. Put this folder in a GitHub repository (`.gitignore` already leaves out personal data):
    ```bash
-   git init && git add . && git commit -m "Lineage Compass"
+   git init && git add . && git commit -m "Globe Roots"
    git remote add origin https://github.com/<you>/ancestry-map.git && git push -u origin main
    ```
 2. On <https://dashboard.render.com>: **New + → Blueprint**, then pick the repo. Render reads `render.yaml` (Docker, health check `/api/health`, `HOSTED_MODE=true`).
-3. When asked for env values, enter `PUBLIC_BASE_URL` = the URL Render shows (e.g. `https://ancestry-map.onrender.com`). Leave `FAMILYSEARCH_CLIENT_ID` empty for now, and optionally set `NOMINATIM_USER_AGENT` (default `LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)`).
+3. When asked for env values, enter `PUBLIC_BASE_URL` = the URL Render shows (e.g. `https://ancestry-map.onrender.com`). Leave `FAMILYSEARCH_CLIENT_ID` empty for now, and optionally set `NOMINATIM_USER_AGENT` (default `GlobeRoots/1.0 (+https://ancestry-map.onrender.com; [CONTACT_EMAIL])`).
 4. Deploy. Open the URL: the sample map loads, and **GEDCOM upload works immediately**.
 5. Later, when FamilySearch approves your App Key: register `https://<your-domain>/api/auth/callback` as the key's redirect URI (through FamilySearch Developer Support), set `FAMILYSEARCH_CLIENT_ID` (and `FAMILYSEARCH_ENV=production`) in Render → Environment, and save. Render redeploys, and **Connect FamilySearch** appears.
 
@@ -188,7 +188,7 @@ fly deploy
 - **Geocoding:** the public OSM Nominatim server allows at most 1 request/second, forbids heavy use, and **blocks some cloud hosts' IPs (Render's get HTTP 629)**, so the app automatically falls back to the free Open-Meteo geocoder (see *Geocoding notes*). All processes share one throttle, cached places are reused, and each map is capped at `ANCESTRY_MAP_MAX_GEOCODE_QUERIES`. For heavier traffic, point `NOMINATIM_URL` at your own or a commercial Nominatim-compatible service.
 - **Free-plan sleep:** Render's free web service sleeps when idle (first request after a nap takes ~30–60 s) and, like any restart or redeploy, clears in-memory sessions and maps.
 - **Before charging money:** Open-Meteo's free API is non-commercial only, and the public Nominatim server is for light use. Switch with env vars only (no code change), for example `GEOCODE_PROVIDER=locationiq` + `LOCATIONIQ_API_KEY`, and `GEOCODE_FALLBACK_PROVIDER=none` (or another paid provider). Mapbox results are requested with `permanent=true` because the app caches them.
-- **User-Agent:** Nominatim requires an application-identifying User-Agent (stock library agents are refused) and asks for contact details. The default is `LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)`; `NOMINATIM_USER_AGENT` overrides it and `GEOCODE_CONTACT_EMAIL` swaps only the contact. Make sure the contact mailbox actually receives mail. (The live Render service currently still sets its own `NOMINATIM_USER_AGENT`, which wins over the default.)
+- **User-Agent:** Nominatim requires an application-identifying User-Agent (stock library agents are refused) and asks for contact details. The default is `GlobeRoots/1.0 (+https://ancestry-map.onrender.com; [CONTACT_EMAIL])`; `NOMINATIM_USER_AGENT` overrides it and `GEOCODE_CONTACT_EMAIL` swaps only the contact. Make sure the contact mailbox actually receives mail. (The live Render service currently still sets its own `NOMINATIM_USER_AGENT`, which wins over the default.)
 - Run all three test suites before deploying changes: `python3 scripts/test_oauth_and_gedcomx.py`, `python3 scripts/test_hosted_mode.py` and `python3 scripts/test_privacy_and_place_health.py` (counts in *Tests*).
 
 ## Building from the command line
@@ -257,7 +257,7 @@ Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing, living root exclusion, local builds (63 checks)
 python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (163 checks)
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, partial maps, .rmtree parser, legal Markdown (108 checks)
-python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
+python3 scripts/test_poster_and_brand.py          # Globe Roots brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 python3 scripts/test_launch_funnel.py             # landing flow, anonymous events + /stats, Meta Pixel/CAPI gating (mocked), UTM capture, hand-off, no $39, privacy text
 python3 scripts/test_brand_config.py              # brand name comes only from scripts/brand.py (placeholders, JS mirror, no hardcoded name)
 ```
@@ -391,15 +391,15 @@ These are the steps the app's guide shows. They were checked against each offici
 2. Click **File** (or **Home**) → **Create a New RootsMagic file** → **Download from an Online Tree** → **FamilySearch**.
 3. Name the file, click **Create File**, and sign in to FamilySearch in the browser window that opens.
 4. Choose **Me** or **The FamilySearch person with this ID**. We strongly recommend starting with **4 generations of ancestors** and **0 descendants** for a fast first map (downloads in about a minute). Then click **Import**.
-5. Once the download finishes, drop the **`.rmtree`** file RootsMagic saved straight into Lineage Compass (no export step). Or click **File** → **Export Data** → **GEDCOM File** and upload the `.ged` instead.
+5. Once the download finishes, drop the **`.rmtree`** file RootsMagic saved straight into Globe Roots (no export step). Or click **File** → **Export Data** → **GEDCOM File** and upload the `.ged` instead.
 
-Note: RootsMagic also downloads every ancestor's siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload.
+Note: RootsMagic also downloads every ancestor's siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Globe Roots automatically filters down to your direct ancestors once you upload.
 
 **Ancestry**. Source: [Ancestry Support: Uploading and Downloading Trees](https://help.ancestry.com/hc/en-us/articles/53933352542867-Uploading-and-Downloading-Trees). Only the tree's owner can export.
 1. Click the **Trees** tab and select your tree.
 2. In the left toolbar, click **More** (three dots) → **Tree Settings**.
 3. Under **Manage your tree**, click **Export tree**, then **Export** ("Generating a GEDCOM file").
-4. Click **Download Your GEDCOM File**. It downloads as a **`.zip`**, which Lineage Compass accepts as is.
+4. Click **Download Your GEDCOM File**. It downloads as a **`.zip`**, which Globe Roots accepts as is.
 
 **MyHeritage**. Source: [MyHeritage Help article 12851866](https://www.myheritage.com/help/en/articles/12851866-how-do-i-download-export-a-gedcom-file-of-my-family-tree-from-my-family-site).
 1. Log in to your family site on MyHeritage.com in a web browser.
@@ -429,7 +429,7 @@ The map JSON reports `meta.livingExcludedCount` and `meta.rootIsLiving`. The pic
 - **Renderer** (`scripts/poster_renderer.py`) draws the poster as SVG straight from the session's map JSON, which already has living people removed. It filters them again defensively and never writes tree data to disk: export conversions run in a private temporary folder that is deleted at once.
   - Auto-framed Mercator view with smart padding, a graticule, and land, lakes, borders and state lines from **Natural Earth (public domain)** in `data/natural_earth_land.geojson` (see `data/NATURAL_EARTH_LICENSE.txt`). Coastlines get engraved water lines. **No third-party raster tiles**, so there's no print-rights question.
   - Migration arcs colored by generation (delicate quadratic curves: lift ≈ 7.5% of the chord, capped at 15 pt, so transatlantic hops stay low; fine lines with a soft halo and tiny direction chevrons, always beneath the pins), birth (●) pins (plus burial (◆) pins only if a map contains them), and up to 20 or 28 collision-free place callouts (busiest hubs first, steered clear of arc lines). Framing adapts to the tree: a minimum ~6° window for single-state trees, ~10–14% padding for regional/continental trees, ~8–12% for transatlantic/worldwide ones.
-  - Header: compass-rose emblem, family title (default "The *Surname* Family" or "Our Family Lineage"), subtitle and date span. Below the map: a register of places when there's room, a summary line, a generation legend and a small Lineage Compass maker mark.
+  - Header: compass-rose emblem, family title (default "The *Surname* Family" or "Our Family Lineage"), subtitle and date span. Below the map: a register of places when there's room, a summary line, a generation legend and a small Globe Roots maker mark.
 - **Exports** via `rsvg-convert`:
   - **SVG** with text converted to outlines, so it's font-independent at any size.
   - **PNG**: 18×24 at 300 DPI (5400×7200) and 24×36 at 210 DPI (5040×7560). PNG size is capped at 40 MP to fit Render's 512 MB.
@@ -506,7 +506,7 @@ ancestry-map/
     familysearch_oauth.py        # OAuth/PKCE, sessions, Platform API, GEDCOM X ancestry parser
     build_ancestry_map.py        # IDs -> people (oauth | browser) -> geocode -> map JSON / standalone HTML
     geocode_places.py            # places -> coordinates (Nominatim + caches) -> web/data/ancestry_map_data.json
-    brand.py                     # Lineage Compass name, tagline, domain, compass-rose SVG mark + favicon
+    brand.py                     # Globe Roots name, tagline, domain, compass-rose SVG mark + favicon
     poster_renderer.py           # printable poster SVG (Natural Earth basemap) -> SVG/PNG/PDF via rsvg-convert
     poster_entitlement.py        # session-scoped poster unlocks + Stripe/Paddle/unconfigured checkout
     build_natural_earth.py       # rebuilds data/natural_earth_land.geojson from Natural Earth layers
@@ -541,7 +541,7 @@ Output (`data/parsed_tree.json`) includes `people`, `life_edges` (burial/death �
 
 ## Brand name: one place to change it
 
-The displayed product name lives in **`scripts/brand.py`** as `BRAND_NAME` (currently "Lineage Compass").
+The displayed product name lives in **`scripts/brand.py`** as `BRAND_NAME` (currently "Globe Roots").
 Everything derived from it is computed there:
 
 | Constant | Derived from `BRAND_NAME` | Used for |
@@ -549,18 +549,21 @@ Everything derived from it is computed there:
 | `BRAND_UPPER` | upper-case | poster maker mark, "· PREVIEW" watermark |
 | `BRAND_SLUG` | lower-case, hyphenated | download file names (`…-map.html`, `…-poster-…`) |
 | `BRAND_CAMEL` | words joined | User-Agent product token, `Server:` header |
-| `LEGAL_ENTITY` | separate constant | "…, LLC" in the legal pages (not changed by a product rename) |
+| `LEGAL_ENTITY` | separate constant | legal entity in the legal pages, currently "Launchpad 2Seven LLC, dba Globe Roots" |
+| `DOMAIN` | separate constant | public address, currently the Render URL `ancestry-map.onrender.com` (no custom domain bought yet); printed on the poster footer and in the legal pages |
+| `SUPPORT_EMAIL` | separate constant | contact address, currently the `[CONTACT_EMAIL]` placeholder until a support mailbox exists |
 
 Static files and the legal Markdown sources never spell the name out. They use placeholders that the server
 (and the standalone / frozen-view renderer) fills in from `brand.py`:
 
-- `{{BRAND}}`, `{{BRAND_UPPER}}`, `{{BRAND_SLUG}}`, `{{BRAND_CAMEL}}`, `{{LEGAL_ENTITY}}`, `{{LEGAL_ENTITY_UPPER}}`
+- `{{BRAND}}`, `{{BRAND_UPPER}}`, `{{BRAND_SLUG}}`, `{{BRAND_CAMEL}}`, `{{LEGAL_ENTITY}}`, `{{LEGAL_ENTITY_UPPER}}`,
+  `{{SITE_URL}}`, `{{DOMAIN}}`, `{{SUPPORT_EMAIL}}` (a `mailto:` link to a bracketed placeholder is rendered as plain text)
 - `<!-- @brand-js -->` in `web/index.html` becomes `window.__BRAND__ = {name, upper, slug, camel, tagline, domain, supportEmail}`,
   which the page scripts use for the hand-off email subject/body and the poster download fallback name.
 
 **To rename the product:** change `BRAND_NAME` in `scripts/brand.py`, update the expected names in the tests
 (`scripts/test_poster_and_brand.py`, `scripts/test_hosted_mode.py`) and the prose in this README, run the suites,
-then deploy. The domain (`DOMAIN`) and `LEGAL_ENTITY` are separate and stay as they are unless you change them too.
+then deploy. The domain (`DOMAIN`), `SUPPORT_EMAIL` and `LEGAL_ENTITY` are separate constants and stay as they are unless you change them too.
 `scripts/test_brand_config.py` fails if a hardcoded product name reappears outside `brand.py`, the tests and docs.
 
 ## Ad-clip capture (local only)

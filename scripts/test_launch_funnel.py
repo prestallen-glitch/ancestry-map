@@ -138,8 +138,8 @@ def test_meta() -> None:
     on = ev.tracking_head_html({"META_PIXEL_ID": "1234567890123"})
     check("connect.facebook.net/en_US/fbevents.js" in on and "fbq('init','1234567890123')" in on and "PageView" not in on,
           "Pixel base code injected only when META_PIXEL_ID is set (events fire with shared eventIDs)")
-    g = ev.tracking_head_html({"GOATCOUNTER_CODE": "lineagecompass", "PLAUSIBLE_DOMAIN": "lineagecompass.com"})
-    check("lineagecompass.goatcounter.com/count" in g and 'data-domain="lineagecompass.com"' in g, "GoatCounter / Plausible opt-in via env")
+    g = ev.tracking_head_html({"GOATCOUNTER_CODE": "example-stats", "PLAUSIBLE_DOMAIN": "example.test"})
+    check("example-stats.goatcounter.com/count" in g and 'data-domain="example.test"' in g, "GoatCounter / Plausible opt-in via env")
     check("gc.zgo.at" not in ev.tracking_head_html({"GOATCOUNTER_CODE": "<x>"}), "bad GoatCounter code ignored")
     check(not ev.MetaConfig({"META_PIXEL_ID": "1234567890"}).capi_enabled
           and not ev.MetaConfig({"META_CAPI_ACCESS_TOKEN": "tok"}).capi_enabled
@@ -148,13 +148,13 @@ def test_meta() -> None:
 
     clean = ev.validate({"event": "purchase", "sid": SID, "eid": "evt12345abcd", "page": "/",
                          "utm": {"utm_source": "fb", "utm_campaign": "c1", "fbclid": "IwAR0x"}})
-    body = ev.capi_payload(clean, base_url="https://lineagecompass.com", client_ip="203.0.113.9",
+    body = ev.capi_payload(clean, base_url="https://example.test", client_ip="203.0.113.9",
                            user_agent="UA/1.0", now=1700000000)
     item = body["data"][0]
     check(item["event_name"] == "Purchase" and item["event_id"] == "evt12345abcd" and item["event_time"] == 1700000000
           and item["action_source"] == "website" and item["custom_data"] == {"value": 19.0, "currency": "USD"},
           "CAPI event: name, shared event_id, time, action_source=website, $19 value")
-    check(item["event_source_url"] == "https://lineagecompass.com/?utm_source=fb&utm_campaign=c1",
+    check(item["event_source_url"] == "https://example.test/?utm_source=fb&utm_campaign=c1",
           "event_source_url keeps only UTM params (fbclid and everything else stripped)")
     check(set(item["user_data"]) == {"client_ip_address", "client_user_agent"}
           and not any(k in json.dumps(body) for k in ('"em"', '"ph"', '"fn"', '"ln"', "sid")),
@@ -187,7 +187,7 @@ def test_meta() -> None:
     rec = ev.EventRecorder(env={"META_PIXEL_ID": "1234567890", "META_CAPI_ACCESS_TOKEN": "tok_abc"}, out=out,
                            sender=lambda b, c: sent.append(b), threaded=False)
     rec.record({"event": "yes_tap", "sid": SID, "eid": "evt12345abcd"}, user_agent="UA", client_ip="203.0.113.9",
-               base_url="https://lineagecompass.com")
+               base_url="https://example.test")
     check(len(sent) == 1 and sent[0]["data"][0]["event_name"] == "YesTap" and sent[0]["data"][0]["event_id"] == "evt12345abcd"
           and "203.0.113.9" not in out.getvalue() and "tok_abc" not in out.getvalue(),
           "recorder forwards to CAPI when configured; IP/token never logged")

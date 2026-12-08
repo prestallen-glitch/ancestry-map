@@ -38,7 +38,7 @@ FALLBACK_URL = os.environ.get("GEOCODE_FALLBACK_URL") or "https://geocoding-api.
 # Nominatim's usage policy requires a User-Agent that identifies the application (stock
 # library agents are refused); a contact URL/email is strongly recommended. Hosted sites set
 # NOMINATIM_USER_AGENT to override the default
-# "<brand> (+https://lineagecompass.com; support@lineagecompass.com)";
+# brand.DEFAULT_USER_AGENT, "<brand> (+<site url>; <support contact>)";
 # GEOCODE_CONTACT_EMAIL swaps just the contact address.
 def default_user_agent() -> str:
     explicit = (os.environ.get("NOMINATIM_USER_AGENT") or "").strip()

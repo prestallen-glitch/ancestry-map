@@ -2996,7 +2996,7 @@
       if (flag === "unlocked") lcTrack("purchase");
       if (flag === "unlocked") setPosterStatus("Payment confirmed. Your full-resolution poster is unlocked.", "ok");
       else if (flag === "cancelled") setPosterStatus("Checkout was cancelled. Nothing was charged.", "note");
-      else setPosterStatus("We couldn't confirm that payment yet. If you were charged, contact support@lineagecompass.com.", "error");
+      else setPosterStatus("We couldn't confirm that payment yet. If you were charged, contact {{SUPPORT_EMAIL}}.", "error");
     });
   }
 

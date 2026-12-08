@@ -2,7 +2,7 @@
 
 > **DRAFT — NOT LEGAL ADVICE — NOT YET PUBLISHED.** Written from the code as audited on Dec 1, 2026 (`scripts/serve_map.py`, `geocode_places.py`, `familysearch_oauth.py`, `web/index.html`, `web/app.js`) and updated Dec 1, 2026 for **{{BRAND}}** branding and the $19 one-time digital poster export, and on Dec 8, 2026 for the launch landing page, anonymous usage events, and optional (off by default) Meta Pixel / Conversions API. Have a Utah attorney review before publishing. Replace every `[PLACEHOLDER]`. Items marked **[ATTORNEY]** need a legal decision; **[ENG]** means the product should change or be verified before this text is true.
 
-**{{BRAND}}** ("the Service") is operated by **{{LEGAL_ENTITY}}**, a Utah limited liability company ("we", "us", "our"), at **https://lineagecompass.com**.
+**{{BRAND}}** ("the Service") is operated by **{{LEGAL_ENTITY}}**, a Utah limited liability company ("we", "us", "our"), at **{{SITE_URL}}**.
 **Effective date:** [EFFECTIVE_DATE] · **Contact:** [CONTACT_EMAIL] · **Mailing address:** [MAILING_ADDRESS]
 
 ## 1. Summary
@@ -151,7 +151,7 @@ Servers are in the United States [VERIFY Render region]. If you purchase a poste
 We will post updates here and change the effective date; material changes will be highlighted in the app [CHANGE_NOTICE_METHOD].
 
 ## 16. Contact
-{{LEGAL_ENTITY}} · [MAILING_ADDRESS] · [CONTACT_EMAIL] · https://lineagecompass.com
+{{LEGAL_ENTITY}} · [MAILING_ADDRESS] · [CONTACT_EMAIL] · {{SITE_URL}}
 
 ---
 ### Attorney/Engineering open items (delete before publishing)
