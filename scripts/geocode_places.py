@@ -778,17 +778,77 @@ class MapboxProvider(GeocodeProvider):
         return self._hit(coords[1], coords[0], props.get("full_address") or props.get("place_formatted") or props.get("name"), query)
 
 
+class DailyCreditGuard:
+    """Counts Geoapify requests per UTC day in a small JSON file (shared across processes via a lock).
+
+    Free plan: 3,000 credits/day. The guard stops sending requests to Geoapify once the day's count
+    reaches GEOAPIFY_DAILY_CAP (default 2,850, a safety margin under 3,000); the caller then falls
+    back to the configured fallback geocoder / the place cache. Only a date and a number are stored.
+    """
+
+    def __init__(self, path: Path | None = None, cap: int | None = None) -> None:
+        self.path = path or Path(os.environ.get("GEOAPIFY_USAGE_FILE")
+                                 or PROJECT_ROOT / "data" / "geoapify_daily_usage.json")
+        if cap is None:
+            try:
+                cap = int(os.environ.get("GEOAPIFY_DAILY_CAP") or 2850)
+            except ValueError:
+                cap = 2850
+        self.cap = max(0, cap)
+        self._warned = False
+
+    @staticmethod
+    def today() -> str:
+        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    def _read(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def used_today(self) -> int:
+        data = self._read()
+        return int(data.get("count") or 0) if data.get("date") == self.today() else 0
+
+    def try_consume(self) -> bool:
+        """Reserve one credit for today. False = daily cap reached (do not call Geoapify)."""
+        with _FileLock(self.path.with_name(self.path.name + ".lock")):
+            today = self.today()
+            data = self._read()
+            count = int(data.get("count") or 0) if data.get("date") == today else 0
+            if count >= self.cap:
+                if not self._warned:
+                    print(f"  Geoapify daily cap of {self.cap} lookups reached ({today} UTC); using the fallback geocoder / cache.",
+                          file=sys.stderr, flush=True)
+                    self._warned = True
+                return False
+            try:
+                save_json(self.path, {"date": today, "count": count + 1})
+            except OSError:
+                pass
+            return True
+
+
 class GeoapifyProvider(GeocodeProvider):
     """Geoapify Geocoding API. Needs GEOAPIFY_API_KEY."""
 
     name, label = "geoapify", "Geoapify"
     key_env = "GEOAPIFY_API_KEY"
-    min_interval = 0.2
+    min_interval = 0.25  # free plan: max 5 requests/second -> stay at ~4/s
+    shared_throttle = True  # space requests across concurrent processes too
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.daily = DailyCreditGuard()
 
     def default_url(self) -> str:
         return os.environ.get("GEOAPIFY_URL") or "https://api.geoapify.com/v1/geocode/search"
 
     def _search(self, query: str) -> dict[str, Any] | None:
+        if not self.daily.try_consume():
+            raise ProviderError("daily credit cap reached")
         results = (self._get_json({"text": query, "limit": "1", "lang": "en", "format": "json",
                                    "apiKey": self.api_key or ""}) or {}).get("results") or []
         if not results:
@@ -912,10 +972,12 @@ class GeocoderClient:
             return None
         self.queries += 1
         try:
-            return provider.search(query)
+            result = provider.search(query)
         except ProviderError as exc:
             print(f"  Geocoder error [{provider.name}] for {query!r}: {exc}", file=sys.stderr, flush=True)
             raise
+        print(f"  Geocoder [{provider.name}] {'found' if result else 'no result'}: {query!r}", flush=True)
+        return result
 
     def search(self, query: str) -> dict[str, Any] | None:
         if not self.enabled or self.primary is None:

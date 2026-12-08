@@ -811,12 +811,26 @@
       ? tiles.tileLayerSpec(tileConfig, window.location.protocol, window.devicePixelRatio)
       : { provider: "default", url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
           options: { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19 } };
-    if (baseLayer && baseLayer._lcUrl === spec.url) return;
+    if (baseLayer && baseLayer._lcUrl === spec.url) {
+      addGeocodeAttribution();
+      return;
+    }
     if (baseLayer) map.removeLayer(baseLayer);
     baseLayer = L.tileLayer(spec.url, spec.options);
     baseLayer._lcUrl = spec.url;
     baseLayer.addTo(map);
     document.body.dataset.tiles = spec.provider;
+    addGeocodeAttribution();
+  }
+
+  // Geoapify geocoding credit in Leaflet's attribution control (always visible, main app + frozen views).
+  function addGeocodeAttribution() {
+    const tiles = window.LineageCompassTiles;
+    const text = tiles && tiles.GEOCODE_ATTRIBUTION;
+    if (!map || !map.attributionControl || !text) return;
+    const box = map.attributionControl.getContainer && map.attributionControl.getContainer();
+    if (box && box.innerHTML.indexOf("openmaptiles.org") >= 0) return;
+    map.attributionControl.addAttribution(text);
   }
 
   /* @ro-skip-start */

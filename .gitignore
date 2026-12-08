@@ -29,3 +29,5 @@ Thumbs.db
 
 # geocoder lock files
 data/*.lock
+data/geoapify_daily_usage.json
+data/geoapify_daily_usage.json.lock

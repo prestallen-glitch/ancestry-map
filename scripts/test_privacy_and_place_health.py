@@ -469,6 +469,50 @@ def test_geocoders() -> None:
         check(r and abs(r["lat"] - 55.68) < 1e-6 and abs(r["lon"] - 12.57) < 1e-6, "Mapbox v6 adapter (lon/lat order, permanent=true)")
         ga = gp.GeoapifyProvider(api_key="GA-KEY", url=base + "/geoapify")
         check((ga.search("Stockholm, Sweden") or {}).get("display_name") == "Stockholm, Sweden", "Geoapify adapter")
+        # Geoapify free plan: ~4 req/s throttle (shared across processes) + daily credit guard
+        import tempfile, time as _time
+        check(ga.min_interval >= 0.25 and ga.shared_throttle, "Geoapify throttled to <= 4 requests/second, machine-wide")
+        t0 = _time.monotonic(); [ga._throttle() for _ in range(3)]; dt = _time.monotonic() - t0
+        check(dt >= 0.45, f"3 Geoapify requests are spaced >= 0.5 s ({dt:.2f} s)")
+        usage = Path(tempfile.mkdtemp(prefix="lc-geo-")) / "usage.json"
+        guard = gp.DailyCreditGuard(usage, cap=2)
+        first = [guard.try_consume() for _ in range(3)]
+        again = gp.DailyCreditGuard(usage, cap=2)
+        check(first == [True, True, False] and not again.try_consume() and again.used_today() == 2,
+              "daily credit guard: allows up to the cap, then refuses; persisted across instances")
+        usage.write_text(json.dumps({"date": "2000-01-01", "count": 999}))
+        check(gp.DailyCreditGuard(usage, cap=2).try_consume(), "daily credit guard resets on a new UTC day")
+        os.environ["GEOAPIFY_DAILY_CAP"] = "7"
+        check(gp.DailyCreditGuard(usage).cap == 7, "GEOAPIFY_DAILY_CAP configures the cap")
+        os.environ.pop("GEOAPIFY_DAILY_CAP", None)
+        check(gp.DailyCreditGuard(usage).cap == 2850, "default daily cap 2,850 (margin under the 3,000-credit free plan)")
+        gb = gp.GeoapifyProvider(api_key="GA-KEY", url=base + "/geoapify")
+        gb.daily = gp.DailyCreditGuard(usage, cap=0)
+        try:
+            gb.search("Stockholm, Sweden")
+            check(False, "capped Geoapify raises")
+        except gp.ProviderError as exc:
+            check("daily" in str(exc) and "GA-KEY" not in str(exc), "at the daily cap Geoapify raises a key-free error (-> fallback geocoder)")
+        capped = gp.GeocoderClient(True, primary=gb, fallback=gp.OpenMeteoProvider(url=base + "/openmeteo"), use_env=False)
+        r = capped.search("Provo, Utah, United States")
+        check(r and r["source"] == "open-meteo", "daily cap reached -> fallback provider answers")
+        p2, f2 = gp.providers_from_env({"GEOCODE_PROVIDER": "geoapify", "GEOAPIFY_API_KEY": "x"})
+        check(isinstance(p2, gp.GeoapifyProvider) and isinstance(f2, gp.OpenMeteoProvider), "GEOCODE_PROVIDER=geoapify -> Geoapify primary, Open-Meteo fallback")
+        cache_src = (Path(__file__).resolve().parent / "geocode_places.py").read_text(encoding="utf-8")
+        hit_body = cache_src[cache_src.index("def cache_hit"):cache_src.index("def cache_hit") + 900]
+        check(not any(w in hit_body for w in ("ttl", "expires", "max_age")), "place cache has no TTL: cached geocodes (incl. Geoapify) never expire")
+        # attribution
+        tiles_js = (Path(__file__).resolve().parent.parent / "web" / "tiles.js").read_text(encoding="utf-8")
+        app_js = (Path(__file__).resolve().parent.parent / "web" / "app.js").read_text(encoding="utf-8")
+        check("GEOCODE_ATTRIBUTION" in tiles_js and 'https://www.geoapify.com/' in tiles_js and 'https://openmaptiles.org/' in tiles_js
+              and 'https://www.openstreetmap.org/copyright' in tiles_js and "Powered by <a" in tiles_js,
+              "tiles.js carries 'Powered by Geoapify | © OpenMapTiles © OpenStreetMap contributors' with the three links")
+        check("addGeocodeAttribution" in app_js and "attributionControl.addAttribution" in app_js,
+              "app.js adds the Geoapify geocoding credit to Leaflet's attribution control")
+        import build_ancestry_map as bam
+        ro = bam.render_standalone({"people": [], "markers": [], "edges": [], "meta": {}, "yearBounds": {"min": 1900, "max": 2000}}, read_only=True)
+        check("GEOCODE_ATTRIBUTION" in ro and "openmaptiles.org" in ro and "addGeocodeAttribution" in ro,
+              "frozen/standalone read-only builder embeds the Geoapify attribution going forward")
         om = gp.OpenMeteoProvider(url=base + "/openmeteo")
         r = om.search("Provo, Utah, United States")
         check(r and abs(r["lat"] - 40.23) < 1e-6 and r["source"] == "open-meteo", "Open-Meteo adapter picks the region that matches")

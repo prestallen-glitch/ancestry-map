@@ -44,7 +44,13 @@
     return OSM;
   }
 
-  var api = { tileLayerSpec: tileLayerSpec, OSM: OSM, ESRI: ESRI };
+  // Geocoding attribution required by Geoapify's terms (shown on every map, whatever the basemap).
+  var GEOCODE_ATTRIBUTION =
+    'Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a> | ' +
+    '© <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> ' +
+    '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+
+  var api = { tileLayerSpec: tileLayerSpec, OSM: OSM, ESRI: ESRI, GEOCODE_ATTRIBUTION: GEOCODE_ATTRIBUTION };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.LineageCompassTiles = api;
 })(typeof window !== "undefined" ? window : globalThis);

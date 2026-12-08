@@ -1280,6 +1280,13 @@ def main() -> int:
         check(mg0.get("isExampleData") is True and mg0.get("markers") and all(m["kind"] == "birth" for m in mg0["markers"])
               and not any(e.get("kind") == "life" for e in mg0.get("edges", [])) and mg0["meta"].get("mapSchema") == 3,
               "unset: the Example Family from data/sample_ancestry.ged (birthplaces only, schema 3)")
+        H0, base_h0, _ = start_server({"HOSTED_MODE": "true", "DEFAULT_SAMPLE_JSON_GZ_B64": ""}, root / "H0", "H0", mock_base)
+        procs.append(H0)
+        h0 = Client(base_h0, "h0")
+        _, _, mh0 = h0.get("/api/map-data")
+        s_st, _, st0 = h0.get("/api/status")
+        check({m.get("name") for m in mh0["markers"]} == names_g and mh0.get("isExampleData") is True and s_st == 200,
+              "DEFAULT_SAMPLE_JSON_GZ_B64 present but empty (env var emptied in merge mode) -> built-in Example Family")
 
 
         # ------------------------------------------------------------------

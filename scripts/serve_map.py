@@ -933,6 +933,7 @@ def rebuild_private_map(v: Visitor, data: dict[str, Any], new_places: list[str])
 
 
 GEOCODE_PLACE_MAX = 120
+GEOCODE_SOURCE_NAMES = {"geoapify", "nominatim", "open-meteo", "locationiq", "mapbox", "cache"}
 GEOCODE_RATE = {"window": 60.0, "max": 30}
 _geocode_hits: dict[str, list[float]] = {}
 _geocode_lock = threading.Lock()
@@ -1602,8 +1603,10 @@ class Handler(SimpleHTTPRequestHandler):
         if not hit:
             self._send_json({"ok": True, "found": False, "place": place})
             return
+        source = str(hit.get("source") or "cache")
         self._send_json({"ok": True, "found": True, "place": place, "lat": round(float(hit["lat"]), 5),
-                         "lon": round(float(hit["lon"]), 5), "displayName": hit.get("display_name") or place})
+                         "lon": round(float(hit["lon"]), 5), "displayName": hit.get("display_name") or place,
+                         "source": source if source in GEOCODE_SOURCE_NAMES else "cache"})
 
     def _json_body(self, limit: int) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
