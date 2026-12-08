@@ -330,6 +330,16 @@ def parse_rmtree(
     keep_living_generations: int | None = None,
 ) -> dict[str, Any]:
     """Parse a .rmtree file into the parse_gedcom tree dict (meta, people, edges, candidates)."""
+    people, families, info = read_rmtree_source(path)
+    return tree_from_rmtree_source(people, families, info, source_name or Path(path).name, root_id=root_id,
+                                   max_generations=max_generations, max_people=max_people,
+                                   exclude_living_people=exclude_living_people,
+                                   include_root_birthplace=include_root_birthplace,
+                                   keep_living_generations=keep_living_generations)
+
+
+def read_rmtree_source(path: str | Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, Any]]:
+    """Read every person/family out of a .rmtree file (the file can be deleted right after)."""
     path = Path(path)
     try:
         size = path.stat().st_size
@@ -347,8 +357,24 @@ def parse_rmtree(
         conn.close()
     if not people:
         raise RmtreeError("No people were found in that RootsMagic file.")
+    return people, families, info
+
+
+def tree_from_rmtree_source(
+    people: dict[str, dict[str, Any]],
+    families: dict[str, dict[str, Any]],
+    info: dict[str, Any],
+    source_name: str,
+    root_id: str | None = None,
+    max_generations: int | None = None,
+    max_people: int | None = None,
+    exclude_living_people: bool = True,
+    include_root_birthplace: bool = True,
+    keep_living_generations: int | None = None,
+) -> dict[str, Any]:
+    """Build the mapped tree from already-read .rmtree records (see read_rmtree_source)."""
     tree = parse_gedcom.tree_from_people(
-        people, families, source_name or path.name, root_id, max_generations, max_people,
+        people, families, source_name, root_id, max_generations, max_people,
         exclude_living_people, include_root_birthplace,
         autodetect=lambda ppl: autodetect_rm_root(ppl, info["rootHint"]),
         keep_living_generations=keep_living_generations,

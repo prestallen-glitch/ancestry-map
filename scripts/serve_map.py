@@ -37,6 +37,10 @@ API
     GET  /api/map-standalone     this visitor's map as one self-contained HTML download
     POST /api/geocode-place      {"place": "City, State"} only -> {"found", "lat", "lon"} (frozen pages' "Add missing info";
                                  no session, no person data; rate-limited per IP)
+    POST /api/event              anonymous funnel event (allow-listed fields only; no cookie, no IP kept) -> stdout
+                                 JSON line + in-memory counters (+ Meta CAPI when META_PIXEL_ID + META_CAPI_ACCESS_TOKEN)
+    GET  /stats                  funnel tables, HTTP Basic auth with EVENT_STATS_KEY (404 when unset; noindex)
+    GET  /api/event-stats        same as JSON (X-Stats-Key header or ?key=)
     POST /api/build              {"ids": [...], "generations": 6, "refresh": false, "source": "auto|oauth|browser"}
     POST /api/upload-gedcom      raw body (Content-Type: application/octet-stream + X-Filename header)
                                  or JSON {"filename", "content", "maxGenerations"}; optional ?generations=N
@@ -65,6 +69,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import copy
 import hmac
 import gzip
 import hashlib
@@ -97,10 +102,11 @@ import parse_gedcom
 import parse_rmtree  # noqa: E402
 import lineage_branches  # noqa: E402
 import geocode_places  # noqa: E402
-from md_render import legal_page  # noqa: E402
+from md_render import legal_page, refund_markdown  # noqa: E402
 import brand  # noqa: E402
 import poster_entitlement as pe  # noqa: E402
 import poster_renderer  # noqa: E402
+import lc_events  # noqa: E402
 from build_ancestry_map import (  # noqa: E402
     DATA_DIR, DEFAULT_OUTPUT, EXIT_AUTH, GEOCODE_CACHE_PATH, MAX_GENERATIONS,
     parse_ids, render_standalone, user_cache_path, write_standalone,
@@ -205,7 +211,9 @@ class Visitor:
         self.auth = fso.SessionStore(persist=persist_auth)
         self.job = _idle_job()
         self.map_data: dict[str, Any] | None = None  # hosted mode only
-        self.gedcom: dict[str, Any] | None = None  # {"path", "filename", "rootId", "candidates", ...}
+        # {"source", "filename", "rootId", "candidates", ...}; "source" = the records read from the visitor's
+        # upload, held ONLY in this process's memory (the uploaded file itself is deleted right after reading).
+        self.gedcom: dict[str, Any] | None = None
         self.workdir: Path | None = None
         # Private uploaded session only: the parsed tree behind the current map (so living relatives'
         # birthplaces can be added without re-uploading) and the visitor's own edits to them.
@@ -238,11 +246,6 @@ class Visitor:
 
     def forget_gedcom(self) -> None:
         with self.lock:
-            if self.gedcom:
-                try:
-                    Path(self.gedcom["path"]).unlink()
-                except OSError:
-                    pass
             self.gedcom = None
             self.tree = None
             self.living_overrides = {}
@@ -528,6 +531,14 @@ def snapshot(v: Visitor) -> dict[str, Any]:
 # -------------------------------------------------------------------- jobs
 
 
+def redact_places(line: str) -> str:
+    """Geocoder diagnostics quote the place they looked up; keep only the provider + error."""
+    return re.sub(r"""for (['"]).*?\1""", "for [place]", line)
+
+
+JOB_TIMEOUT_S = int(os.environ.get("ANCESTRY_MAP_JOB_TIMEOUT") or 1800)
+
+
 def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callable[[], str],
             cleanup: Callable[[], None] | None = None, oauth: bool = False,
             on_partial: Callable[[], None] | None = None) -> None:
@@ -544,6 +555,10 @@ def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callabl
                 text=True, bufsize=1, env=env,
             )
             assert proc.stdout is not None
+            # A hung build is killed so its private scratch files are still cleaned up (finally below).
+            watchdog = threading.Timer(JOB_TIMEOUT_S, proc.kill)
+            watchdog.daemon = True
+            watchdog.start()
             for raw in proc.stdout:
                 line = raw.rstrip()
                 if not line:
@@ -554,13 +569,14 @@ def run_job(v: Visitor, cmd: list[str], env: dict[str, str], on_success: Callabl
                     try:
                         on_partial()
                     except Exception as exc:  # noqa: BLE001 - a bad partial must never fail the build
-                        print(f"[partial] skipped: {exc}", file=sys.stderr, flush=True)
+                        print(f"[partial] skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
                 elif line.startswith(("  Geocoder error", "  Geocoder config error", "  Geocoding cap")):
-                    # Operator diagnostics (visible in the host's logs); never contains personal data beyond a place name.
-                    print(f"[geocode] {line.strip()}", file=sys.stderr, flush=True)
+                    # Operator diagnostics (visible in the host's logs), with the place text redacted.
+                    print(f"[geocode] {redact_places(line.strip())}", file=sys.stderr, flush=True)
                 elif line.startswith("ERROR") or "Traceback" in line or "Error" in line:
                     error_lines.append(line)
             code = proc.wait()
+            watchdog.cancel()
         finally:
             JOB_SLOTS.release()
         if code == 0:
@@ -651,7 +667,11 @@ def start_gedcom_map(v: Visitor, tree: dict[str, Any]) -> None:
     tree = {k: val for k, val in tree.items() if k != "candidates"}
     with v.lock:
         v.tree = tree  # private, in memory; dropped on a new upload, Clear my data or session expiry
-    parsed.write_text(json.dumps(tree, ensure_ascii=False), encoding="utf-8")
+    try:
+        write_private(parsed, json.dumps(tree, ensure_ascii=False))  # handed to the geocoder subprocess only
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     cmd = [sys.executable, "-u", str(SCRIPT_DIR / "geocode_places.py"),
            "--input", str(parsed), "--output", str(out), "--cache", str(GEOCODE_CACHE_PATH)]
     if _env_bool("ANCESTRY_MAP_GEOCODE_OFFLINE"):
@@ -785,29 +805,52 @@ def decode_upload(raw: bytes) -> str:
     return text
 
 
+UPLOAD_TMP_PREFIX = "lc-upload-"
+
+
 def write_private(path: Path, data: bytes | str) -> None:
-    """Write an uploaded tree file with 0600 permissions (visitor's private temp dir)."""
+    """Write an uploaded tree file with 0600 permissions (a private temp dir, deleted right after reading)."""
     fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(data.encode("utf-8") if isinstance(data, str) else data)
 
 
-def parse_tree_file(path: Path, fmt: str, filename: str, root_id: str | None, generations: int,
-                    include_root_birthplace: bool,
-                    overrides: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Parse a visitor's OWN uploaded tree. Uploads are private sessions: living direct ancestors
-    (you .. great-grandparents) stay in so the tree connects; everyone else living is excluded.
-    The public example map and frozen /view pages never go through here."""
-    keep = geocode_places.PRIVATE_LIVING_GENERATIONS
+def read_upload_source(fmt: str, content: Any) -> dict[str, Any]:
+    """Read every person/family record out of a visitor's uploaded tree.
+
+    GEDCOM text is parsed in memory. A RootsMagic .rmtree is a SQLite database, which can only be
+    read from a file: it is written to a private 0600 temp dir and that dir is deleted in `finally`
+    the moment reading ends - on success, on a parse error, and on any other exception. The returned
+    records live only in this process's memory (the visitor's session), never on disk."""
     if fmt == "rmtree":
-        tree = parse_rmtree.parse_rmtree(path, root_id=root_id, max_generations=generations - 1,
-                                         max_people=SERVER["max_people"],
-                                         include_root_birthplace=include_root_birthplace, source_name=filename,
-                                         keep_living_generations=keep)
+        tmpdir = Path(tempfile.mkdtemp(prefix=UPLOAD_TMP_PREFIX))
+        try:
+            path = tmpdir / "upload.rmtree"
+            write_private(path, content)
+            people, families, info = parse_rmtree.read_rmtree_source(path)
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        return {"format": "rmtree", "people": people, "families": families, "info": info}
+    people, families = parse_gedcom.read_gedcom_source(content)
+    return {"format": "gedcom", "people": people, "families": families, "info": None}
+
+
+def tree_from_source(src: dict[str, Any], filename: str, root_id: str | None, generations: int,
+                     include_root_birthplace: bool,
+                     overrides: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Build a visitor's OWN map tree from their in-memory upload records. Uploads are private sessions:
+    living direct ancestors (you .. great-grandparents) stay in so the tree connects; everyone else
+    living is excluded. The public example map and frozen /view pages never go through here."""
+    keep = geocode_places.PRIVATE_LIVING_GENERATIONS
+    people, families = copy.deepcopy(src["people"]), copy.deepcopy(src["families"])
+    if src["format"] == "rmtree":
+        tree = parse_rmtree.tree_from_rmtree_source(
+            people, families, copy.deepcopy(src["info"]), filename, root_id=root_id, max_generations=generations - 1,
+            max_people=SERVER["max_people"], include_root_birthplace=include_root_birthplace,
+            keep_living_generations=keep)
     else:
-        tree = parse_gedcom.parse_gedcom_text(path.read_text(encoding="utf-8"), filename, root_id, generations - 1,
-                                              SERVER["max_people"], include_root_birthplace=include_root_birthplace,
-                                              keep_living_generations=keep)
+        tree = parse_gedcom.tree_from_people(people, families, filename, root_id, generations - 1, SERVER["max_people"],
+                                             True, include_root_birthplace, keep_living_generations=keep)
     geocode_places.ensure_direct_ancestor_slots(tree)
     apply_living_overrides(tree, overrides or {})
     return tree
@@ -982,6 +1025,8 @@ def clean_filename(name: str) -> str:
 LEGAL_PAGES = {
     "/privacy": ("Privacy Policy", PROJECT_ROOT / "docs" / "ops" / "privacy-policy-draft.md"),
     "/terms": ("Terms of Service", PROJECT_ROOT / "docs" / "ops" / "terms-of-service-draft.md"),
+    # Generated from the Terms' §8.1 price + §8.4 refund terms (see md_render.refund_markdown).
+    "/refund": ("Refund Policy", PROJECT_ROOT / "docs" / "ops" / "terms-of-service-draft.md"),
 }
 
 
@@ -997,8 +1042,14 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 COMPRESSIBLE_TYPES = {"application/json", "text/html", "text/css", "application/javascript", "text/javascript",
                       "image/svg+xml", "text/plain"}
 STATIC_ASSETS = {"index.html": "text/html; charset=utf-8", "app.js": "application/javascript; charset=utf-8",
-                 "tiles.js": "application/javascript; charset=utf-8", "styles.css": "text/css; charset=utf-8"}
-_static_cache: dict[str, tuple[int, str, bytes, bytes]] = {}
+                 "tiles.js": "application/javascript; charset=utf-8", "styles.css": "text/css; charset=utf-8",
+                 "landing.js": "application/javascript; charset=utf-8",
+                 "landing-land.js": "application/javascript; charset=utf-8"}
+_static_cache: dict[str, tuple[Any, str, bytes, bytes]] = {}
+TRACKING_MARKER = "<!-- @lc-tracking -->"
+# Anonymous funnel events (POST /api/event): stdout JSON lines + in-memory counters; optional Meta CAPI.
+EVENTS = lc_events.EventRecorder()
+_stats_fail: list[float] = []
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -1026,7 +1077,9 @@ class Handler(SimpleHTTPRequestHandler):
         if "/api/auth/callback" in msg:  # never log the one-time code
             msg = msg.split("?", 1)[0] + " [redacted]"
         msg = re.sub(r"/view/[^\s?\"]*", "/view/[redacted]", msg)  # nor a share token
-        sys.stderr.write("%s - %s\n" % (self.address_string(), msg))
+        msg = re.sub(r"([?&]key=)[^\s&\"]*", r"\1[redacted]", msg)  # nor the stats password
+        # No client IP addresses in our logs (the request line, status and time are enough).
+        sys.stderr.write("- - %s\n" % msg)
 
     def _wants_gzip(self) -> bool:
         return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
@@ -1058,10 +1111,14 @@ class Handler(SimpleHTTPRequestHandler):
             mtime = file.stat().st_mtime_ns
         except OSError:
             return False
+        tracking = lc_events.tracking_head_html() if name == "index.html" else ""
+        stamp = (mtime, tracking)
         cached = _static_cache.get(name)
-        if not cached or cached[0] != mtime:
+        if not cached or cached[0] != stamp:
             raw = file.read_bytes()
-            cached = (mtime, '"%s"' % hashlib.sha1(raw).hexdigest()[:20], raw, gzip.compress(raw, 9))
+            if name == "index.html":
+                raw = raw.replace(TRACKING_MARKER.encode(), tracking.encode(), 1)
+            cached = (stamp, '"%s"' % hashlib.sha1(raw).hexdigest()[:20], raw, gzip.compress(raw, 9))
             _static_cache[name] = cached
         _, etag, raw, gz = cached
         self._cache_control = "no-cache"  # always revalidate (cheap 304) so a deploy is never served stale
@@ -1252,6 +1309,12 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/view/"):
             self._view(path, head=False)  # no session cookie, no visitor state
             return
+        if path in ("/stats", "/stats/"):
+            self._stats_page()
+            return
+        if path == "/api/event-stats":
+            self._stats_json(urllib.parse.parse_qs(query))
+            return
         if path == "/api/status":
             self._send_json(snapshot(self.visitor()))
         elif path == "/api/map-data" or (path == "/data/ancestry_map_data.json" and hosted()):
@@ -1275,7 +1338,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not g:
                 self._send_json({"ok": False, "error": "No GEDCOM uploaded in this session."}, 404)
             else:
-                g.pop("path", None)
+                g.pop("source", None)
                 self._send_json({"ok": True, **g})
         elif path == "/api/auth/status":
             self._send_json(self.auth_status())
@@ -1313,6 +1376,12 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             self._send_bytes(page(title, "This page is not available yet."), "text/html; charset=utf-8", 404)
             return
+        if path == "/refund":
+            try:
+                text = refund_markdown(text)
+            except ValueError:
+                self._send_bytes(page(title, "This page is not available yet."), "text/html; charset=utf-8", 404)
+                return
         self._send_bytes(legal_page(title, text).encode("utf-8"), "text/html; charset=utf-8")
 
     def _auth_login(self) -> None:
@@ -1367,6 +1436,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/upload-gedcom":
             self._upload_gedcom(urllib.parse.parse_qs(query))
             return
+        if path == "/api/event" and int(self.headers.get("Content-Length") or 0) > lc_events.MAX_BODY:
+            self._send_json({"ok": False, "error": "Event body is too large."}, 413)
+            return
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if ctype != "application/json":
             self._send_json({"ok": False, "error": "POST requests must use Content-Type: application/json."}, 403)
@@ -1378,6 +1450,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/api/geocode-place":
             self._geocode_place(payload)  # place text only: no session, no person data
+            return
+        if path == "/api/event":
+            self._event(payload)  # anonymous funnel event: no session cookie, no visitor state
             return
         v = self.visitor()
         if path == "/api/build":
@@ -1579,6 +1654,87 @@ class Handler(SimpleHTTPRequestHandler):
         else:
             self._redirect("/?poster=unconfirmed")
 
+    # ---- anonymous funnel events
+    def _client_ip(self) -> str:
+        """Used only in flight: hashed for rate limiting, and (if Meta CAPI is enabled) forwarded to Meta.
+        Never written to our logs or counters."""
+        if hosted():
+            fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            if fwd:
+                return fwd
+        return self.client_address[0] if self.client_address else ""
+
+    def _event(self, payload: dict[str, Any]) -> None:
+        ip = self._client_ip()
+        if not EVENTS.limiter.allow(ip):
+            self._send_json({"ok": False, "error": "Too many events."}, 429)
+            return
+        try:
+            EVENTS.record(payload, user_agent=self.headers.get("User-Agent") or "", client_ip=ip,
+                          base_url=self._public_base())
+        except lc_events.EventError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        self._send_json({"ok": True})
+
+    def _stats_key(self) -> str:
+        return (os.environ.get("EVENT_STATS_KEY") or "").strip()
+
+    def _stats_throttled(self) -> bool:
+        now_t = time.monotonic()
+        _stats_fail[:] = [t for t in _stats_fail if now_t - t < 60]
+        return len(_stats_fail) >= 20
+
+    def _stats_denied(self, basic: bool) -> None:
+        _stats_fail.append(time.monotonic())
+        body = b"Password required."
+        self.send_response(401)
+        if basic:
+            self.send_header("WWW-Authenticate", 'Basic realm="Lineage Compass stats", charset="UTF-8"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _stats_page(self) -> None:
+        """GET /stats: funnel tables behind HTTP Basic auth (any user name; password = EVENT_STATS_KEY).
+        Disabled (plain 404) when EVENT_STATS_KEY is unset."""
+        expected = self._stats_key()
+        if not expected:
+            self.send_error(404)
+            return
+        if self._stats_throttled():
+            self._send_json({"ok": False, "error": "Too many attempts; wait a minute."}, 429)
+            return
+        given = ""
+        auth_h = self.headers.get("Authorization") or ""
+        if auth_h.lower().startswith("basic "):
+            try:
+                given = base64.b64decode(auth_h[6:].strip()).decode("utf-8", "replace").partition(":")[2]
+            except ValueError:
+                given = ""
+        if not lc_events.check_key(given, expected):
+            self._stats_denied(basic=True)
+            return
+        self._send_bytes(lc_events.stats_html(EVENTS.stats.snapshot()).encode("utf-8"), "text/html; charset=utf-8",
+                         extra={"X-Robots-Tag": "noindex, nofollow, noarchive"})
+
+    def _stats_json(self, params: dict[str, list[str]]) -> None:
+        """GET /api/event-stats with header X-Stats-Key (or ?key=) = EVENT_STATS_KEY. 404 when unset."""
+        expected = self._stats_key()
+        if not expected:
+            self._send_json({"ok": False, "error": "Not found"}, 404)
+            return
+        if self._stats_throttled():
+            self._send_json({"ok": False, "error": "Too many attempts; wait a minute."}, 429)
+            return
+        given = self.headers.get("X-Stats-Key") or (params.get("key") or [""])[0]
+        if not lc_events.check_key(given, expected):
+            self._stats_denied(basic=False)
+            return
+        self._send_json({"ok": True, **EVENTS.stats.snapshot()})
+
     def _geocode_place(self, payload: dict[str, Any]) -> None:
         """POST /api/geocode-place {"place": "Boise, Idaho"} -> {"ok", "found", "lat", "lon", "displayName"}.
 
@@ -1721,28 +1877,30 @@ class Handler(SimpleHTTPRequestHandler):
         if v.busy():
             self._send_json({"ok": False, "error": "A map is already being built - try again in a moment."}, 409)
             return
-        # Keep the file (0600, the visitor's private temp dir; deleted after 4 h idle, on Clear my
-        # data / sign-out, or at restart) so the visitor can pick another starting person.
-        work = v.ensure_workdir()
-        tree_path = work / ("upload.rmtree" if fmt == "rmtree" else "upload.ged")
-        tmp_path = work / (tree_path.name + ".new")
+        # The file is processed, then deleted immediately (read_upload_source deletes any temp copy in a
+        # `finally`); only the records read from it stay, in this visitor's in-memory session (dropped after
+        # 4 h idle, on Clear my data / sign-out, on a new upload, or at restart) so they can pick another
+        # starting person without re-uploading.
         try:
-            write_private(tmp_path, content)
-            tree = parse_tree_file(tmp_path, fmt, filename, root_id or None, generations, root_birthplace)
+            src = read_upload_source(fmt, content)
+            tree = tree_from_source(src, filename, root_id or None, generations, root_birthplace)
         except ValueError as exc:
-            tmp_path.unlink(missing_ok=True)
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
+        except Exception as exc:  # noqa: BLE001 - never echo file contents; log the error type only
+            print(f"[upload] unreadable {fmt} file: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._send_json({"ok": False, "error": "That file couldn't be read. Try exporting a fresh .ged file."}, 400)
+            return
+        finally:
+            content = raw = None  # drop the upload bytes now
         if not try_start(v, kind="gedcom", message="Reading family tree…", generations=generations, source="gedcom"):
-            tmp_path.unlink(missing_ok=True)
             self._send_json({"ok": False, "error": "A map is already being built - try again in a moment."}, 409)
             return
-        v.forget_gedcom()  # drop the previous upload (it may have been the other format)
-        os.replace(tmp_path, tree_path)
+        v.forget_gedcom()  # drop the previous upload's records
         meta = tree["meta"]
         with v.lock:
             v.gedcom = {
-                "path": str(tree_path), "format": fmt, "filename": filename, "rootId": meta["rootId"],
+                "source": src, "format": fmt, "filename": filename, "rootId": meta["rootId"],
                 "rootName": (meta.get("rootNames") or [None])[0], "totalPeople": meta["totalPeopleInFile"],
                 "generations": generations, "candidates": tree["candidates"], "rootBirthplace": root_birthplace,
             }
@@ -1914,8 +2072,8 @@ class Handler(SimpleHTTPRequestHandler):
             root_birthplace = _flag(payload.get("includeRootBirthplace"), g.get("rootBirthplace", True))
             with v.lock:
                 overrides = dict(v.living_overrides)
-            tree = parse_tree_file(Path(g["path"]), g.get("format") or "gedcom", g["filename"],
-                                   str(payload.get("rootId") or "") or None, generations, root_birthplace, overrides)
+            tree = tree_from_source(g["source"], g["filename"],
+                                    str(payload.get("rootId") or "") or None, generations, root_birthplace, overrides)
         except (ValueError, OSError) as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return

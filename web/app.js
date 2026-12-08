@@ -62,6 +62,11 @@
   let baseLayer = null;
   let tileConfig = null;
 
+  // Anonymous funnel events (web/landing.js). A no-op in frozen views and standalone files.
+  function lcTrack(name, extra) {
+    try { if (typeof window.lcTrack === "function") window.lcTrack(name, extra); } catch (err) { /* never break the map */ }
+  }
+
   function generationColor(generation) {
     const idx = Number.isFinite(generation) ? generation : 0;
     return GENERATION_COLORS[idx % GENERATION_COLORS.length];
@@ -1729,6 +1734,12 @@
       if (status.state === "done") {
         try {
           await reloadMapData();
+          if (panel.uploadPending) {
+            panel.uploadPending = false;
+            const n = state.data && state.data.people ? state.data.people.length : 0;
+            lcTrack("upload_completed", { count: n < 25 ? "1-24" : n < 50 ? "25-49" : n < 100 ? "50-99" : "100+" });
+          }
+          if (window.lcLanding) window.lcLanding.mapChanged(!!(state.data && state.data.isExampleData));
           setPanelStatus(status.message || "Map ready.", "ok");
           // Get the panel out of the way so the whole new map (not just what's right of it) is visible.
           setPanelCollapsed(true, true);
@@ -1737,6 +1748,7 @@
           setPanelStatus("Build finished but the new map data could not be loaded. Reload the page.", "error");
         }
       } else if (status.state === "error") {
+        panel.uploadPending = false;
         setPanelStatus("Build failed: " + (status.message || "unknown error"), "error");
         if (status.authRequired) {
           await refreshAuth();
@@ -1837,6 +1849,7 @@
       clearGedcom();
       await reloadMapData();
       setPanelStatus("Unfolding the sample family backward in time. Drag the timeline or press Pause to explore.", "ok");
+      lcTrack("sample_played");
       stopPlayback();
       startPlayback();
       setPanelCollapsed(true, true);
@@ -2041,6 +2054,8 @@
     setBuilding(true);
     closeLivingEditor(false);
     living.skipped = "";
+    lcTrack("upload_started");
+    try { window.sessionStorage.setItem("lc-landed", "1"); } catch (err) { /* private mode */ }
     setPanelStatus("Uploading " + file.name + "…", "running");
     try {
       const generations = Number(panelEl("gedcom-generations").value) || 6;
@@ -2068,6 +2083,7 @@
         totalPeople: result.totalPeople,
       });
       setPanelStatus("Reading family tree…", "running");
+      panel.uploadPending = true;
       pollBuild();
     } catch (err) {
       setPanelStatus("Upload failed: " + err.message, "error");
@@ -2246,7 +2262,7 @@
       : "Or upload your tree";
     panelEl("gedcom").classList.toggle("is-hero", heroOnly);
     panelEl("gedcom-privacy-text").textContent = hosted
-      ? "Private to your session. Your file is kept in a private temporary file and deleted automatically after 4 hours of inactivity, when you clear your data or sign out, or when the server restarts. Living people are left off the map."
+      ? "Your file is processed, then deleted immediately; we never keep a copy. Your map stays private to this session, in server memory only, and is cleared after 4 hours of inactivity, when you clear your data, or when the server restarts. Other living relatives are left off the map."
       : "Stays on this computer; it replaces the map shown here. Living people are left off the map.";
     panelEl("hosted-intro").textContent = !configured
       ? "See where your ancestors were born, and how your family moved over time. Upload a family tree file to get started."
@@ -2785,6 +2801,11 @@
     if (!poster.titleEdited && st.defaultTitle) titleInput.value = st.defaultTitle;
     const checkout = st.checkout || {};
     const note = posterEl("poster-checkout-note");
+    const unlockBtn = posterEl("poster-unlock");
+    unlockBtn.dataset.checkout = checkout.live ? "live" : "soon";
+    unlockBtn.innerHTML = checkout.live
+      ? "Unlock Full-Res Poster ($19)"
+      : "Unlock Full-Res Poster ($19) <small class=\"poster-soon\">Checkout opens soon</small>";
     if (!entitled && !checkout.live) {
       note.hidden = false;
       note.textContent = "Secure checkout is opening soon. Your free watermarked preview works now, and nothing will be charged until checkout is live.";
@@ -2853,6 +2874,7 @@
 
   async function openPosterStudio() {
     const studio = posterEl("poster-studio");
+    lcTrack("poster_preview");
     poster.lastFocus = document.activeElement;
     studio.hidden = false;
     poster.open = true;
@@ -2880,6 +2902,7 @@
 
   async function startPosterCheckout() {
     const btn = posterEl("poster-unlock");
+    lcTrack("poster_19_click");
     btn.disabled = true;
     setPosterStatus("Opening checkout…", "running");
     try {
@@ -2970,6 +2993,7 @@
     window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
     if (!posterAvailable()) return;
     openPosterStudio().then(function () {
+      if (flag === "unlocked") lcTrack("purchase");
       if (flag === "unlocked") setPosterStatus("Payment confirmed. Your full-resolution poster is unlocked.", "ok");
       else if (flag === "cancelled") setPosterStatus("Checkout was cancelled. Nothing was charged.", "note");
       else setPosterStatus("We couldn't confirm that payment yet. If you were charged, contact support@lineagecompass.com.", "error");
@@ -3104,7 +3128,38 @@
     } else if (!panel.api) {
       setPanelStatus("Offline view. Run serve_map.py to build new maps.", "note");
     }
+    exposeLandingApi(status);
   }
+
+  /* @ro-skip-start */
+  // The landing flow (web/landing.js) drives the example map through this small API.
+  function exposeLandingApi(status) {
+    window.lcApp = {
+      isExample: function () { return !!(state.data && state.data.isExampleData) && !gedcom.loaded; },
+      building: function () { return !!panel.building || !!(status && status.state === "running"); },
+      playSample: function () {
+        if (!state.data) return false;
+        setPanelCollapsed(true, false);
+        fitVisible(8);
+        setCutoff(yearBounds().max);
+        startPlayback();
+        return true;
+      },
+      isPlaying: function () { return !!state.playing; },
+      openUpload: function () {
+        stopPlayback();
+        setPanelCollapsed(false, false);
+        const sec = panelEl("gedcom");
+        if (sec && !sec.hidden) {
+          sec.scrollIntoView({ block: "start", behavior: "smooth" });
+          const drop = panelEl("gedcom-drop");
+          if (drop) drop.focus({ preventScroll: true });
+        }
+      },
+    };
+    if (window.lcLanding) window.lcLanding.appReady();
+  }
+  /* @ro-skip-end */
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

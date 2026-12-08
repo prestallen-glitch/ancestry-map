@@ -35,9 +35,14 @@ def strip_internal_notes(md: str) -> str:
             while out and out[-1].strip() in {"", "---"}:
                 out.pop()
             break
-        if line.lstrip().startswith("**[ENG"):
-            continue
+        if line.lstrip().startswith(("**[ENG", "**[ATTORNEY")):
+            continue  # whole-paragraph notes to the engineer / attorney
+        m = re.match(r"^(>\s*\*\*DRAFT[^*]*\*\*)", line)
+        if m:
+            line = m.group(1)  # keep the "draft" notice, drop the authoring instructions after it
         line = _INTERNAL_NOTE_RE.sub("", line)
+        line = re.sub(r"\s*\*\*\[(?:ENG/)?ATTORNEY[^\]]*\]\*\*", "", line)  # inline **[ATTORNEY …]** notes
+        line = re.sub(r"\s*\[(?:ENG/)?ATTORNEY\b[^\]]*\]", "", line)  # inline [ATTORNEY: …] notes
         out.append(re.sub(r"\s*\[ENG\b[^\]]*\]", "", line))
     return "\n".join(out).rstrip() + "\n"
 
@@ -204,6 +209,22 @@ hr{border:0;border-top:1px solid rgba(239,230,212,.15);margin:2em 0}
 """
 
 
+def refund_markdown(terms_md: str) -> str:
+    """The public Refund Policy page: the price (Terms §8.1) and the refund terms (Terms §8.4), taken
+    straight from the Terms of Service draft so the two can never disagree."""
+    def section(heading: str) -> str:
+        m = re.search(r"^###\s+" + re.escape(heading) + r"[^\n]*\n(.*?)(?=^#{2,3}\s|\Z)", terms_md, re.S | re.M)
+        return m.group(1).strip() if m else ""
+    price = section("8.1").split("\n\n")[0]
+    refund = section("8.4")
+    if not refund:
+        raise ValueError("Terms of Service has no §8.4 Refund Policy")
+    return ("# Refund Policy\n\n"
+            "> **DRAFT — from our Terms of Service §8 (Digital Poster Purchases, License & Refunds).**\n\n"
+            "## Price\n" + price + "\n\nA **free watermarked preview** is available before you pay.\n\n"
+            "## Refunds\n" + refund + "\n\nSee the full [Terms of Service](/terms) (§8) and [Privacy Policy](/privacy).\n")
+
+
 def legal_page(title: str, markdown_text: str) -> str:
     body = render(strip_internal_notes(markdown_text))
     t = html.escape(title)
@@ -219,6 +240,7 @@ def legal_page(title: str, markdown_text: str) -> str:
         "<span class=\"legal-badge\">Draft</span></nav>"
         f"<article>{body}</article>"
         "<footer class=\"legal-foot\"><a href=\"/privacy\">Privacy Policy</a><a href=\"/terms\">Terms of Service</a>"
+        "<a href=\"/refund\">Refund Policy</a>"
         f"<a href=\"/\">{brand.BRAND_NAME}</a><span>© {brand.COPYRIGHT_YEAR} {brand.BRAND_NAME} · "
         f"<a href=\"mailto:{brand.SUPPORT_EMAIL}\">{brand.SUPPORT_EMAIL}</a></span></footer></main></body></html>"
     )

@@ -585,7 +585,11 @@ def main() -> int:
         rm_tmp = Path(tempfile.mkdtemp(prefix="lc-rmtree-hosted-"))
         rm_bytes = rmtree_fixture.make_rmtree(rm_tmp / "Testroot Family.rmtree").read_bytes()
         jude = Client(base_a, "jude")
-        before_dirs = set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree"))
+        def upload_leftovers() -> set[Path]:
+            tmpd = Path(tempfile.gettempdir())
+            return (set(tmpd.glob("lc-upload-*")) | set(tmpd.glob("lc-upload-*/*")) | set(tmpd.glob("ancestry-visitor-*/upload*"))
+                    | set(tmpd.glob("ancestry-gedcom-*")) | set(tmpd.glob("lc-rmtree-*.rmtree")))
+        before_dirs = upload_leftovers()
         s, _, r = jude.req("POST", "/api/upload-gedcom?generations=4", raw=rm_bytes,
                            headers={"Content-Type": "application/octet-stream", "X-Filename": "Testroot%20Family.rmtree"})
         fj = jude.wait()
@@ -623,11 +627,11 @@ def main() -> int:
         import build_ancestry_map as _bam_ro
         ro_payload = _bam_ro.read_only_payload(up)
         check("Bergen, Norway" in json.dumps(ro_payload), "read-only payload keeps death_place for deceased ancestors")
-        new_files = set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree")) - before_dirs
-        check(len(new_files) == 1 and all((f.stat().st_mode & 0o777) == 0o600 for f in new_files),
-              f"uploaded .rmtree kept as a private 0600 temp file ({[oct(f.stat().st_mode & 0o777) for f in new_files]})")
+        new_files = upload_leftovers() - before_dirs
+        check(not new_files, f"successful .rmtree upload: the temp file is deleted right after reading ({sorted(map(str, new_files))})")
         s, _, gj = jude.get("/api/gedcom")
-        check(s == 200 and "path" not in gj and gj.get("format") == "rmtree", "GET /api/gedcom: format rmtree, path hidden")
+        check(s == 200 and "path" not in gj and "source" not in gj and gj.get("format") == "rmtree",
+              "GET /api/gedcom: format rmtree, in-memory records never sent back")
         s, _, r = jude.post("/api/gedcom/root", {"rootId": "@I3@", "generations": 2})
         fj = jude.wait()
         _, _, mj2 = jude.get("/api/map-data")
@@ -663,12 +667,13 @@ def main() -> int:
         s, _, r = jude.req("POST", "/api/upload-gedcom", raw=b"just some text, not a tree",
                            headers={"Content-Type": "application/octet-stream", "X-Filename": "fake.rmtree"})
         check(s == 400 and "RootsMagic" in (r.get("error") or ""), "text renamed to .rmtree -> friendly 400")
+        time.sleep(0.3)
+        left = upload_leftovers() - before_dirs
+        check(not left, f"failed uploads (corrupt / non-RootsMagic / fake .rmtree) leave no temp files ({sorted(map(str, left))})")
         _, _, mj4 = jude.get("/api/map-data")
         check(mj4["meta"].get("sourceName") == "Testroot Family.rmtree", "a rejected upload keeps the previous map")
         s, _, r = jude.post("/api/session/clear", {})
-        check(s == 200 and not any(f.exists() for f in new_files)
-              and not (set(Path(tempfile.gettempdir()).glob("ancestry-visitor-*/upload.rmtree")) - before_dirs),
-              "Clear my data deletes the uploaded .rmtree")
+        check(s == 200 and not (upload_leftovers() - before_dirs), "Clear my data: still no upload files anywhere")
         shutil.rmtree(rm_tmp, ignore_errors=True)
 
         fam = "\n".join([
@@ -924,8 +929,10 @@ def main() -> int:
         check(etag and s2 == 304 and not body2 and hd2.get("Cache-Control") == "no-cache",
               "static assets revalidate with ETag -> 304 (no-cache so deploys are never stale)")
         s, hd, body = raw_get("/", {})
-        check(s == 200 and "Content-Encoding" not in hd and body == (web_dir / "index.html").read_bytes(),
-              "no Accept-Encoding -> identity body, byte-identical to web/index.html")
+        expected_index = (web_dir / "index.html").read_bytes().replace(
+            b"<!-- @lc-tracking -->", serve_map.lc_events.tracking_head_html().encode(), 1)
+        check(s == 200 and "Content-Encoding" not in hd and body == expected_index,
+              "no Accept-Encoding -> identity body = web/index.html (+ the inactive tracking config)")
         s, hd, body = raw_get("/api/map-data", {"Accept-Encoding": "gzip", "Cookie": f"ancestry_session={dee.cookie}"})
         parsed_map = json.loads(gzip.decompress(body)) if hd.get("Content-Encoding") == "gzip" else {}
         check(s == 200 and parsed_map.get("markers") and hd.get("Cache-Control") == "no-store"

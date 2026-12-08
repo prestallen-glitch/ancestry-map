@@ -82,7 +82,7 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
   - An **ancestor-generations selector** (2–7, **default 5 = to 3rd great-grandparents**) sets how far back to map.
   - Progress messages show each stage, including `Mapping places (i / n)…`.
   - **Download this map (HTML)** saves a self-contained standalone copy, and **Map another file** starts over.
-  - **Privacy:** your uploaded `.ged` is stored in a private (`0600`) temporary file for your session only (so you can pick another starting person without re-uploading), and the map lives in that session's memory. Both are deleted automatically after **4 hours of inactivity**, when you click **Clear my data** or sign out, or when the server restarts. They're never shared with other visitors. Only public place-name → coordinate lookups are shared and cached.
+  - **Privacy:** Your file is processed, then deleted immediately; we never keep a copy. A `.ged`/`.zip` is parsed in memory; a `.rmtree` (SQLite) is written to a private `0600` temp folder only while it's read and deleted in a `finally` on every path. The records read from it (so you can pick another starting person without re-uploading) and the map live only in that session's memory, cleared after **4 hours of inactivity**, when you click **Clear my data** or sign out, on a new upload, or when the server restarts. While a map builds, the geocoder works from a private temp folder that is deleted when the build ends (or is killed after 30 minutes). They're never shared with other visitors. Only public place-name → coordinate lookups are shared and cached.
   - **Living people are excluded by default** (see *Privacy: living people* below). You can still pick a living starting person (for example yourself) to trace their deceased ancestors; the living person's own birthplace is never plotted. The map shows a subtle note such as "🔒 3 living people excluded for privacy".
   - **Place Health · N**: a read-only audit of the places behind the map (see *Place Health* below).
   - **Privacy Policy** (`/privacy`) and **Terms of Service** (`/terms`) are linked in the panel and the timeline footer. They're rendered from the drafts in `docs/ops/` and still contain `[PLACEHOLDER]` fields for attorney review.
@@ -123,6 +123,10 @@ The same `scripts/serve_map.py` runs as a multi-user website when `HOSTED_MODE=t
 | `PADDLE_API_KEY`, `PADDLE_PRICE_ID`, `PADDLE_CLIENT_TOKEN`, `PADDLE_ENV` | none | Paddle configuration (stub: shows "coming soon" until the Paddle flow is wired). |
 | `POSTER_PREVIEW_UNLOCK_CODE` | none | Enables `POST /api/poster/unlock` with this code (testing/press before checkout is live). Local mode always allows a test unlock. |
 | `DEFAULT_SAMPLE_JSON_GZ_B64` | none | Optional: a gzip-compressed, base64-encoded map JSON that replaces the built-in "Example Family" as the default map every visitor sees (and what **Try sample map** / **Clear my data** return to). Unset, empty or unreadable = the built-in Example Family from `data/sample_ancestry.ged`. See "Swapping the default example map" below. |
+| `EVENT_STATS_KEY` | none | Password for the funnel stats page `/stats` (HTTP Basic auth, any user name) and `GET /api/event-stats`. Unset = both return 404. |
+| `META_PIXEL_ID` | none | Meta Pixel ID (digits only). When set, the Pixel base code is injected into `/` and funnel events fire as Pixel events with shared event IDs. Unset = no `connect.facebook.net` request at all. |
+| `META_CAPI_ACCESS_TOKEN` | none | Meta Conversions API token. Server-side forwarding runs only when **both** this and `META_PIXEL_ID` are set. Optional: `META_TEST_EVENT_CODE`, `META_GRAPH_VERSION` (default `v21.0`). |
+| `GOATCOUNTER_CODE` / `PLAUSIBLE_DOMAIN` | none | Optional cookie-free page analytics (GoatCounter site code, or the Plausible site domain). Off by default. |
 | `POSTER_TOKEN_SECRET` | random per start | HMAC key for short-lived poster download tokens. |
 | `POSTER_PNG_DPI`, `POSTER_PNG_MAX_PIXELS` | `300`, `40000000` | PNG export resolution and the pixel cap that keeps rendering under Render's 512 MB (18×24 → 300 DPI, 24×36 → 210 DPI). |
 
@@ -237,6 +241,16 @@ python3 scripts/build_ancestry_map.py --ids KWZX-DPL,KWZX-DP5,KWZW-543,KWZW-547 
 
 Flags: `--port 8000`, `--host 127.0.0.1`, `--open`, `--no-session-file`.
 
+## Launch funnel, analytics and ad measurement (ops)
+
+- **Landing flow** (`web/landing.js`, `web/landing-land.js`): first visit to `/` shows an animated globe with glowing arcs (generic historic ports and US cities, never real family data; static frame with `prefers-reduced-motion`), the headline "Every family should know where they came from.", one optional **Yes** / skip question, then the Example Family map plays and a **Now see yours** button opens the upload. `?skip=1`, a returning tab, a poster/auth redirect, or a visitor's own uploaded map go straight to the map. `scripts/build_landing_globe.py` regenerates the land outline from the bundled Natural Earth file.
+- **Mobile hand-off**: phones get "Email me a link to finish on my computer" (a `mailto:` link the visitor sends from their own mail app, with `utm_source=mobile_handoff`), **Copy link**, and **Share…** where the browser supports it. Nothing is sent by our server. Server-sent email would need a provider (simplest free option: Resend or Brevo free tier) and is not set up.
+- **Events** (`scripts/lc_events.py`, `POST /api/event`): `landing_view`, `yes_tap`, `sample_played`, `upload_started`, `upload_completed`, `poster_preview`, `poster_19_click`, `purchase`, `handoff_email_click`. Each carries only the event name, a random per-tab session id (sessionStorage), an event id, the page path, the referrer **host**, UTM tags + `fbclid` (first touch per tab), a server-derived device bucket (mobile/tablet/desktop), and for uploads a coarse ancestor-count bucket. Unknown events or fields are rejected; the endpoint sets no cookie and is rate limited with a salted in-memory hash. No IP addresses are logged anywhere by our server (access-log lines no longer include the client address).
+- **Where the numbers live**: each event is one `{"type":"lc_event",...}` JSON line on stdout (search the Render logs for `lc_event`), plus in-memory daily totals at `/stats` (password = `EVENT_STATS_KEY`) that reset on every deploy/restart because the service has no persistent disk. For durable history without paying: export the Render log lines, or add Render's free Postgres (note: Render's free Postgres instances expire after 30 days) or a free external store later.
+- **Meta Pixel / Conversions API**: inactive until `META_PIXEL_ID` (Pixel) and `META_CAPI_ACCESS_TOKEN` (CAPI) are set. CAPI sends event name, event id (dedupes with the Pixel), time, `action_source=website`, the page URL with only UTM params kept, and the visitor's IP + user-agent (required by Meta; forwarded in flight, never stored). No email/phone/name, hashed or not.
+- **Checkout**: the $19 button shows "Checkout opens soon" (and still logs `poster_19_click`) until `STRIPE_SECRET_KEY` + `STRIPE_PRICE_ID` (or Paddle, once its flow is finished) are set; `purchase` fires after the server-verified return.
+- **Sign-ups**: any future free analytics or email-provider sign-up (GoatCounter, Plausible trial, Resend/Brevo) must use Atlas's address `qpbr5arz@mail.grokbot.com`, with the owner's approval. Nothing has been signed up for.
+
 ## Tests
 
 ```bash
@@ -244,6 +258,7 @@ python3 scripts/test_oauth_and_gedcomx.py         # OAuth/PKCE, GEDCOM X parsing
 python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GEDCOM upload, /privacy + /terms, living filter, Place Health, .rmtree upload (163 checks)
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, partial maps, .rmtree parser, legal Markdown (108 checks)
 python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
+python3 scripts/test_launch_funnel.py             # landing flow, anonymous events + /stats, Meta Pixel/CAPI gating (mocked), UTM capture, hand-off, no $39, privacy text
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 

@@ -730,14 +730,18 @@ def parse_gedcom_text(
     max_people: if the ancestor cone is larger, drop whole generations until it fits.
     Raises ValueError for unusable input (no individuals / unknown root).
     """
-    records = parse_lines(text)
-    roots = build_tree(records)
-    people, families = collect_people_and_families(roots)
-    if not people:
-        raise ValueError("No individuals (INDI records) were found. Is this a GEDCOM .ged file?")
+    people, families = read_gedcom_source(text)
     return tree_from_people(people, families, source_name, root_id, max_generations, max_people,
                             exclude_living_people, include_root_birthplace,
                             keep_living_generations=keep_living_generations)
+
+
+def read_gedcom_source(text: str) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Every person/family record in GEDCOM text (in memory; nothing written)."""
+    people, families = collect_people_and_families(build_tree(parse_lines(text)))
+    if not people:
+        raise ValueError("No individuals (INDI records) were found. Is this a GEDCOM .ged file?")
+    return people, families
 
 
 def tree_from_people(

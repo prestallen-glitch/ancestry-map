@@ -489,6 +489,9 @@ def render_standalone(data: dict[str, Any], read_only: bool = False) -> str:
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     html = html.replace("<head>", "<head>\n  <!-- Lineage Compass standalone map export (works offline from file://) -->", 1)
     html = html.replace("<title>Lineage Compass", "<title>Lineage Compass · Saved Map", 1)
+    # The landing flow, funnel events and tracking hooks are for the website only, never a saved file.
+    html = re.sub(r'\s*<script src="landing(?:-land)?\.js"[^>]*></script>', "", html)
+    html = html.replace("<!-- @lc-tracking -->", "")
     html = html.replace('<link rel="stylesheet" href="styles.css">', "<style>\n" + css + "\n</style>")
     inline = (
         "<script>window.__ANCESTRY_MAP_DATA__ = " + payload + ";</script>\n"
