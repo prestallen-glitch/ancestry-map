@@ -595,7 +595,7 @@ def test_server(tmp: Path) -> None:
                   f"{path}: Globe Roots page chrome")
             check("[ENG" not in body and "Ancestry Map" not in body, f"{path}: no internal [ENG] notes or old brand")
         _, _, terms = c.get("/terms")
-        check("$19" in str(terms) and "Launchpad 2Seven LLC, dba Globe Roots" in str(terms), "/terms shows Charter's $19 poster terms")
+        check("$19" in str(terms) and "[ENTITY NAME]" in str(terms), "/terms shows Charter's $19 poster terms")
         _, _, priv = c.get("/privacy")
         check("poster" in str(priv).lower() and "Globe Roots" in str(priv), "/privacy shows the poster/payment updates")
         s, _, cfg = c.get("/api/config")

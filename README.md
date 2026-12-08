@@ -549,7 +549,7 @@ Everything derived from it is computed there:
 | `BRAND_UPPER` | upper-case | poster maker mark, "· PREVIEW" watermark |
 | `BRAND_SLUG` | lower-case, hyphenated | download file names (`…-map.html`, `…-poster-…`) |
 | `BRAND_CAMEL` | words joined | User-Agent product token, `Server:` header |
-| `LEGAL_ENTITY` | separate constant | legal entity in the legal pages, currently "Launchpad 2Seven LLC, dba Globe Roots" |
+| `LEGAL_ENTITY` | separate constant | legal entity in the legal pages, currently the placeholder "[ENTITY NAME]" |
 | `DOMAIN` | separate constant | public address, currently the Render URL `ancestry-map.onrender.com` (no custom domain bought yet); printed on the poster footer and in the legal pages |
 | `SUPPORT_EMAIL` | separate constant | contact address, currently the `[CONTACT_EMAIL]` placeholder until a support mailbox exists |
 

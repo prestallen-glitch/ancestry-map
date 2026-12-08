@@ -52,7 +52,7 @@ def test_units() -> None:
     check(brand.DEFAULT_USER_AGENT.startswith(brand.BRAND_CAMEL + "/"), "default User-Agent uses BRAND_CAMEL")
     check(brand.STANDALONE_FILENAME == f"{brand.BRAND_SLUG}-map.html", "standalone file name uses BRAND_SLUG")
     check(brand.BRAND_NAME == "Globe Roots", "BRAND_NAME is Globe Roots")
-    check(brand.LEGAL_ENTITY == "Launchpad 2Seven LLC, dba Globe Roots", "LEGAL_ENTITY is Launchpad 2Seven LLC, dba Globe Roots")
+    check(brand.LEGAL_ENTITY == "[ENTITY NAME]", "LEGAL_ENTITY is the placeholder [ENTITY NAME]")
     check("lineagecompass" not in (brand.DOMAIN + brand.SITE_URL + brand.SUPPORT_EMAIL).lower()
           and "globeroots" not in brand.DOMAIN.lower(), "DOMAIN/SUPPORT_EMAIL: no unowned domain")
     t = brand.apply_brand('<a href="mailto:{{SUPPORT_EMAIL}}">{{SUPPORT_EMAIL}}</a> {{SITE_URL}}')
@@ -89,6 +89,23 @@ def test_no_hardcoded() -> None:
               f"{doc}: product name via {{{{BRAND}}}}, legal entity via placeholder")
 
 
+def test_no_entity_name() -> None:
+    print("\n[2b] no specific legal-entity name (e.g. 'Launchpad 2Seven') in tracked files")
+    pat = re.compile(r"launch\s*pad", re.I)
+    offenders = []
+    for rel in tracked_files():
+        if Path(rel).name.startswith("test_"):
+            continue
+        try:
+            text = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if pat.search(line):
+                offenders.append(f"{rel}:{i}")
+    check(not offenders, f"no 'Launchpad' in tracked non-test files {offenders[:10]}")
+
+
 def test_served() -> None:
     print("\n[3] served pages show the brand from brand.py")
     from test_hosted_mode import Client, start_server  # noqa: E402
@@ -113,8 +130,10 @@ def test_served() -> None:
             check("lineagecompass" not in body.lower() and "lineage compass" not in body.lower(),
                   f"{path}: no previous name or unowned domain")
             check("mailto:[CONTACT_EMAIL]" not in body, f"{path}: no mailto link to a placeholder")
-        check("TO THE MAXIMUM EXTENT PERMITTED BY LAW, LAUNCHPAD 2SEVEN LLC, DBA GLOBE ROOTS," in pages["/terms"],
-              "/terms: all-caps liability line names LAUNCHPAD 2SEVEN LLC, DBA GLOBE ROOTS")
+        check("TO THE MAXIMUM EXTENT PERMITTED BY LAW, [ENTITY NAME]," in pages["/terms"],
+              "/terms: all-caps liability line uses the [ENTITY NAME] placeholder")
+        for path, body in [("/", page)] + list(pages.items()):
+            check("launchpad" not in body.lower(), f"{path}: no specific legal-entity name")
         s, h, sa = c.get("/api/map-standalone")
         check(s == 200 and f'filename="{brand.STANDALONE_FILENAME}"' in (h.get("Content-Disposition") or "")
               and "window.__BRAND__=" in str(sa) and "{{BRAND" not in str(sa) and "{{LEGAL" not in str(sa), "standalone download branded from brand.py")
@@ -140,6 +159,7 @@ def test_capture_flag() -> None:
 def main() -> int:
     test_units()
     test_no_hardcoded()
+    test_no_entity_name()
     test_served()
     test_capture_flag()
     print(f"\n{PASSED}/{PASSED + FAILED} checks passed")

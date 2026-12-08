@@ -33,7 +33,7 @@ STANDALONE_FILENAME = f"{BRAND_SLUG}-map.html"
 # Placeholders used in static files (web/*.html, web/*.js) and in the legal Markdown sources.
 # apply_brand() replaces them wherever a page is rendered or served, so a rename is a one-line
 # change to BRAND_NAME above. The legal entity is a separate constant.
-LEGAL_ENTITY = "Launchpad 2Seven LLC, dba Globe Roots"
+LEGAL_ENTITY = "[ENTITY NAME]"
 BRAND_PLACEHOLDERS = {
     "{{BRAND}}": BRAND_NAME,
     "{{BRAND_UPPER}}": BRAND_UPPER,
