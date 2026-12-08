@@ -1,11 +1,11 @@
 # Terms of Service — DRAFT FOR ATTORNEY REVIEW
 
-> **DRAFT — NOT LEGAL ADVICE — NOT YET PUBLISHED.** Tailored to Lineage Compass as audited Dec 1, 2026 (GEDCOM upload → in-memory map; FamilySearch OAuth planned) and updated Dec 1, 2026 for **Lineage Compass** branding and the $19 one-time high-resolution digital poster export. Have a Utah attorney review. Replace `[PLACEHOLDERS]`. **[ATTORNEY]** = needs a legal decision.
+> **DRAFT — NOT LEGAL ADVICE — NOT YET PUBLISHED.** Tailored to {{BRAND}} as audited Dec 1, 2026 (GEDCOM upload → in-memory map; FamilySearch OAuth planned) and updated Dec 1, 2026 for **{{BRAND}}** branding and the $19 one-time high-resolution digital poster export. Have a Utah attorney review. Replace `[PLACEHOLDERS]`. **[ATTORNEY]** = needs a legal decision.
 
-**Lineage Compass** is operated by **Lineage Compass, LLC**, a Utah limited liability company ("we", "us", "our"). By using **https://lineagecompass.com** (the "Service") you agree to these Terms and our Privacy Policy. **Effective date: [EFFECTIVE_DATE]**. Contact: [CONTACT_EMAIL].
+**{{BRAND}}** is operated by **{{LEGAL_ENTITY}}**, a Utah limited liability company ("we", "us", "our"). By using **https://lineagecompass.com** (the "Service") you agree to these Terms and our Privacy Policy. **Effective date: [EFFECTIVE_DATE]**. Contact: [CONTACT_EMAIL].
 
 ## 1. The Service
-Lineage Compass turns a family-tree file (GEDCOM) — and, once available, your FamilySearch tree — into an interactive map and timeline of your ancestors' birth and burial places. No account is needed for GEDCOM upload. Optional paid features currently include a **$19 USD one-time high-resolution digital poster export**, described in §8. We may change, limit, or discontinue features at any time. Free features are provided as-is.
+{{BRAND}} turns a family-tree file (GEDCOM) — and, once available, your FamilySearch tree — into an interactive map and timeline of your ancestors' birth and burial places. No account is needed for GEDCOM upload. Optional paid features currently include a **$19 USD one-time high-resolution digital poster export**, described in §8. We may change, limit, or discontinue features at any time. Free features are provided as-is.
 
 ## 2. Eligibility
 You must be at least [13/18] years old and able to form a binding contract. If you purchase a digital poster, you must be at least **[18]** and authorized to use the payment method. If you use the Service for an organization, you represent you can bind it. **[ATTORNEY]**
@@ -35,7 +35,7 @@ The Service relies on third parties that we do not control and that may change, 
 Place locations are **approximate, best-effort matches** from free-text place names; historical, ambiguous, or misspelled places may be mislocated or missing. Maps and posters are for personal genealogy visualization and are **not** evidence, legal, survey, or navigation advice. Verify against sources. Use the free watermarked preview to check spelling, layout, and locations before purchasing.
 
 ## 7. FamilySearch
-- **Independence:** Lineage Compass is an independent product of Lineage Compass, LLC and is **not affiliated with, endorsed by, or sponsored by FamilySearch International** [UNLESS/UNTIL: "…is a FamilySearch Compatible solution*" with the FamilySearch-required disclosure]. "FamilySearch" and related marks belong to their owners.
+- **Independence:** {{BRAND}} is an independent product of {{LEGAL_ENTITY}} and is **not affiliated with, endorsed by, or sponsored by FamilySearch International** [UNLESS/UNTIL: "…is a FamilySearch Compatible solution*" with the FamilySearch-required disclosure]. "FamilySearch" and related marks belong to their owners.
 - **Your account, your permissions:** FamilySearch sign-in uses OAuth; we never receive your FamilySearch password. We read only what your account can see, using a token held in memory for your session (Privacy Policy §7). You must comply with FamilySearch's terms (including its Rights and Use of Information rules) and may import only information you are allowed to use.
 - **Availability and changes:** access depends on FamilySearch's API and our approval status; FamilySearch can change or revoke access at any time without liability to us or you. Features may be disabled, including to comply with FamilySearch requirements (for example, limits on living-person data). Paid poster exports of FamilySearch-derived maps will be offered only if and when permitted under the applicable FamilySearch agreements. **[ATTORNEY/Ops]**
 - FamilySearch is not responsible for the Service and provides no warranty about it. **[ATTORNEY: replace with exact disclosure required by the signed FamilySearch agreements.]**
@@ -48,7 +48,7 @@ The optional high-resolution digital poster export is a **$19 USD one-time purch
 
 A **free watermarked preview** is provided so you can inspect spelling, layout, and locations **before** you pay. Please review the preview carefully; we do not independently proofread names or places from your file.
 
-Checkout is processed by **[PAYMENT_PROCESSOR — e.g., Paddle or Stripe]**. Lineage Compass never sees or stores full payment card numbers. If the processor acts as **Merchant of Record** (for example, Paddle), that company is the legal seller of the digital product for payment and tax purposes, its buyer terms may also apply to the transaction, and it may issue the receipt or tax invoice. If we are the seller of record (for example, Stripe Checkout), Lineage Compass, LLC is the merchant and the processor handles the payment on our behalf.
+Checkout is processed by **[PAYMENT_PROCESSOR — e.g., Paddle or Stripe]**. {{BRAND}} never sees or stores full payment card numbers. If the processor acts as **Merchant of Record** (for example, Paddle), that company is the legal seller of the digital product for payment and tax purposes, its buyer terms may also apply to the transaction, and it may issue the receipt or tax invoice. If we are the seller of record (for example, Stripe Checkout), {{LEGAL_ENTITY}} is the merchant and the processor handles the payment on our behalf.
 
 ### 8.2 Delivery & Session Expiry
 After successful payment, the high-resolution file (**PDF, SVG, and/or PNG**, as offered at checkout) is generated from your **active session** and offered for **immediate download**. Because uploaded GEDCOM data, the in-memory map, and the generated file are **not stored permanently** and are deleted on sign-out/clear, after about **4 hours of inactivity**, or on server restart:
@@ -62,7 +62,7 @@ Delivery is digital only; this purchase does not include physical printing or sh
 ### 8.3 License
 Subject to these Terms and your payment, we grant you a **personal, non-exclusive, non-transferable, non-sublicensable license** to download, copy, and print the purchased poster for **personal, non-commercial use**, including display in your home and gifting printed copies to family.
 
-You may **not**: (a) sell, license, or otherwise commercially exploit the generated poster or derivatives of it (for example, selling prints, offering poster-generation as a service, or including it in a product for sale); (b) remove, obscure, or alter required map-data attribution; or (c) commercially resell, sublicense, or redistribute the underlying map data, geocoding results, or any FamilySearch data. You keep your rights in your own family-tree content. All other rights in the Service, poster templates, and branding are reserved by Lineage Compass, LLC or its licensors.
+You may **not**: (a) sell, license, or otherwise commercially exploit the generated poster or derivatives of it (for example, selling prints, offering poster-generation as a service, or including it in a product for sale); (b) remove, obscure, or alter required map-data attribution; or (c) commercially resell, sublicense, or redistribute the underlying map data, geocoding results, or any FamilySearch data. You keep your rights in your own family-tree content. All other rights in the Service, poster templates, and branding are reserved by {{LEGAL_ENTITY}} or its licensors.
 
 This license does not allow you to use third-party marks (including FamilySearch) except as those owners permit.
 
@@ -80,7 +80,7 @@ Please include your receipt email, transaction ID, approximate purchase time, an
 **[ATTORNEY — EU/UK and other consumer-withdrawal rules:]** If we sell to consumers in the European Union, United Kingdom, or other jurisdictions with a statutory cooling-off / withdrawal right for distance sales, digital-content exceptions usually require **clear consent to immediate performance** and an **acknowledgement that the withdrawal right is lost** once download of the digital content begins. Do not rely on "all sales final" alone. Add the required pre-checkout disclosures and capture consent in the checkout flow (or confirm that the Merchant of Record's checkout already does so in a compliant way) before selling into those markets. Local mandatory consumer rights that cannot be waived remain unaffected.
 
 ## 9. Intellectual property
-The Service, its software, design, poster templates, and branding (excluding your content and third-party material) are owned by Lineage Compass, LLC or its licensors [LICENSE_TERMS]. We grant you a limited, revocable, non-transferable license to use the Service for personal, non-commercial genealogy research, and, if you purchase a poster, the additional license in §8.3. Feedback you send may be used by us without obligation. **Copyright complaints:** [DMCA_AGENT_NAME/EMAIL].
+The Service, its software, design, poster templates, and branding (excluding your content and third-party material) are owned by {{LEGAL_ENTITY}} or its licensors [LICENSE_TERMS]. We grant you a limited, revocable, non-transferable license to use the Service for personal, non-commercial genealogy research, and, if you purchase a poster, the additional license in §8.3. Feedback you send may be used by us without obligation. **Copyright complaints:** [DMCA_AGENT_NAME/EMAIL].
 
 ## 10. Disclaimers
 THE SERVICE IS PROVIDED **"AS IS" AND "AS AVAILABLE"** WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, NON-INFRINGEMENT, AND UNINTERRUPTED OR ERROR-FREE OPERATION. We do not warrant that maps, locations, timelines, or posters are accurate or complete, that third-party services will remain available, or that data will be retained. Some jurisdictions do not allow certain disclaimers; they apply only to the extent permitted. **[ATTORNEY]**
@@ -101,7 +101,7 @@ These Terms are governed by the laws of the **State of Utah**, without regard to
 We may update these Terms; the effective date will change, and we will give notice of material changes [NOTICE_METHOD]. Continued use after changes means acceptance. Changes will not retroactively reduce refund rights already accrued on a completed purchase.
 
 ## 16. General
-Entire agreement; severability; no waiver; assignment (we may assign; you may not without consent); notices by email to [CONTACT_EMAIL] and by posting on the Service. **Contact:** Lineage Compass, LLC, [MAILING_ADDRESS], [CONTACT_EMAIL], https://lineagecompass.com.
+Entire agreement; severability; no waiver; assignment (we may assign; you may not without consent); notices by email to [CONTACT_EMAIL] and by posting on the Service. **Contact:** {{LEGAL_ENTITY}}, [MAILING_ADDRESS], [CONTACT_EMAIL], https://lineagecompass.com.
 
 ---
 ### Open items (delete before publishing)

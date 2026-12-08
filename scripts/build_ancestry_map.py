@@ -61,6 +61,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import geocode_places  # noqa: E402
+import brand  # noqa: E402
 from import_familysearch_json import clean_place, import_familysearch  # noqa: E402
 from parse_gedcom import annotate_living, exclude_living  # noqa: E402
 
@@ -487,8 +488,8 @@ def render_standalone(data: dict[str, Any], read_only: bool = False) -> str:
     if read_only:
         return _render_read_only(html, css, js, tiles_js, data)
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    html = html.replace("<head>", "<head>\n  <!-- Lineage Compass standalone map export (works offline from file://) -->", 1)
-    html = html.replace("<title>Lineage Compass", "<title>Lineage Compass · Saved Map", 1)
+    html = html.replace("<head>", "<head>\n  <!-- " + brand.BRAND_NAME + " standalone map export (works offline from file://) -->", 1)
+    html = html.replace("<title>{{BRAND}}", "<title>{{BRAND}} · Saved Map", 1)
     # The landing flow, funnel events and tracking hooks are for the website only, never a saved file.
     html = re.sub(r'\s*<script src="landing(?:-land)?\.js"[^>]*></script>', "", html)
     html = html.replace("<!-- @lc-tracking -->", "")
@@ -499,13 +500,15 @@ def render_standalone(data: dict[str, Any], read_only: bool = False) -> str:
     )
     html = html.replace('<script src="tiles.js"></script>',
                         "<script>\n" + tiles_js.replace("</script", "<\\/script") + "\n</script>")
-    return html.replace('<script src="app.js"></script>', inline)
+    html = html.replace('<script src="app.js"></script>', inline)
+    html = html.replace("<!-- @brand-js -->", brand.brand_js(), 1)
+    return brand.apply_brand(html)
 
 
 # ---- read-only (frozen snapshot) support
 
 RO_BLOCK = re.compile(r"(?:/\* @ro-skip-start \*/|<!-- @ro-skip-start -->).*?(?:/\* @ro-skip-end \*/|<!-- @ro-skip-end -->)", re.S)
-READ_ONLY_TITLE = "Lineage Compass · Family Map"
+READ_ONLY_TITLE = f"{brand.BRAND_NAME} · Family Map"
 READ_ONLY_ROBOTS = '<meta name="robots" content="noindex, nofollow, noarchive">'
 
 
@@ -692,7 +695,8 @@ def _render_read_only(html: str, css: str, js: str, tiles_js: str, data: dict[st
     inline = ("<script>window.__LC_READ_ONLY__=true;window.__ANCESTRY_MAP_DATA__=" + payload + ";</script>\n"
               "<script>" + js_ro.replace("</script", "<\\/script") + "</script>")
     html = html.replace('<script src="app.js"></script>', inline)
-    return re.sub(r"\n\s*\n+", "\n", html)
+    html = html.replace("<!-- @brand-js -->", brand.brand_js(), 1)
+    return brand.apply_brand(re.sub(r"\n\s*\n+", "\n", html))
 
 
 def main(argv: list[str] | None = None) -> int:

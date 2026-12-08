@@ -7,7 +7,9 @@ compass-rose SVG used in the web header, the favicon, legal pages and printable 
 
 from __future__ import annotations
 
+import json
 import math
+import re
 import urllib.parse
 
 BRAND_NAME = "Lineage Compass"
@@ -15,8 +17,28 @@ TAGLINE = "Find out where you came from."
 DOMAIN = "lineagecompass.com"
 SITE_URL = "https://" + DOMAIN
 SUPPORT_EMAIL = "support@" + DOMAIN
-DEFAULT_USER_AGENT = f"LineageCompass/1.0 (+{SITE_URL}; {SUPPORT_EMAIL})"
-STANDALONE_FILENAME = "lineage-compass-map.html"
+# Derived forms of the name (never edit these; change BRAND_NAME only):
+#   BRAND_UPPER  "LINEAGE COMPASS"  (poster maker mark, watermark)
+#   BRAND_CAMEL  "LineageCompass"   (User-Agent product token)
+#   BRAND_SLUG   "lineage-compass"  (download file names)
+BRAND_UPPER = BRAND_NAME.upper()
+BRAND_CAMEL = "".join(w[:1].upper() + w[1:] for w in BRAND_NAME.split())
+BRAND_SLUG = "-".join(w.lower() for w in BRAND_NAME.split())
+DEFAULT_USER_AGENT = f"{BRAND_CAMEL}/1.0 (+{SITE_URL}; {SUPPORT_EMAIL})"
+STANDALONE_FILENAME = f"{BRAND_SLUG}-map.html"
+
+# Placeholders used in static files (web/*.html, web/*.js) and in the legal Markdown sources.
+# apply_brand() replaces them wherever a page is rendered or served, so a rename is a one-line
+# change to BRAND_NAME above. The legal entity ("Lineage Compass, LLC") is a separate constant.
+LEGAL_ENTITY = "Lineage Compass, LLC"
+BRAND_PLACEHOLDERS = {
+    "{{BRAND}}": BRAND_NAME,
+    "{{BRAND_UPPER}}": BRAND_UPPER,
+    "{{BRAND_CAMEL}}": BRAND_CAMEL,
+    "{{BRAND_SLUG}}": BRAND_SLUG,
+    "{{LEGAL_ENTITY}}": LEGAL_ENTITY,
+    "{{LEGAL_ENTITY_UPPER}}": LEGAL_ENTITY.upper(),
+}
 COPYRIGHT_YEAR = 2026
 
 
@@ -89,3 +111,19 @@ def favicon_data_uri() -> str:
 
 if __name__ == "__main__":
     print(compass_svg(256))
+
+
+def apply_brand(text: str) -> str:
+    """Replace the {{BRAND*}} / {{LEGAL_ENTITY*}} placeholders in page text with the current brand."""
+    if "{{" not in text:
+        return text
+    for token, value in BRAND_PLACEHOLDERS.items():
+        text = text.replace(token, value)
+    return text
+
+
+def brand_js() -> str:
+    """The JS mirror of the brand (injected into index.html as window.__BRAND__)."""
+    data = {"name": BRAND_NAME, "upper": BRAND_UPPER, "slug": BRAND_SLUG, "camel": BRAND_CAMEL,
+            "tagline": TAGLINE, "domain": DOMAIN, "supportEmail": SUPPORT_EMAIL}
+    return "<script>window.__BRAND__=" + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + ";</script>"

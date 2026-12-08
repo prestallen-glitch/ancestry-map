@@ -1,4 +1,4 @@
-# Render Blueprint for Lineage Compass (service name stays "ancestry-map"): New + > Blueprint > pick this repo.
+# Render Blueprint for this app (brand: scripts/brand.py) (service name stays "ancestry-map"): New + > Blueprint > pick this repo.
 # Sessions live in memory, so keep exactly one instance.
 services:
   - type: web

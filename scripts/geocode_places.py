@@ -30,7 +30,7 @@ import lineage_branches  # noqa: E402
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from brand import DEFAULT_USER_AGENT, SITE_URL  # noqa: E402
+from brand import BRAND_CAMEL, DEFAULT_USER_AGENT, SITE_URL  # noqa: E402
 # Hosted deployments should point NOMINATIM_URL at their own / a commercial
 # Nominatim-compatible endpoint, and set NOMINATIM_USER_AGENT with a contact.
 NOMINATIM_URL = os.environ.get("NOMINATIM_URL") or "https://nominatim.openstreetmap.org/search"
@@ -38,7 +38,7 @@ FALLBACK_URL = os.environ.get("GEOCODE_FALLBACK_URL") or "https://geocoding-api.
 # Nominatim's usage policy requires a User-Agent that identifies the application (stock
 # library agents are refused); a contact URL/email is strongly recommended. Hosted sites set
 # NOMINATIM_USER_AGENT to override the default
-# "LineageCompass/1.0 (+https://lineagecompass.com; support@lineagecompass.com)";
+# "<brand> (+https://lineagecompass.com; support@lineagecompass.com)";
 # GEOCODE_CONTACT_EMAIL swaps just the contact address.
 def default_user_agent() -> str:
     explicit = (os.environ.get("NOMINATIM_USER_AGENT") or "").strip()
@@ -46,7 +46,7 @@ def default_user_agent() -> str:
         return explicit
     contact = (os.environ.get("GEOCODE_CONTACT_EMAIL") or "").strip()
     if contact:
-        return f"LineageCompass/1.0 (+{SITE_URL}; {contact})"
+        return f"{BRAND_CAMEL}/1.0 (+{SITE_URL}; {contact})"
     return DEFAULT_USER_AGENT
 
 

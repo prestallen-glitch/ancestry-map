@@ -1,4 +1,4 @@
-# Lineage Compass (repo: ancestry-map) - hosted multi-user website
+# this app (brand: scripts/brand.py) (repo: ancestry-map) - hosted multi-user website
 #   docker build -t ancestry-map .
 #   docker run -p 8000:8000 -e PUBLIC_BASE_URL=http://localhost:8000 ancestry-map
 FROM python:3.12-slim

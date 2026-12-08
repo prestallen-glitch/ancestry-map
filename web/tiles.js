@@ -1,4 +1,4 @@
-/* Lineage Compass: pick the Leaflet basemap tiles from the server's public tileConfig. */
+/* Brand: pick the Leaflet basemap tiles from the server's public tileConfig. */
 (function (root) {
   "use strict";
 

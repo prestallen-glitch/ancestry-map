@@ -3,8 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lineage Compass · Find out where you came from.</title>
-  <meta name="description" content="Lineage Compass maps where your ancestors were born, and how your family moved over time. Find out where you came from.">
+  <title>{{BRAND}} · Find out where you came from.</title>
+  <meta name="description" content="{{BRAND}} maps where your ancestors were born, and how your family moved over time. Find out where you came from.">
+  <!-- Open Graph / link previews (no URL or image tag). Brand comes from scripts/brand.py ({{BRAND}}). -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{BRAND}}">
+  <meta property="og:title" content="{{BRAND}} · Find out where you came from.">
+  <meta property="og:description" content="{{BRAND}} maps where your ancestors were born, and how your family moved over time. Find out where you came from.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{BRAND}} · Find out where you came from.">
+  <meta name="application-name" content="{{BRAND}}">
+  <!-- @brand-js -->
+  <!-- ?capture=1: ad-clip capture mode (scripts/capture_ad_clip.py): no menus, buttons, brand or logo. -->
+  <script>try{if(new URLSearchParams(location.search).get("capture")==="1")document.documentElement.classList.add("lc-capture")}catch(e){}</script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22 width=%2264%22 height=%2264%22%3E%3Cg class=%22compass-rose%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2229.44%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%221.15%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2225.32%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%220.53%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2210.01%22 fill=%22none%22 stroke=%22#d4b26a%22 stroke-width=%220.71%22/%3E%3Cpath d=%22M44.49 19.51L32 32L32 28.17Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 19.51L32 32L35.83 32Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 44.49L32 32L35.83 32Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M44.49 44.49L32 32L32 35.83Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 44.49L32 32L32 35.83Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 44.49L32 32L28.17 32Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 19.51L32 32L28.17 32Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M19.51 19.51L32 32L32 28.17Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 3.44L32 32L28.46 28.46Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 3.44L32 32L35.54 28.46Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M60.56 32L32 32L35.54 28.46Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M60.56 32L32 32L35.54 35.54Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 60.56L32 32L35.54 35.54Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M32 60.56L32 32L28.46 35.54Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M3.44 32L32 32L28.46 35.54Z%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M3.44 32L32 32L28.46 28.46Z%22 fill=%22#1b1713%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22 stroke-linejoin=%22round%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%222.21%22 fill=%22#d4b26a%22 stroke=%22#d4b26a%22 stroke-width=%220.44%22/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +34,7 @@
         <svg class="brand-mark" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44"><g class="compass-rose"><circle cx="22" cy="22" r="20.24" fill="none" stroke="#d4b26a" stroke-width="0.79"/><circle cx="22" cy="22" r="17.41" fill="none" stroke="#d4b26a" stroke-width="0.36"/><path d="M22 4.59L22 1.76M23.87 2.97L23.98 1.86M25.59 3.94L25.95 2.15M27.55 3.7L27.88 2.63M29.05 4.98L29.75 3.3M31.02 5.13L31.54 4.15M32.23 6.69L33.24 5.17M34.13 7.21L34.84 6.35M34.31 9.69L36.31 7.69M36.79 9.87L37.65 9.16M37.31 11.77L38.83 10.76M38.87 12.98L39.85 12.46M39.02 14.95L40.7 14.25M40.3 16.45L41.37 16.12M40.06 18.41L41.85 18.05M41.03 20.13L42.14 20.02M39.41 22L42.24 22M41.03 23.87L42.14 23.98M40.06 25.59L41.85 25.95M40.3 27.55L41.37 27.88M39.02 29.05L40.7 29.75M38.87 31.02L39.85 31.54M37.31 32.23L38.83 33.24M36.79 34.13L37.65 34.84M34.31 34.31L36.31 36.31M34.13 36.79L34.84 37.65M32.23 37.31L33.24 38.83M31.02 38.87L31.54 39.85M29.05 39.02L29.75 40.7M27.55 40.3L27.88 41.37M25.59 40.06L25.95 41.85M23.87 41.03L23.98 42.14M22 39.41L22 42.24M20.13 41.03L20.02 42.14M18.41 40.06L18.05 41.85M16.45 40.3L16.12 41.37M14.95 39.02L14.25 40.7M12.98 38.87L12.46 39.85M11.77 37.31L10.76 38.83M9.87 36.79L9.16 37.65M9.69 34.31L7.69 36.31M7.21 34.13L6.35 34.84M6.69 32.23L5.17 33.24M5.13 31.02L4.15 31.54M4.98 29.05L3.3 29.75M3.7 27.55L2.63 27.88M3.94 25.59L2.15 25.95M2.97 23.87L1.86 23.98M4.59 22L1.76 22M2.97 20.13L1.86 20.02M3.94 18.41L2.15 18.05M3.7 16.45L2.63 16.12M4.98 14.95L3.3 14.25M5.13 12.98L4.15 12.46M6.69 11.77L5.17 10.76M7.21 9.87L6.35 9.16M9.69 9.69L7.69 7.69M9.87 7.21L9.16 6.35M11.77 6.69L10.76 5.17M12.98 5.13L12.46 4.15M14.95 4.98L14.25 3.3M16.45 3.7L16.12 2.63M18.41 3.94L18.05 2.15M20.13 2.97L20.02 1.86" stroke="#d4b26a" stroke-width="0.33" fill="none"/><circle cx="22" cy="22" r="6.88" fill="none" stroke="#d4b26a" stroke-width="0.49"/><path d="M30.59 13.41L22 22L22 19.37Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M30.59 13.41L22 22L24.63 22Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M30.59 30.59L22 22L24.63 22Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M30.59 30.59L22 22L22 24.63Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 30.59L22 22L22 24.63Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 30.59L22 22L19.37 22Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 13.41L22 22L19.37 22Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M13.41 13.41L22 22L22 19.37Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 2.37L22 22L19.57 19.57Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 2.37L22 22L24.43 19.57Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M41.63 22L22 22L24.43 19.57Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M41.63 22L22 22L24.43 24.43Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 41.63L22 22L24.43 24.43Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M22 41.63L22 22L19.57 24.43Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M2.37 22L22 22L19.57 24.43Z" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><path d="M2.37 22L22 22L19.57 19.57Z" fill="#1b1713" stroke="#d4b26a" stroke-width="0.3" stroke-linejoin="round"/><circle cx="22" cy="22" r="1.52" fill="#d4b26a" stroke="#d4b26a" stroke-width="0.3"/></g></svg>
         <div class="brand-text">
           <p class="eyebrow">Family atlas</p>
-          <h1>Lineage Compass</h1>
+          <h1>{{BRAND}}</h1>
         </div>
       </div>
       <p class="tagline"><em class="tagline-lead">Find out where you came from.</em> <span class="tagline-rest">Birthplaces and the paths between them.</span></p>
@@ -53,7 +64,7 @@
     <section id="landing" class="landing" aria-labelledby="landing-title" hidden>
       <canvas id="landing-globe" class="landing-globe" aria-hidden="true"></canvas>
       <div class="landing-copy">
-        <p class="landing-eyebrow">Lineage Compass</p>
+        <p class="landing-eyebrow">{{BRAND}}</p>
         <h2 id="landing-title" class="landing-title">Every family should know where they came from.</h2>
         <p class="landing-hook">Do you know where your great-great-grandparents were born?</p>
         <div id="landing-ask" class="landing-ask">
@@ -215,7 +226,7 @@
                 <li>Choose <strong>Me</strong> or <strong>The FamilySearch person with this ID</strong>. We strongly recommend starting with <strong>4 generations of ancestors</strong> and <strong>0 descendants</strong> for a fast first map (downloads in about a minute). Then click <strong>Import</strong>.</li>
                 <li>Once the download finishes, <strong>drop the <code>.rmtree</code> file RootsMagic saved straight here</strong> (no export needed). Or, if you prefer, click <strong>File</strong> → <strong>Export Data</strong> → <strong>GEDCOM File</strong> and drop the <code>.ged</code> file instead.</li>
               </ol>
-              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. Lineage Compass automatically filters down to your direct ancestors once you upload, and shows 5 ancestor generations (to 3rd great-grandparents) of whatever your file holds (change it any time).</p>
+              <p class="guide-note"><strong>Note:</strong> RootsMagic also downloads every ancestor’s siblings, so 6+ generations can pull 700–1,000+ people and take 10+ minutes. {{BRAND}} automatically filters down to your direct ancestors once you upload, and shows 5 ancestor generations (to 3rd great-grandparents) of whatever your file holds (change it any time).</p>
               <p class="guide-src">Steps from <a href="https://www.rootsmagic.com/familysearch/download-tree" target="_blank" rel="noopener noreferrer">RootsMagic’s FamilySearch guide</a>.</p>
             </div>
             <div id="panel-anc" class="guide-panel" role="tabpanel" aria-labelledby="tab-anc" hidden>
@@ -257,7 +268,7 @@
           <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
           <span aria-hidden="true">·</span>
           <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
-          <span class="legal-copy">© 2026 Lineage Compass · <a href="mailto:support@lineagecompass.com">support@lineagecompass.com</a></span>
+          <span class="legal-copy">© 2026 {{BRAND}} · <a href="mailto:support@lineagecompass.com">support@lineagecompass.com</a></span>
         </nav>
       </div>
     </aside>
@@ -435,7 +446,7 @@
           <span id="label-end" class="slider-end">Earliest</span>
         </div>
         <p class="slider-caption"><span class="slider-hint">Drag right or press Play to travel back in time from you, generation by generation.</span>
-          <span class="legal-links footer-legal"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/refund" target="_blank" rel="noopener">Refunds</a> · <span class="footer-copy">© 2026 Lineage Compass</span></span></p>
+          <span class="legal-links footer-legal"><span class="footer-legal-text"><a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/refund" target="_blank" rel="noopener">Refunds</a> · <span class="footer-copy">© 2026 {{BRAND}}</span></span></span></p>
       </div>
     </footer>
   </div>

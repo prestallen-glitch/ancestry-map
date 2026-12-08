@@ -1,4 +1,4 @@
-"""Anonymous, first-party funnel events for Lineage Compass (stdlib only).
+"""Anonymous, first-party funnel events (stdlib only).
 
 POST /api/event accepts a tiny allow-listed JSON body and:
   * writes ONE structured JSON line to stdout (so history survives in the host's logs),
@@ -33,6 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Callable, Mapping
+import brand  # noqa: E402
 
 FUNNEL = ("landing_view", "yes_tap", "sample_played", "upload_started", "upload_completed",
           "poster_preview", "poster_19_click", "purchase")
@@ -254,7 +255,7 @@ def stats_html(snap: Mapping[str, Any]) -> str:
         return f"<h2>{html.escape(title)}</h2><table><tr><th>{html.escape(label)}</th>{head}</tr>{body}</table>"
 
     return ("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='robots' content='noindex, nofollow, noarchive'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'><title>Lineage Compass · Funnel stats</title>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><title>" + html.escape(brand.BRAND_NAME) + " · Funnel stats</title>"
             "<style>body{font-family:system-ui;background:#12100e;color:#f3ead8;padding:24px;max-width:1200px;margin:auto}"
             "table{border-collapse:collapse;width:100%;margin:8px 0 28px;font-size:14px}"
             "th,td{border:1px solid rgba(239,230,212,.18);padding:6px 8px;text-align:right}"

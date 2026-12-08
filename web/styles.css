@@ -1675,7 +1675,7 @@ body {
   }
 }
 
-/* ---------- Lineage Compass brand ---------- */
+/* ---------- Brand ---------- */
 .top-bar .brand {
   display: flex;
   align-items: center;
@@ -3208,3 +3208,36 @@ body.landing-open { overflow: hidden; }
 .poster-soon { display: block; font-size: 0.72rem; font-weight: 500; opacity: 0.8; text-transform: none; letter-spacing: 0; }
 .landing-legal { margin: 8px 0 0; font-size: 0.78rem; color: var(--stone); }
 .landing-legal a { color: var(--cream-dim); }
+
+/* ---------- Ad-clip capture mode (?capture=1, scripts/capture_ad_clip.py) ----------
+   Shows only the map, the timeline readout and the license-required map-tile / geocoder
+   attribution. Hides every menu, button, overlay, the brand title and logo, the footer
+   copyright that names the brand, and the landing globe. */
+html.lc-capture .top-bar,
+html.lc-capture .start-panel,
+html.lc-capture .start-backdrop,
+html.lc-capture .example-banner,
+html.lc-capture .side-panel,
+html.lc-capture .filter-panel,
+html.lc-capture .timeline-controls,
+html.lc-capture .slider-wrap,
+html.lc-capture .slider-hint,
+html.lc-capture .footer-legal-text,
+html.lc-capture .panel-legal,
+html.lc-capture .poster-btn,
+html.lc-capture .ph-pill,
+html.lc-capture .see-yours,
+html.lc-capture .landing,
+html.lc-capture .leaflet-control-zoom,
+html.lc-capture #map-toast,
+html.lc-capture #map-summary,
+html.lc-capture #person-card,
+html.lc-capture #living-editor { display: none !important; }
+html.lc-capture .timeline { justify-content: center; }
+html.lc-capture .year-readout { text-align: center; }
+html.lc-capture .slider-caption { justify-content: center; text-align: center; }
+/* Phones: Leaflet's attribution strip is hidden and the geocoder credit lives in the footer line.
+   In capture mode show that credit alone (the brand copyright next to it stays hidden). */
+@media (max-width: 860px) {
+  html.lc-capture #geocode-credit { display: inline; }
+}

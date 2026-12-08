@@ -1,4 +1,4 @@
-"""Family-line (branch) tagging for Lineage Compass maps.
+"""Family-line (branch) tagging for the family maps.
 
 Every person gets:
   side       "root" (the starting person), "paternal", "maternal", "both" (pedigree collapse)

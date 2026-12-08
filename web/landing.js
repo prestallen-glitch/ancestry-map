@@ -1,4 +1,4 @@
-/* Lineage Compass: landing flow, mobile hand-off and anonymous funnel events.
+/* Brand: landing flow, mobile hand-off and anonymous funnel events.
  *
  * Events carry ONLY: event name, an anonymous random session id (sessionStorage, no cookies),
  * an event id (dedupes Meta Pixel + Conversions API when those are switched on), the page path,
@@ -119,9 +119,10 @@
 
   function bindHandoff() {
     const url = handoffUrl();
-    const subject = "Finish my Lineage Compass family map";
+    const brandName = (window.__BRAND__ && window.__BRAND__.name) || "";
+    const subject = brandName ? "Finish my " + brandName + " family map" : "Finish my family map";
     const body = "Open this on the computer that has your family-tree file (.ged, .zip or .rmtree):\n\n" + url +
-      "\n\nLineage Compass maps where your ancestors were born. Free to try. Your file is processed, then deleted immediately; we never keep a copy.";
+      "\n\n" + (brandName ? brandName + " maps" : "Maps") + " where your ancestors were born. Free to try. Your file is processed, then deleted immediately; we never keep a copy.";
     const mailto = "mailto:?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
     Array.prototype.forEach.call(document.querySelectorAll("[data-handoff]"), function (box) {
       const status = box.querySelector("[data-handoff-status]");
@@ -364,7 +365,7 @@
     const params = new URLSearchParams(window.location.search);
     if (window.location.pathname !== "/" && window.location.pathname !== "/index.html") return false;
     if (window.__ANCESTRY_MAP_DATA__ || window.__LC_READ_ONLY__) return false;
-    if (params.get("skip") === "1" || params.has("poster") || params.has("auth") || params.has("auth_error")) return false;
+    if (params.get("skip") === "1" || params.get("capture") === "1" || params.has("poster") || params.has("auth") || params.has("auth_error")) return false;
     if (ss && ss.getItem("lc-landed")) return false;
     return true;
   }

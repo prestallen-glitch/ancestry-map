@@ -1,4 +1,4 @@
-Natural Earth basemap used for Lineage Compass printable posters
+Natural Earth basemap used for this app (brand: scripts/brand.py) printable posters
 ================================================================
 
 File:    data/natural_earth_land.geojson  (~1 MB)

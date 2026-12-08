@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lineage Compass web app (repo: ancestry-map): map UI + build API + FamilySearch sign-in + GEDCOM upload.
+"""Brand web app (repo: ancestry-map): map UI + build API + FamilySearch sign-in + GEDCOM upload.
 
 Two modes, one file, pure Python 3 standard library:
 
@@ -1047,13 +1047,14 @@ STATIC_ASSETS = {"index.html": "text/html; charset=utf-8", "app.js": "applicatio
                  "landing-land.js": "application/javascript; charset=utf-8"}
 _static_cache: dict[str, tuple[Any, str, bytes, bytes]] = {}
 TRACKING_MARKER = "<!-- @lc-tracking -->"
+BRAND_JS_MARKER = "<!-- @brand-js -->"
 # Anonymous funnel events (POST /api/event): stdout JSON lines + in-memory counters; optional Meta CAPI.
 EVENTS = lc_events.EventRecorder()
 _stats_fail: list[float] = []
 
 
 class Handler(SimpleHTTPRequestHandler):
-    server_version = "LineageCompass/3"
+    server_version = f"{brand.BRAND_CAMEL}/3"
     sys_version = ""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -1118,6 +1119,9 @@ class Handler(SimpleHTTPRequestHandler):
             raw = file.read_bytes()
             if name == "index.html":
                 raw = raw.replace(TRACKING_MARKER.encode(), tracking.encode(), 1)
+                raw = raw.replace(BRAND_JS_MARKER.encode(), brand.brand_js().encode("utf-8"), 1)
+            if name.endswith((".html", ".js")):
+                raw = brand.apply_brand(raw.decode("utf-8")).encode("utf-8")  # {{BRAND}} -> brand.BRAND_NAME
             cached = (stamp, '"%s"' % hashlib.sha1(raw).hexdigest()[:20], raw, gzip.compress(raw, 9))
             _static_cache[name] = cached
         _, etag, raw, gz = cached
@@ -1372,7 +1376,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _legal_page(self, path: str) -> None:
         title, doc = LEGAL_PAGES[path]
         try:
-            text = doc.read_text(encoding="utf-8")
+            text = brand.apply_brand(doc.read_text(encoding="utf-8"))  # {{BRAND}} / {{LEGAL_ENTITY}} from brand.py
         except OSError:
             self._send_bytes(page(title, "This page is not available yet."), "text/html; charset=utf-8", 404)
             return
@@ -1567,7 +1571,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         svg = poster_renderer.render_svg(data, opts, watermarked=True)
         self._send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8",
-                         extra={"Content-Disposition": f'inline; filename="lineage-compass-preview-{opts["size"]}.svg"',
+                         extra={"Content-Disposition": f'inline; filename="{brand.BRAND_SLUG}-preview-{opts["size"]}.svg"',
                                 "X-Poster-Watermarked": "true"})
 
     def _poster_export(self, v: Visitor, payload: dict[str, Any]) -> None:
@@ -1690,7 +1694,7 @@ class Handler(SimpleHTTPRequestHandler):
         body = b"Password required."
         self.send_response(401)
         if basic:
-            self.send_header("WWW-Authenticate", 'Basic realm="Lineage Compass stats", charset="UTF-8"')
+            self.send_header("WWW-Authenticate", f'Basic realm="{brand.BRAND_NAME} stats", charset="UTF-8"')
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         self.send_header("Content-Length", str(len(body)))
@@ -2131,7 +2135,7 @@ def ensure_local_dataset() -> None:
 def main() -> int:
     global LOCAL, JOB_SLOTS
     is_hosted = _env_bool("HOSTED_MODE")
-    parser = argparse.ArgumentParser(description="Lineage Compass web app (local or hosted).")
+    parser = argparse.ArgumentParser(description=f"{brand.BRAND_NAME} web app (local or hosted).")
     parser.add_argument("--port", type=int,
                         default=int(os.environ.get("PORT") or os.environ.get("ANCESTRY_MAP_PORT") or 8000))
     parser.add_argument("--host", default=os.environ.get("HOST") or ("0.0.0.0" if is_hosted else "127.0.0.1"),

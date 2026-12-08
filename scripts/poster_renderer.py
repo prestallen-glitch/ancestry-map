@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lineage Compass printable poster renderer (stdlib only; PNG/PDF via rsvg-convert).
+"""Printable poster renderer (stdlib only; PNG/PDF via rsvg-convert).
 
 Draws a portrait print poster (18x24 or 24x36 inches) as SVG straight from a map JSON
 (the same living-excluded data the web map uses):
@@ -10,8 +10,8 @@ Draws a portrait print poster (18x24 or 24x36 inches) as SVG straight from a map
     (great-circle for long hops, gentle Bezier for short ones), birth/burial pins and
     collision-free place callouts;
   * title block, date span, summary line, generation legend, register of places,
-    compass-rose emblem and a small Lineage Compass maker mark;
-  * optional diagonal "LINEAGE COMPASS · PREVIEW" watermark for the free preview.
+    compass-rose emblem and a small brand maker mark;
+  * optional diagonal brand-name "· PREVIEW" watermark for the free preview.
 
 Exports: svg (text converted to outlines by rsvg-convert, so it's font-independent),
 png (DPI capped by POSTER_PNG_MAX_PIXELS so Render's 512 MB tier never runs out of
@@ -1013,7 +1013,7 @@ def export(data: dict[str, Any], opts: dict[str, Any] | None, fmt: str, watermar
     body = convert(svg, fmt, o["size"], dpi)
     ctype = {"svg": "image/svg+xml", "png": "image/png", "pdf": "application/pdf"}[fmt]
     slug = re.sub(r"[^a-z0-9]+", "-", o["title"].lower()).strip("-")[:40] or "family"
-    return body, ctype, f"lineage-compass-poster-{slug}-{o['size']}.{fmt}"
+    return body, ctype, f"{brand.BRAND_SLUG}-poster-{slug}-{o['size']}.{fmt}"
 
 
 def catalog() -> dict[str, Any]:
@@ -1029,7 +1029,7 @@ def catalog() -> dict[str, Any]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Render a Lineage Compass poster from a map JSON.")
+    ap = argparse.ArgumentParser(description="Render a brand poster from a map JSON.")
     ap.add_argument("map_json")
     ap.add_argument("output", help="output path (.svg, .png or .pdf)")
     ap.add_argument("--size", default=DEFAULT_SIZE, choices=list(SIZES))

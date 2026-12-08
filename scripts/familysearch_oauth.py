@@ -47,6 +47,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -55,6 +56,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import brand  # noqa: E402
 
 ENVIRONMENTS: dict[str, dict[str, str]] = {
     "production": {
@@ -74,7 +78,7 @@ ENVIRONMENTS: dict[str, dict[str, str]] = {
 AUTHORIZE_PATH = "/cis-web/oauth2/v3/authorization"
 TOKEN_PATH = "/cis-web/oauth2/v3/token"
 ACCEPT = "application/x-fs-v1+json"
-USER_AGENT = "LineageCompass/2.0 (genealogy map; +https://lineagecompass.com; python-urllib)"
+USER_AGENT = f"{brand.BRAND_CAMEL}/2.0 (genealogy map; +{brand.SITE_URL}; python-urllib)"
 MAX_ANCESTRY_GENERATIONS = 8  # FamilySearch limit per ancestry request
 TOKEN_MAX_AGE = 24 * 3600
 PENDING_TTL = 10 * 60

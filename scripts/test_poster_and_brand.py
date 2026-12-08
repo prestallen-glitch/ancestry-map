@@ -130,7 +130,7 @@ def anchor_poster_map(include_root_birthplace: bool) -> dict:
 
 def test_brand_static() -> None:
     print("\n[1] Lineage Compass brand (static files)", flush=True)
-    html = (PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    html = brand.apply_brand((PROJECT_ROOT / "web" / "index.html").read_text(encoding="utf-8"))
     check("<title>Lineage Compass" in html and "<h1>Lineage Compass</h1>" in html, "index.html title + hero say Lineage Compass")
     check("Find out where you came from." in html, "tagline on the page")
     check(re.search(r'<link rel="icon" type="image/svg\+xml" href="data:image/svg\+xml,', html) is not None,

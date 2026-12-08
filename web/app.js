@@ -1,4 +1,4 @@
-/* Lineage Compass: a Leaflet map of where your ancestors were born, unfolding backward in time from you. */
+/* Brand: a Leaflet map of where your ancestors were born, unfolding backward in time from you. */
 (function () {
   "use strict";
 
@@ -2971,7 +2971,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = filenameFrom(response.headers.get("Content-Disposition"), "lineage-compass-poster." + format);
+      a.download = filenameFrom(response.headers.get("Content-Disposition"), ((window.__BRAND__ && window.__BRAND__.slug) || "poster") + "-poster." + format);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -3146,6 +3146,30 @@
         return true;
       },
       isPlaying: function () { return !!state.playing; },
+      // Ad-clip capture (?capture=1): zoom/centre so the basemap fills the whole frame (no dark
+      // bands above or below the world), centred on the ancestors' birthplaces.
+      captureFill: function () {
+        if (!map) return false;
+        map.invalidateSize({ animate: false });
+        const size = map.getSize();
+        const world = L.CRS.EPSG3857;
+        let z = 0;
+        // Whole zoom levels only: fractional zooms scale the tiles and show seams between them.
+        for (let k = 0; k <= 8; k += 1) {
+          const span = Math.abs(world.latLngToPoint(L.latLng(-85.0511, 0), k).y - world.latLngToPoint(L.latLng(85.0511, 0), k).y);
+          const wide = world.latLngToPoint(L.latLng(0, 180), k).x - world.latLngToPoint(L.latLng(0, -180), k).x;
+          if (span >= size.y && wide >= size.x) { z = k; break; }
+        }
+        const pts = [];
+        state.items.birth.forEach(function (item) { pts.push(item.layer.getLatLng()); });
+        const c = pts.length ? L.latLngBounds(pts).getCenter() : L.latLng(30, -30);
+        const cp = world.latLngToPoint(c, z);
+        const top = world.latLngToPoint(L.latLng(85.0511, 0), z).y;
+        const bottom = world.latLngToPoint(L.latLng(-85.0511, 0), z).y;
+        const y = Math.min(Math.max(cp.y, top + size.y / 2), bottom - size.y / 2);
+        map.setView(world.pointToLatLng(L.point(cp.x, y), z), z, { animate: false });
+        return true;
+      },
       openUpload: function () {
         stopPlayback();
         setPanelCollapsed(false, false);

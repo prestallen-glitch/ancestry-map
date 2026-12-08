@@ -1,8 +1,8 @@
 # Privacy Policy — DRAFT FOR ATTORNEY REVIEW
 
-> **DRAFT — NOT LEGAL ADVICE — NOT YET PUBLISHED.** Written from the code as audited on Dec 1, 2026 (`scripts/serve_map.py`, `geocode_places.py`, `familysearch_oauth.py`, `web/index.html`, `web/app.js`) and updated Dec 1, 2026 for **Lineage Compass** branding and the $19 one-time digital poster export, and on Dec 8, 2026 for the launch landing page, anonymous usage events, and optional (off by default) Meta Pixel / Conversions API. Have a Utah attorney review before publishing. Replace every `[PLACEHOLDER]`. Items marked **[ATTORNEY]** need a legal decision; **[ENG]** means the product should change or be verified before this text is true.
+> **DRAFT — NOT LEGAL ADVICE — NOT YET PUBLISHED.** Written from the code as audited on Dec 1, 2026 (`scripts/serve_map.py`, `geocode_places.py`, `familysearch_oauth.py`, `web/index.html`, `web/app.js`) and updated Dec 1, 2026 for **{{BRAND}}** branding and the $19 one-time digital poster export, and on Dec 8, 2026 for the launch landing page, anonymous usage events, and optional (off by default) Meta Pixel / Conversions API. Have a Utah attorney review before publishing. Replace every `[PLACEHOLDER]`. Items marked **[ATTORNEY]** need a legal decision; **[ENG]** means the product should change or be verified before this text is true.
 
-**Lineage Compass** ("the Service") is operated by **Lineage Compass, LLC**, a Utah limited liability company ("we", "us", "our"), at **https://lineagecompass.com**.
+**{{BRAND}}** ("the Service") is operated by **{{LEGAL_ENTITY}}**, a Utah limited liability company ("we", "us", "our"), at **https://lineagecompass.com**.
 **Effective date:** [EFFECTIVE_DATE] · **Contact:** [CONTACT_EMAIL] · **Mailing address:** [MAILING_ADDRESS]
 
 ## 1. Summary
@@ -48,7 +48,7 @@ Free use of the Service does **not** require your name, email, or payment detail
 - **Anonymous session ID and campaign tags:** when you open the site, the page makes a random session ID (not linked to you, your device, or your tree) and remembers any campaign tags in the link you followed (UTM tags such as `utm_source` / `utm_campaign`, and Facebook's `fbclid`) so the anonymous usage events in §5.5 can be grouped by visit and by campaign.
 - **Browser storage (not cookies):** the page keeps that random session ID, the campaign tags from the link you arrived on (UTM tags / `fbclid`) and the referring site's domain in your browser's **sessionStorage**, which is cleared when you close the tab; it is used only for the anonymous usage events above. Shared family-map links may also save details you type into that map in your own browser's localStorage, which never leaves your device except for place-name lookups.
 - **If Meta ad measurement is turned on** (§5.5), Meta's Pixel script may set Meta's own first-party cookie (`_fbp`) and read Meta cookies under Meta's policies. It is off by default.
-- If you start a purchase, checkout takes place on pages operated by **[PAYMENT_PROCESSOR — e.g., Paddle or Stripe]**, which may set its own cookies (for example, to complete payment, prevent fraud, or remember checkout state) under that processor's policy. Those cookies are not set by Lineage Compass for advertising.
+- If you start a purchase, checkout takes place on pages operated by **[PAYMENT_PROCESSOR — e.g., Paddle or Stripe]**, which may set its own cookies (for example, to complete payment, prevent fraud, or remember checkout state) under that processor's policy. Those cookies are not set by {{BRAND}} for advertising.
 - Because your browser loads resources directly from third parties (§5), those parties see your IP address and browser details.
 
 ## 5. Third-party services
@@ -85,19 +85,19 @@ Digital poster purchases are processed by **[PAYMENT_PROCESSOR — e.g., Paddle 
 - **"Email me a link":** on phones, the button opens **your own** email app with a link to this site so you can finish on a computer. We do not send that email or see the address you send it to.
 
 ## 6. Payments & Digital Purchases
-Lineage Compass offers an optional **$19 USD one-time** high-resolution digital poster export (plus any applicable sales tax or VAT collected at checkout). A free watermarked preview is available first so you can review spelling, layout, and locations before paying. Purchases are governed by our Terms of Service (Digital Poster Purchases, License & Refunds).
+{{BRAND}} offers an optional **$19 USD one-time** high-resolution digital poster export (plus any applicable sales tax or VAT collected at checkout). A free watermarked preview is available first so you can review spelling, layout, and locations before paying. Purchases are governed by our Terms of Service (Digital Poster Purchases, License & Refunds).
 
-**Who processes payment.** Payments are processed by a third-party payment processor, **[PAYMENT_PROCESSOR — e.g., Paddle or Stripe]**. Lineage Compass **never sees or stores full payment card numbers**, CVV codes, or equivalent payment-account secrets. If the processor acts as **Merchant of Record** (for example, Paddle), that company is the seller of record for tax purposes and may issue the tax invoice / receipt under its own buyer terms; we still receive the fulfillment metadata below. If we use a processor where **we** are the seller of record (for example, Stripe Checkout), we are the merchant and the processor handles the card transaction on our behalf.
+**Who processes payment.** Payments are processed by a third-party payment processor, **[PAYMENT_PROCESSOR — e.g., Paddle or Stripe]**. {{BRAND}} **never sees or stores full payment card numbers**, CVV codes, or equivalent payment-account secrets. If the processor acts as **Merchant of Record** (for example, Paddle), that company is the seller of record for tax purposes and may issue the tax invoice / receipt under its own buyer terms; we still receive the fulfillment metadata below. If we use a processor where **we** are the seller of record (for example, Stripe Checkout), we are the merchant and the processor handles the card transaction on our behalf.
 
 **What purchase metadata is retained (separate from your GEDCOM session).**
 
 | Data | Typically retained by | Why we/they keep it |
 |---|---|---|
-| Receipt / delivery **email address** you enter at checkout | Payment processor and Lineage Compass | Send the receipt, contact you about delivery or refunds, and provide support |
-| **Transaction ID** / order ID and payment status | Payment processor and Lineage Compass | Confirm the purchase, fulfill the download, prevent fraud and duplicate charges, and handle disputes |
-| **Purchase timestamp**, item purchased, amount paid, currency, and any discount | Payment processor and Lineage Compass | Receipts, support, and accounting |
-| **Tax / billing country and ZIP/postal code** (and similar region data the processor provides; not a full card number) | Payment processor and, as shared with us, Lineage Compass | Calculate/collect/remit tax where required, fraud prevention, and tax/accounting compliance |
-| Full payment card number and security code | **Payment processor only** — not received or stored by Lineage Compass | To process the payment |
+| Receipt / delivery **email address** you enter at checkout | Payment processor and {{BRAND}} | Send the receipt, contact you about delivery or refunds, and provide support |
+| **Transaction ID** / order ID and payment status | Payment processor and {{BRAND}} | Confirm the purchase, fulfill the download, prevent fraud and duplicate charges, and handle disputes |
+| **Purchase timestamp**, item purchased, amount paid, currency, and any discount | Payment processor and {{BRAND}} | Receipts, support, and accounting |
+| **Tax / billing country and ZIP/postal code** (and similar region data the processor provides; not a full card number) | Payment processor and, as shared with us, {{BRAND}} | Calculate/collect/remit tax where required, fraud prevention, and tax/accounting compliance |
+| Full payment card number and security code | **Payment processor only** — not received or stored by {{BRAND}} | To process the payment |
 
 This purchase metadata is **not** stored in your temporary uploaded-tree session and is **not** deleted when that session expires after **4 hours of inactivity**, when you sign out/clear, or when the server restarts. Your GEDCOM file, in-memory map, and generated poster file remain session-scoped and temporary, as described in §3. **Download and save your poster immediately**; we do not keep a permanent copy of the file or of the tree used to generate it.
 
@@ -151,7 +151,7 @@ Servers are in the United States [VERIFY Render region]. If you purchase a poste
 We will post updates here and change the effective date; material changes will be highlighted in the app [CHANGE_NOTICE_METHOD].
 
 ## 16. Contact
-Lineage Compass, LLC · [MAILING_ADDRESS] · [CONTACT_EMAIL] · https://lineagecompass.com
+{{LEGAL_ENTITY}} · [MAILING_ADDRESS] · [CONTACT_EMAIL] · https://lineagecompass.com
 
 ---
 ### Attorney/Engineering open items (delete before publishing)

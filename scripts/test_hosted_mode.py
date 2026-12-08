@@ -930,7 +930,9 @@ def main() -> int:
               "static assets revalidate with ETag -> 304 (no-cache so deploys are never stale)")
         s, hd, body = raw_get("/", {})
         expected_index = (web_dir / "index.html").read_bytes().replace(
-            b"<!-- @lc-tracking -->", serve_map.lc_events.tracking_head_html().encode(), 1)
+            b"<!-- @lc-tracking -->", serve_map.lc_events.tracking_head_html().encode(), 1).replace(
+            b"<!-- @brand-js -->", serve_map.brand.brand_js().encode(), 1)
+        expected_index = serve_map.brand.apply_brand(expected_index.decode()).encode()
         check(s == 200 and "Content-Encoding" not in hd and body == expected_index,
               "no Accept-Encoding -> identity body = web/index.html (+ the inactive tracking config)")
         s, hd, body = raw_get("/api/map-data", {"Accept-Encoding": "gzip", "Cookie": f"ancestry_session={dee.cookie}"})

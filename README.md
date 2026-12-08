@@ -259,6 +259,7 @@ python3 scripts/test_hosted_mode.py               # multi-visitor isolation, GED
 python3 scripts/test_privacy_and_place_health.py  # living heuristic, Place Health rules, geocoder providers + fallback, partial maps, .rmtree parser, legal Markdown (108 checks)
 python3 scripts/test_poster_and_brand.py          # Lineage Compass brand, poster SVG/PNG/PDF, 402 gating + unlock, Stripe mock, Geoapify tiles (189 checks)
 python3 scripts/test_launch_funnel.py             # landing flow, anonymous events + /stats, Meta Pixel/CAPI gating (mocked), UTM capture, hand-off, no $39, privacy text
+python3 scripts/test_brand_config.py              # brand name comes only from scripts/brand.py (placeholders, JS mirror, no hardcoded name)
 ```
 Starts a mock FamilySearch identity + Platform API server and a real `serve_map.py` (temporary data dir; your caches and loaded map aren't touched). It checks PKCE S256 (RFC 7636 test vector), state/CSRF handling, the login → callback → status flow, GEDCOM X ancestry parsing (birth/death/burial, Ahnentafel + relationship parent links, 10-generation stitching), `POST /api/build` map output, per-user cache isolation, token expiry, logout cleanup and that tokens never leak to logs or files.
 
@@ -537,3 +538,36 @@ Output (`data/parsed_tree.json`) includes `people`, `life_edges` (burial/death �
 - After replacing the GEDCOM and re-running the pipeline, do a hard refresh in the browser so it does not keep a cached JSON file.
 - Map tiles come from OpenStreetMap (Esri street tiles when opened as a `file://` page) and require a network connection in the browser, even when geocoding was done offline.
 - Place spellings in a GEDCOM are often incomplete or historical; a few points may land on the wrong locality or remain ungeocoded. Check `data/geocode_cache.json` and the `ungeocodedPlaces` list in `web/data/ancestry_map_data.json` if something looks off.
+
+## Brand name: one place to change it
+
+The displayed product name lives in **`scripts/brand.py`** as `BRAND_NAME` (currently "Lineage Compass").
+Everything derived from it is computed there:
+
+| Constant | Derived from `BRAND_NAME` | Used for |
+|---|---|---|
+| `BRAND_UPPER` | upper-case | poster maker mark, "· PREVIEW" watermark |
+| `BRAND_SLUG` | lower-case, hyphenated | download file names (`…-map.html`, `…-poster-…`) |
+| `BRAND_CAMEL` | words joined | User-Agent product token, `Server:` header |
+| `LEGAL_ENTITY` | separate constant | "…, LLC" in the legal pages (not changed by a product rename) |
+
+Static files and the legal Markdown sources never spell the name out. They use placeholders that the server
+(and the standalone / frozen-view renderer) fills in from `brand.py`:
+
+- `{{BRAND}}`, `{{BRAND_UPPER}}`, `{{BRAND_SLUG}}`, `{{BRAND_CAMEL}}`, `{{LEGAL_ENTITY}}`, `{{LEGAL_ENTITY_UPPER}}`
+- `<!-- @brand-js -->` in `web/index.html` becomes `window.__BRAND__ = {name, upper, slug, camel, tagline, domain, supportEmail}`,
+  which the page scripts use for the hand-off email subject/body and the poster download fallback name.
+
+**To rename the product:** change `BRAND_NAME` in `scripts/brand.py`, update the expected names in the tests
+(`scripts/test_poster_and_brand.py`, `scripts/test_hosted_mode.py`) and the prose in this README, run the suites,
+then deploy. The domain (`DOMAIN`) and `LEGAL_ENTITY` are separate and stay as they are unless you change them too.
+`scripts/test_brand_config.py` fails if a hardcoded product name reappears outside `brand.py`, the tests and docs.
+
+## Ad-clip capture (local only)
+
+`scripts/capture_ad_clip.py` records the Example Family timeline playback (only the built-in example data, never an
+uploaded tree) with Playwright, in 1080×1080 and 1080×1920, as MP4 (H.264 via ffmpeg; WebM if ffmpeg is missing).
+It opens `/?capture=1&skip=1`: the landing globe is skipped and the page hides all menus, buttons, overlays, the
+brand title/logo and the footer copyright that names the brand. The map-tile and geocoder attribution stays visible
+(license requirement). Before pressing Play it rewinds the timeline to "just you" and zooms so the basemap fills the
+frame; the blank page-load lead-in is trimmed. Output goes to `build-notes/ad-clips/` (gitignored).
