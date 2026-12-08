@@ -827,7 +827,18 @@
   function addGeocodeAttribution() {
     const tiles = window.LineageCompassTiles;
     const text = tiles && tiles.GEOCODE_ATTRIBUTION;
-    if (!map || !map.attributionControl || !text) return;
+    if (!text) return;
+    // Phones: Leaflet's attribution strip sits behind the timeline bar, so the credit goes in the
+    // footer's legal line (always visible) instead.
+    const legal = document.querySelector(".footer-legal");
+    if (legal && !document.getElementById("geocode-credit")) {
+      const span = document.createElement("span");
+      span.id = "geocode-credit";
+      span.className = "geocode-credit";
+      span.innerHTML = " \u00b7 " + text;
+      legal.appendChild(span);
+    }
+    if (!map || !map.attributionControl) return;
     const box = map.attributionControl.getContainer && map.attributionControl.getContainer();
     if (box && box.innerHTML.indexOf("openmaptiles.org") >= 0) return;
     map.attributionControl.addAttribution(text);

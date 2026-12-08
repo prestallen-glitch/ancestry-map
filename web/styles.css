@@ -3005,3 +3005,12 @@ body.poster-open {
   .mi-btn { flex: 1 1 0; }
 }
 body.mi-is-open { overflow: hidden; }
+
+
+/* Geoapify geocoding credit: desktop shows it in Leaflet's attribution control; phones show it in the
+   footer legal line instead (the bottom edge is covered by the timeline bar there). */
+.geocode-credit { display: none; }
+@media (max-width: 860px) {
+  .geocode-credit { display: inline; }
+  .leaflet-bottom .leaflet-control-attribution { display: none; }
+}

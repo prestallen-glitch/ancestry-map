@@ -507,8 +507,10 @@ def test_geocoders() -> None:
         check("GEOCODE_ATTRIBUTION" in tiles_js and 'https://www.geoapify.com/' in tiles_js and 'https://openmaptiles.org/' in tiles_js
               and 'https://www.openstreetmap.org/copyright' in tiles_js and "Powered by <a" in tiles_js,
               "tiles.js carries 'Powered by Geoapify | © OpenMapTiles © OpenStreetMap contributors' with the three links")
-        check("addGeocodeAttribution" in app_js and "attributionControl.addAttribution" in app_js,
-              "app.js adds the Geoapify geocoding credit to Leaflet's attribution control")
+        css = (Path(__file__).resolve().parent.parent / "web" / "styles.css").read_text(encoding="utf-8")
+        check("addGeocodeAttribution" in app_js and "attributionControl.addAttribution" in app_js
+              and 'span.id = "geocode-credit"' in app_js and ".geocode-credit { display: inline; }" in css,
+              "app.js adds the Geoapify geocoding credit to Leaflet's attribution control (desktop) and the footer legal line (phones)")
         import build_ancestry_map as bam
         ro = bam.render_standalone({"people": [], "markers": [], "edges": [], "meta": {}, "yearBounds": {"min": 1900, "max": 2000}}, read_only=True)
         check("GEOCODE_ATTRIBUTION" in ro and "openmaptiles.org" in ro and "addGeocodeAttribution" in ro,
