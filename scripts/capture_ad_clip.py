@@ -9,8 +9,12 @@ Only the built-in Example Family data is used, never an uploaded or real family 
 refuses to record if the page is not showing the example data.
 
 How a clip is cut:
-  * The timeline is set to one year after the latest ancestor birth year (1959 for the Example
-    Family) and playback runs at 0.5x (8 timeline years per second).
+  * The script drives the timeline slider itself along a piecewise schedule instead of pressing
+    Play at a constant speed. It starts one year after the latest ancestor birth year (1959 for the
+    Example Family, no pin yet), reaches that birth year (1958) after a short lead, moves slowly
+    (--slow-rate, default 3.5 timeline years/s) while a generation's pins and arcs appear, and races
+    through each ~20-year gap between generations in --gap-seconds (default 0.65 s). Without this,
+    those gaps are ~3 s in which only the year counter moves.
   * Frames come from the Chrome DevTools screencast (PNG, with a timestamp per frame), plus a
     baseline screenshot taken just before Play. The screencast clock is not the Python clock, so
     the cut points are found from the pixels of the frames (map area only):
@@ -102,7 +106,68 @@ def latest_birth_year() -> int:
     return max(years)
 
 
-def record_one(browser, base: str, w: int, h: int, start_year: int, hold: float, frames_dir: Path) -> dict:
+SET_YEAR_JS = """(year) => {
+  const s = document.getElementById('year-slider');
+  const now = Number((document.getElementById('current-year').textContent || '').split('\\u2192')[0].trim()) || 2026;
+  s.value = String(Math.max(0, Math.round(now - year)));
+  s.dispatchEvent(new Event('input', {bubbles: true}));
+}"""
+
+
+def example_birth_years() -> list[int]:
+    data = json.loads((PROJECT_ROOT / "data" / "example_map.json").read_text(encoding="utf-8"))
+    return sorted({m.get("year") for m in data.get("markers", [])
+                   if isinstance(m.get("year"), int) and not m.get("anchor")}, reverse=True)
+
+
+def build_schedule(births: list[int], cluster_gap_years: int = 10, slow_years_per_sec: float = 3.5,
+                   gap_seconds: float = 0.65, lead_seconds: float = 0.12) -> list[tuple[float, float]]:
+    """Piecewise-linear timeline schedule [(year, seconds)] for the clip.
+
+    The Example Family's ancestor births come in generations separated by ~20-year gaps. At a
+    constant speed those gaps are ~3 s of nothing but the year counter moving. The schedule keeps a
+    slow pace while a generation's pins/arcs appear and races through the gaps between generations
+    in `gap_seconds`, so new pins/arcs keep landing within about a second of each other.
+    """
+    clusters: list[list[int]] = [[births[0]]]
+    for y in births[1:]:
+        if clusters[-1][-1] - y > cluster_gap_years:
+            clusters.append([y])
+        else:
+            clusters[-1].append(y)
+    pts: list[tuple[float, float]] = []
+    t = 0.0
+    year = float(births[0] + 1)          # one year after the latest birth: no pin yet
+    pts.append((year, t))
+    t += lead_seconds
+    year = float(births[0])              # first pin appears here -> clip start
+    pts.append((year, t))
+    for i, cl in enumerate(clusters):
+        if i > 0:
+            # gap: from just after the previous cluster's oldest birth to this cluster's newest
+            t += gap_seconds
+            year = float(cl[0])
+            pts.append((year, t))
+        oldest = float(min(cl))
+        if oldest < year:
+            t += (year - oldest) / slow_years_per_sec
+            year = oldest
+            pts.append((year, t))
+    return pts
+
+
+def schedule_year(pts: list[tuple[float, float]], t: float) -> float:
+    if t <= pts[0][1]:
+        return pts[0][0]
+    for (y0, t0), (y1, t1) in zip(pts, pts[1:]):
+        if t0 <= t <= t1:
+            return y0 if t1 == t0 else y0 + (y1 - y0) * (t - t0) / (t1 - t0)
+    return pts[-1][0]
+
+
+
+def record_one(browser, base: str, w: int, h: int, start_year: int, hold: float, frames_dir: Path,
+               slow_rate: float = 3.5, gap_seconds: float = 0.65) -> dict:
     ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=1)
     page = ctx.new_page()
     page.goto(f"{base}/?capture=1&skip=1", wait_until="load")
@@ -134,16 +199,26 @@ def record_one(browser, base: str, w: int, h: int, start_year: int, hold: float,
     page.screenshot(path=str(baseline))
     cdp.send("Page.startScreencast", {"format": "png", "maxWidth": w, "maxHeight": h, "everyNthFrame": 1})
     page.wait_for_timeout(300)
-    page.evaluate("document.getElementById('btn-play').click()")  # hidden in capture mode: click via JS
+    # Drive the timeline ourselves along a piecewise schedule (slow within a generation, fast across
+    # the gaps between generations) instead of pressing Play at a constant speed.
+    schedule = build_schedule(example_birth_years(), slow_years_per_sec=slow_rate, gap_seconds=gap_seconds)
     seen_pin = False
-    deadline = time.time() + 60
-    while time.time() < deadline:
+    t_start = time.time()
+    total = schedule[-1][1]
+    last_year = None
+    while True:
+        t = time.time() - t_start
+        year = schedule_year(schedule, t)
+        yr = int(round(year))
+        if yr != last_year:
+            page.evaluate(SET_YEAR_JS, yr)
+            last_year = yr
         c = page.evaluate(COUNT_JS)
         if c["pins"] or c["arcs"]:
             seen_pin = True
-        if seen_pin and not c["playing"]:
+        if t >= total:
             break
-        page.wait_for_timeout(40)
+        page.wait_for_timeout(15)
     page.wait_for_timeout(int((hold + 0.5) * 1000))
     try:
         cdp.send("Page.stopScreencast")
@@ -321,6 +396,10 @@ def main() -> int:
     ap.add_argument("--hold", type=float, default=2.0, help="Seconds the final (fullest) frame is held (default 2).")
     ap.add_argument("--start-year", type=int, default=None,
                     help="Timeline position before Play (default: one year after the latest Example birth year).")
+    ap.add_argument("--slow-rate", type=float, default=3.5,
+                    help="Timeline years per second while a generation's pins/arcs appear (default 3.5).")
+    ap.add_argument("--gap-seconds", type=float, default=0.65,
+                    help="Seconds spent racing through each gap between generations (default 0.65).")
     ap.add_argument("--chrome", default="/usr/bin/google-chrome" if Path("/usr/bin/google-chrome").exists() else None)
     args = ap.parse_args()
     if not shutil.which("ffmpeg"):
@@ -340,7 +419,8 @@ def main() -> int:
             browser = p.chromium.launch(executable_path=args.chrome) if args.chrome else p.chromium.launch()
             for label, (w, h) in SIZES.items():
                 fdir = Path(tempfile.mkdtemp(prefix="lc-adclip-frames-"))
-                rec = record_one(browser, base, w, h, start_year, args.hold, fdir)
+                rec = record_one(browser, base, w, h, start_year, args.hold, fdir,
+                                 slow_rate=args.slow_rate, gap_seconds=args.gap_seconds)
                 target = out / f"example-family-{label}.mp4"
                 final_png = out / f"example-family-{label}-final.png"
                 info = encode(rec, w, h, args.hold, target, final_png)
